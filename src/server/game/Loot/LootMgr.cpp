@@ -145,7 +145,7 @@ uint32 LootStore::LoadLootTable()
     Clear();
 
     //                                                  0     1            2               3             4         5             6
-    QueryResult result = WorldDatabase.PQuery("SELECT entry, item, ChanceOrQuestChance, lootmode+0, groupid, mincountOrRef, maxcount FROM {}", GetName());
+    QueryResult result = WorldDatabase.PQuery("SELECT Entry, Item, Reference, Chance, QuestRequired, LootMode, GroupId, MinCount, MaxCount FROM {}", GetName());
 
     if (!result)
         return 0;
@@ -157,13 +157,20 @@ uint32 LootStore::LoadLootTable()
         Field* fields = result->Fetch();
 
         uint32 entry               = fields[0].GetUInt32();
-        uint32 item                = abs(fields[1].GetInt32());
-        uint8 type = ((fields[1].GetInt32() > 0) ? LOOT_ITEM_TYPE_ITEM : LOOT_ITEM_TYPE_CURRENCY);
-        float  chanceOrQuestChance = fields[2].GetFloat();
-        uint32 lootmode            = fields[3].GetUInt32();
-        uint8  group               = fields[4].GetUInt8();
-        int32  mincountOrRef       = fields[5].GetInt32();
-        int32  maxcount            = fields[6].GetUInt16();
+        int32  itemRaw             = fields[1].GetInt32();
+        uint32 item                = abs(itemRaw);
+        uint8 type = ((itemRaw > 0) ? LOOT_ITEM_TYPE_ITEM : LOOT_ITEM_TYPE_CURRENCY);
+        uint32 reference           = fields[2].GetUInt32();
+        float  chance              = fields[3].GetFloat();
+        uint8  questRequired       = fields[4].GetUInt8();
+        uint32 lootmode            = fields[5].GetUInt16();
+        uint8  group               = fields[6].GetUInt8();
+        int32  mincount            = fields[7].GetUInt16();
+        int32  maxcount            = fields[8].GetUInt16();
+
+        // 重建 LOA 内部表示：负 chance=quest，负 mincountOrRef=reference
+        float  chanceOrQuestChance = questRequired ? -chance : chance;
+        int32  mincountOrRef       = (reference > 0) ? -static_cast<int32>(reference) : mincount;
 
         if (type == LOOT_ITEM_TYPE_ITEM && maxcount > std::numeric_limits<uint8>::max())
         {

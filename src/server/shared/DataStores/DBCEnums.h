@@ -424,6 +424,8 @@ enum Difficulty
     SCENARIO_DIFFICULTY_NORMAL   = 12,
     SCENARIO_DIFFICULTY_HEROIC   = 11,
 
+    FISHING_JUNK_DIFFICULTY      = 15, // lootmode bit for low-skill fishing junk (fishing_loot_template.lootmode='JUNK_FISH')
+
     MAX_DUNGEON_DIFFICULTY       = DUNGEON_DIFFICULTY_CHALLENGE + 1,
     MAX_RAID_DIFFICULTY          = RAID_DIFFICULTY_1025MAN_FLEX + 1,
     MAX_SCENARIO_DIFFICULTY      = SCENARIO_DIFFICULTY_NORMAL + 1,
