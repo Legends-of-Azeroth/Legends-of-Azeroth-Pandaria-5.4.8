@@ -9452,7 +9452,7 @@ void Player::SendLoot(ObjectGuid guid, LootType lootType, bool isAoE)
         if (!go // Prevent if GO doesn't exist
             || go->HasFlag(GAMEOBJECT_FIELD_FLAGS, GO_FLAG_LOCKED | GO_FLAG_NOT_SELECTABLE) // Prevent if GO is locked or non-interactible
             || (lootType != LOOT_FISHINGHOLE && !go->IsAtInteractDistance(this)) // Prevent if players is outside of interaction range (except for fishing holes which have the standard 5 yards range, but players can't open them manually anyway)
-            || (lootType == LOOT_FISHING && go->GetOwnerGUID() != GetGUID()) // Prevent if player doesn't own the fishing bobber
+            || ((lootType == LOOT_FISHING || lootType == LOOT_FISHING_JUNK) && go->GetOwnerGUID() != GetGUID()) // Prevent if player doesn't own the fishing bobber
             || (lootType == LOOT_CORPSE && go->GetRespawnTime() && go->isSpawnedByDefault()) // Prevent if chest is despawned
             || (lootType == LOOT_CORPSE && go->GetGoType() == GAMEOBJECT_TYPE_CHEST && go->GetGOInfo()->chest.groupLootRules && !go->IsLootAllowedFor(this)) // Prevent if player doesn't have permission to loot the chest
             // Maybe check for GO_DYNFLAG_LO_ACTIVATE if GO_FLAG_INTERACT_COND
@@ -9523,6 +9523,8 @@ void Player::SendLoot(ObjectGuid guid, LootType lootType, bool isAoE)
 
             if (lootType == LOOT_FISHING)
                 go->getFishLoot(loot, this);
+            else if (lootType == LOOT_FISHING_JUNK)
+                go->getFishLootJunk(loot, this);
 
             if (go->GetGOInfo()->type == GAMEOBJECT_TYPE_CHEST && go->GetGOInfo()->chest.groupLootRules)
             {
@@ -9787,13 +9789,8 @@ void Player::SendLoot(ObjectGuid guid, LootType lootType, bool isAoE)
     if (!isAoE)
         SetLootGUID(guid);
 
-    // LOOT_INSIGNIA and LOOT_FISHINGHOLE unsupported by client
-    switch (lootType)
-    {
-        case LOOT_INSIGNIA:    lootType = LOOT_SKINNING; break;
-        case LOOT_FISHINGHOLE: lootType = LOOT_FISHING; break;
-        default: break;
-    }
+    // LOOT_INSIGNIA, LOOT_FISHINGHOLE and LOOT_FISHING_JUNK unsupported by client
+    lootType = GetLootTypeForClient(lootType);
 
     // need know merged fishing/corpse loot type for achievements
     loot->loot_type = lootType;

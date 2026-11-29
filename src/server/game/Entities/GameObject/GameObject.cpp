@@ -805,12 +805,39 @@ void GameObject::getFishLoot(Loot* fishloot, Player* loot_owner)
     fishloot->clear();
 
     uint32 zone, subzone;
+    uint32 defaultzone = 1;
     GetZoneAndAreaId(zone, subzone);
 
     // if subzone loot exist use it
-    if (!fishloot->FillLoot(this, subzone, LootTemplates_Fishing, loot_owner, true, true))
-        // else use zone loot (must exist in like case)
-        fishloot->FillLoot(this, zone, LootTemplates_Fishing, loot_owner, true);
+    fishloot->FillLoot(this, subzone, LootTemplates_Fishing, loot_owner, true, true);
+    if (fishloot->empty())  // FillLoot returns true even if no item matches the mask, so check empty
+    {
+        // subzone no result, use zone loot
+        fishloot->FillLoot(this, zone, LootTemplates_Fishing, loot_owner, true, true);
+        // use zone 1 as default, somewhere fishing got nothing because subzone and zone not set
+        if (fishloot->empty())
+            fishloot->FillLoot(this, defaultzone, LootTemplates_Fishing, loot_owner, true, true);
+    }
+}
+
+void GameObject::getFishLootJunk(Loot* fishloot, Player* loot_owner)
+{
+    fishloot->clear();
+
+    uint32 zone, subzone;
+    uint32 defaultzone = 1;
+    GetZoneAndAreaId(zone, subzone);
+
+    // if subzone loot exist use it
+    fishloot->FillLoot(this, subzone, LootTemplates_Fishing, loot_owner, true, true, FISHING_JUNK_DIFFICULTY);
+    if (fishloot->empty())  // FillLoot returns true even if no item matches the mask, so check empty
+    {
+        // use zone loot
+        fishloot->FillLoot(this, zone, LootTemplates_Fishing, loot_owner, true, true, FISHING_JUNK_DIFFICULTY);
+        if (fishloot->empty())
+            // use zone 1 as default
+            fishloot->FillLoot(this, defaultzone, LootTemplates_Fishing, loot_owner, true, true, FISHING_JUNK_DIFFICULTY);
+    }
 }
 
 void GameObject::SaveToDB()
@@ -1575,29 +1602,33 @@ void GameObject::Use(Unit* user)
 
                     TC_LOG_DEBUG("misc", "Fishing check (skill: {} zone min skill: {} chance {} roll: {}", skill, zone_skill, chance, roll);
 
-                    // but you will likely cause junk in areas that require a high fishing skill (not yet implemented)
-                    if (chance >= roll)
-                    {
-                        player->UpdateFishingSkill();
+                    player->UpdateFishingSkill();
 
+                    /// @todo find reasonable value for fishing hole search
+                    GameObject* fishingPool = LookupFishingHoleAround(20.0f + CONTACT_DISTANCE);
+
+                    if (chance >= roll || fishingPool)
+                    {
                         /// @todo I do not understand this hack. Need some explanation.
                         // prevent removing GO at spell cancel
                         RemoveFromOwner();
                         SetOwnerGUID(player->GetGUID());
+                        SetSpellId(0); // prevent removing unintended auras at Unit::RemoveGameObject
 
-                        /// @todo find reasonable value for fishing hole search
-                        GameObject* ok = LookupFishingHoleAround(20.0f + CONTACT_DISTANCE);
-                        if (ok)
+                        if (fishingPool)
                         {
-                            ok->Use(player);
+                            fishingPool->Use(player);
                             SetLootState(GO_JUST_DEACTIVATED);
                         }
                         else
                             player->SendLoot(GetGUID(), LOOT_FISHING);
                     }
-                    /// @todo else: junk
                     else
-                        m_respawnTime = time(NULL);
+                    {
+                        RemoveFromOwner();
+                        SetOwnerGUID(player->GetGUID());
+                        player->SendLoot(GetGUID(), LOOT_FISHING_JUNK);
+                    }
 
                     break;
                 }
