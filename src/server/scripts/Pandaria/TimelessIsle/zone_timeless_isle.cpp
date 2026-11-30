@@ -2035,7 +2035,7 @@ class npc_ordos_warriors : public CreatureScript
                 {
                     if (uiForageTimer <= diff)
                     {
-                        if (roll_chance_i(20))
+                        if (roll_chance(20))
                             me->CastSpell(me, SPELL_FORAGE);
                         uiForageTimer = 25*IN_MILLISECONDS;
                     }
@@ -2640,7 +2640,7 @@ struct npc_nice_sprite : public ScriptedAI
 
     void JustDied(Unit* killer) override
     {
-        if (roll_chance_i(20))
+        if (roll_chance(20))
             if (Creature* creture = me->SummonCreature(71826, me->GetPosition()))
                 creture->Attack(killer, true);
     }

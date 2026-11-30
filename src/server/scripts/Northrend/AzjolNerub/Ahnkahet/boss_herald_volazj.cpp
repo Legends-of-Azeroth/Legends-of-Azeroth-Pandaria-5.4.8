@@ -412,7 +412,7 @@ class npc_twisted_visage : public CreatureScript
                     if (_class == CLASS_DRUID && player->HasAura(768) || player->HasAura(9634))
                         DoCast(me, SPELL_CAT_FORM);
 
-                    if (_class == CLASS_PALADIN && roll_chance_i(50))
+                    if (_class == CLASS_PALADIN && roll_chance(50))
                         DoCast(me, SPELL_SEAL_OF_COMMAND);
                 }
             }

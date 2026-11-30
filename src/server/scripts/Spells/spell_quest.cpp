@@ -161,7 +161,7 @@ class spell_q5206_test_fetid_skull : public SpellScriptLoader
             void HandleDummy(SpellEffIndex /*effIndex*/)
             {
                 Unit* caster = GetCaster();
-                uint32 spellId = roll_chance_i(50) ? SPELL_CREATE_RESONATING_SKULL : SPELL_CREATE_BONE_DUST;
+                uint32 spellId = roll_chance(50) ? SPELL_CREATE_RESONATING_SKULL : SPELL_CREATE_BONE_DUST;
                 caster->CastSpell(caster, spellId, true, NULL);
             }
 
@@ -606,7 +606,7 @@ class spell_q12634_despawn_fruit_tosser : public SpellScriptLoader
                     case 2: spellId = SPELL_PAPAYA_FALLS_TO_GROUND; break;
                 }
                 // sometimes, if you're lucky, you get a dwarf
-                if (roll_chance_i(5))
+                if (roll_chance(5))
                     spellId = SPELL_SUMMON_ADVENTUROUS_DWARF;
                 GetCaster()->CastSpell(GetCaster(), spellId, true, NULL);
             }
@@ -1102,7 +1102,7 @@ class spell_q9452_cast_net: public SpellScriptLoader
             {
                 Player* caster = GetCaster()->ToPlayer();
 
-                if (roll_chance_i(66))
+                if (roll_chance(66))
                 {
                     if (!caster->HasItemCount(ITEM_RED_SNAPPER, 10))
                         caster->AddItem(ITEM_RED_SNAPPER, 1);
@@ -1117,7 +1117,7 @@ class spell_q9452_cast_net: public SpellScriptLoader
             void HandleActiveObject(SpellEffIndex effIndex)
             {
                 PreventHitDefaultEffect(effIndex);
-                GetHitGObj()->SetRespawnTime(roll_chance_i(50) ? 2 * MINUTE * IN_MILLISECONDS : 3 * MINUTE * IN_MILLISECONDS);
+                GetHitGObj()->SetRespawnTime(roll_chance(50) ? 2 * MINUTE * IN_MILLISECONDS : 3 * MINUTE * IN_MILLISECONDS);
                 GetHitGObj()->Use(GetCaster());
                 GetHitGObj()->SetLootState(GO_JUST_DEACTIVATED);
             }

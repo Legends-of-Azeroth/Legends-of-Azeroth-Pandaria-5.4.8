@@ -863,7 +863,7 @@ struct npc_hor_trash_ai : ScriptedAI
 
     void JustDied(Unit* killer) override
     {
-        if (roll_chance_i(25))
+        if (roll_chance(25))
             Talk(SAY_TRASH_DEATH, killer);
 
         if (InstanceScript* instance = me->GetInstanceScript())
@@ -1013,7 +1013,7 @@ class npc_phantom_mage : public CreatureScript
                             events.ScheduleEvent(EVENT_FIREBALL_FROSTBOLT, urand(2000, 4000));
                             return;
                         case EVENT_FLAMESTRIKE_HALLUCINATION:
-                            if (me->GetEntry() != NPC_PHANTOM_HALLUCINATION && roll_chance_i(25))
+                            if (me->GetEntry() != NPC_PHANTOM_HALLUCINATION && roll_chance(25))
                                 DoCast(me, SPELL_HALLUCINATION);
                             else if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 40.0f))
                                 DoCast(target, SPELL_FLAMESTRIKE);

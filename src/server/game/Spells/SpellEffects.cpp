@@ -596,7 +596,7 @@ void Spell::EffectSchoolDMG(SpellEffIndex effIndex)
                             ((*i)->GetSpellInfo()->SpellIconID == 95))
                         {
                             int chance = (*i)->GetSpellInfo()->Effects[EFFECT_1].CalcValue(m_caster);
-                            if (roll_chance_i(chance))
+                            if (roll_chance(chance))
                                 // Mind Trauma
                                 m_caster->CastSpell(unitTarget, 48301, true, 0);
                             break;
@@ -1250,7 +1250,7 @@ void Spell::EffectTeleportUnits(SpellEffIndex effIndex)
         // Ultrasafe Transporter: Toshley's Station
         case 36941:
         {
-            if (roll_chance_i(50))                        // 50% success
+            if (roll_chance(50))                        // 50% success
             {
                 int32 rand_eff = urand(1, 7);
                 switch (rand_eff)
@@ -1295,7 +1295,7 @@ void Spell::EffectTeleportUnits(SpellEffIndex effIndex)
         // Dimensional Ripper - Area 52
         case 36890:
         {
-            if (roll_chance_i(50))                        // 50% success
+            if (roll_chance(50))                        // 50% success
             {
                 int32 rand_eff = urand(1, 4);
                 switch (rand_eff)
@@ -1684,6 +1684,13 @@ void Spell::DoCreateItem(uint32 /*i*/, uint32 itemtype)
         return;
     }
 
+    // Perfect Items
+    float perfectCreateChance = 0.0f;
+    uint32 perfectItemType = newitemid;
+    if (CanCreatePerfectItem(player, m_spellInfo->Id, perfectCreateChance, perfectItemType))
+        if (roll_chance(perfectCreateChance))
+            newitemid = perfectItemType;
+
     // bg reward have some special in code work
     uint32 bgType = 0;
     switch (m_spellInfo->Id)
@@ -1721,7 +1728,7 @@ void Spell::DoCreateItem(uint32 /*i*/, uint32 itemtype)
     if (CanCreateExtraItems(player, m_spellInfo->Id, additionalCreateChance, additionalMaxNum))
     {
         // roll with this chance till we roll not to create or we create the max num
-        while (roll_chance_f(additionalCreateChance) && items_count <= additionalMaxNum)
+        while (roll_chance(additionalCreateChance) && items_count <= additionalMaxNum)
             ++items_count;
     }
 
@@ -1819,140 +1826,6 @@ void Spell::EffectCreateItem2(SpellEffIndex effIndex)
     Player* player = unitTarget->ToPlayer();
 
     uint32 item_id = m_spellInfo->Effects[effIndex].ItemType;
-
-    // Gem Perfection
-    if (m_spellInfo->SpellIconID == 1768)
-    {
-        static std::map<uint32, uint32> const gemPerfectionMap =
-        {
-            // WotLK
-            { 39900, 41432 }, // Bold Bloodstone -> Perfect Bold Bloodstone
-            { 39905, 41434 }, // Delicate Bloodstone -> Perfect Delicate Bloodstone
-            { 39906, 41433 }, // Bright Bloodstone -> Perfect Bright Bloodstone
-            { 39907, 41439 }, // Subtle Bloodstone -> Perfect Subtle Bloodstone
-            { 39908, 41435 }, // Flashing Bloodstone -> Perfect Flashing Bloodstone
-            { 39909, 41436 }, // Fractured Bloodstone -> Perfect Fractured Bloodstone
-            { 39910, 41437 }, // Precise Bloodstone -> Perfect Precise Bloodstone
-            { 39911, 41438 }, // Runed Bloodstone -> Perfect Runed Bloodstone
-            { 39912, 41444 }, // Brilliant Sun Crystal -> Perfect Brilliant Sun Crystal
-            { 39914, 41448 }, // Smooth Sun Crystal -> Perfect Smooth Sun Crystal
-            { 39915, 41447 }, // Rigid Sun Crystal -> Perfect Rigid Sun Crystal
-            { 39916, 41449 }, // Thick Sun Crystal -> Perfect Thick Sun Crystal
-            { 39917, 41445 }, // Mystic Sun Crystal -> Perfect Mystic Sun Crystal
-            { 39918, 41446 }, // Quick Sun Crystal -> Perfect Quick Sun Crystal
-            { 39919, 41441 }, // Solid Chalcedony -> Perfect Solid Chalcedony
-            { 39920, 41442 }, // Sparkling Chalcedony -> Perfect Sparkling Chalcedony
-            { 39927, 41440 }, // Lustrous Chalcedony -> Perfect Lustrous Chalcedony
-            { 39932, 41443 }, // Stormy Chalcedony -> Perfect Stormy Chalcedony
-            { 39933, 41456 }, // Puissant Shadow Crystal -> Perfect Puissant Shadow Crystal
-            { 39934, 41461 }, // Sovereign Shadow Crystal -> Perfect Sovereign Shadow Crystal
-            { 39935, 41460 }, // Shifting Shadow Crystal -> Perfect Shifting Shadow Crystal
-            { 39936, 41452 }, // Glowing Shadow Crystal -> Perfect Glowing Shadow Crystal
-            { 39937, 41450 }, // Balanced Shadow Crystal -> Perfect Balanced Shadow Crystal
-            { 39938, 41458 }, // Regal Shadow Crystal -> Perfect Regal Shadow Crystal
-            { 39939, 41451 }, // Defender's Shadow Crystal -> Perfect Defender's Shadow Crystal
-            { 39940, 41453 }, // Guardian's Shadow Crystal -> Perfect Guardian's Shadow Crystal
-            { 39941, 41457 }, // Purified Shadow Crystal -> Perfect Purified Shadow Crystal
-            { 39942, 41462 }, // Tenuous Shadow Crystal -> Perfect Tenuous Shadow Crystal
-            { 39943, 41459 }, // Royal Shadow Crystal -> Perfect Royal Shadow Crystal
-            { 39944, 41454 }, // Infused Shadow Crystal -> Perfect Infused Shadow Crystal
-            { 39945, 41455 }, // Mysterious Shadow Crystal -> Perfect Mysterious Shadow Crystal
-            { 39946, 41494 }, // Luminous Huge Citrine -> Perfect Luminous Huge Citrine
-            { 39947, 41492 }, // Inscribed Huge Citrine -> Perfect Inscribed Huge Citrine
-            { 39948, 41488 }, // Etched Huge Citrine -> Perfect Etched Huge Citrine
-            { 39949, 41483 }, // Champion's Huge Citrine -> Perfect Champion's Huge Citrine
-            { 39950, 41499 }, // Resplendent Huge Citrine -> Perfect Resplendent Huge Citrine
-            { 39951, 41489 }, // Fierce Huge Citrine -> Perfect Fierce Huge Citrine
-            { 39952, 41484 }, // Deadly Huge Citrine -> Perfect Deadly Huge Citrine
-            { 39953, 41491 }, // Glinting Huge Citrine -> Perfect Glinting Huge Citrine
-            { 39954, 41493 }, // Lucent Huge Citrine -> Perfect Lucent Huge Citrine
-            { 39955, 41485 }, // Deft Huge Citrine -> Perfect Deft Huge Citrine
-            { 39956, 41495 }, // Potent Huge Citrine -> Perfect Potent Huge Citrine
-            { 39957, 41502 }, // Veiled Huge Citrine -> Perfect Veiled Huge Citrine
-            { 39958, 41486 }, // Durable Huge Citrine -> Perfect Durable Huge Citrine
-            { 39959, 41497 }, // Reckless Huge Citrine -> Perfect Reckless Huge Citrine
-            { 39960, 41429 }, // Wicked Huge Citrine -> Perfect Wicked Huge Citrine
-            { 39961, 41496 }, // Pristine Huge Citrine -> Perfect Pristine Huge Citrine
-            { 39962, 41487 }, // Empowered Huge Citrine -> Perfect Empowered Huge Citrine
-            { 39963, 41501 }, // Stark Huge Citrine -> Perfect Stark Huge Citrine
-            { 39964, 41500 }, // Stalwart Huge Citrine -> Perfect Stalwart Huge Citrine
-            { 39965, 41490 }, // Glimmering Huge Citrine -> Perfect Glimmering Huge Citrine
-            { 39966, 41482 }, // Accurate Huge Citrine -> Perfect Accurate Huge Citrine
-            { 39967, 41498 }, // Resolute Huge Citrine -> Perfect Resolute Huge Citrine
-            { 39968, 41479 }, // Timeless Dark Jade -> Perfect Timeless Dark Jade
-            { 39974, 41468 }, // Jagged Dark Jade -> Perfect Jagged Dark Jade
-            { 39975, 41481 }, // Vivid Dark Jade -> Perfect Vivid Dark Jade
-            { 39976, 41464 }, // Enduring Dark Jade -> Perfect Enduring Dark Jade
-            { 39977, 41476 }, // Steady Dark Jade -> Perfect Steady Dark Jade
-            { 39978, 41466 }, // Forceful Dark Jade -> Perfect Forceful Dark Jade
-            { 39979, 41473 }, // Seer's Dark Jade -> Perfect Seer's Dark Jade
-            { 39980, 41470 }, // Misty Dark Jade -> Perfect Misty Dark Jade
-            { 39981, 41475 }, // Shining Dark Jade -> Perfect Shining Dark Jade
-            { 39982, 41480 }, // Turbid Dark Jade -> Perfect Turbid Dark Jade
-            { 39983, 41467 }, // Intricate Dark Jade -> Perfect Intricate Dark Jade
-            { 39984, 41463 }, // Dazzling Dark Jade -> Perfect Dazzling Dark Jade
-            { 39985, 41477 }, // Sundered Dark Jade -> Perfect Sundered Dark Jade
-            { 39986, 41469 }, // Lambent Dark Jade -> Perfect Lambent Dark Jade
-            { 39988, 41471 }, // Opaque Dark Jade -> Perfect Opaque Dark Jade
-            { 39989, 41465 }, // Energized Dark Jade -> Perfect Energized Dark Jade
-            { 39990, 41472 }, // Radiant Dark Jade -> Perfect Radiant Dark Jade
-            { 39991, 41478 }, // Tense Dark Jade -> Perfect Tense Dark Jade
-            { 39992, 41474 }, // Shattered Dark Jade -> Perfect Shattered Dark Jade
-            // Cataclysm
-            { 52081, 52176 }, // Bold Carnelian         -> Perfect Bold Carnelian
-            { 52082, 52175 }, // Delicate Carnelian     -> Perfect Delicate Carnelian
-            { 52083, 52174 }, // Flashing Carnelian     -> Perfect Flashing Carnelian
-            { 52084, 52173 }, // Brilliant Carnelian    -> Perfect Brilliant Carnelian
-            { 52085, 52172 }, // Precise Carnelian      -> Perfect Precise Carnelian
-            { 52086, 52171 }, // Solid Zephyrite        -> Perfect Solid Zephyrite
-            { 52087, 52170 }, // Sparkling Zephyrite    -> Perfect Sparkling Zephyrite
-            { 52088, 52169 }, // Stormy Zephyrite       -> Perfect Stormy Zephyrite
-            { 52089, 52168 }, // Rigid Zephyrite        -> Perfect Rigid Zephyrite
-            { 52090, 52167 }, // Subtle Alicite         -> Perfect Subtle Alicite
-            { 52091, 52166 }, // Smooth Alicite         -> Perfect Smooth Alicite
-            { 52092, 52165 }, // Mystic Alicite         -> Perfect Mystic Alicite
-            { 52093, 52164 }, // Quick Alicite          -> Perfect Quick Alicite
-            { 52094, 52163 }, // Fractured Alicite      -> Perfect Fractured Alicite
-            { 52095, 52162 }, // Sovereign Nightstone   -> Perfect Sovereign Nightstone
-            { 52096, 52161 }, // Shifting Nightstone    -> Perfect Shifting Nightstone
-            { 52097, 52160 }, // Defender's Nightstone  -> Perfect Defender's Nightstone
-            { 52098, 52159 }, // Timeless Nightstone    -> Perfect Timeless Nightstone
-            { 52099, 52158 }, // Guardian's Nightstone  -> Perfect Guardian's Nightstone
-            { 52100, 52157 }, // Purified Nightstone    -> Perfect Purified Nightstone
-            { 52101, 52156 }, // Etched Nightstone      -> Perfect Etched Nightstone
-            { 52102, 52155 }, // Glinting Nightstone    -> Perfect Glinting Nightstone
-            { 52103, 52154 }, // Retaliating Nightstone -> Perfect Retaliating Nightstone
-            { 52104, 52153 }, // Veiled Nightstone      -> Perfect Veiled Nightstone
-            { 52105, 52152 }, // Accurate Nightstone    -> Perfect Accurate Nightstone
-            { 52106, 52151 }, // Polished Hessonite     -> Perfect Polished Hessonite
-            { 52107, 52150 }, // Resolute Hessonite     -> Perfect Resolute Hessonite
-            { 52108, 52149 }, // Inscribed Hessonite    -> Perfect Inscribed Hessonite
-            { 52109, 52148 }, // Deadly Hessonite       -> Perfect Deadly Hessonite
-            { 52110, 52147 }, // Potent Hessonite       -> Perfect Potent Hessonite
-            { 52111, 52146 }, // Fierce Hessonite       -> Perfect Fierce Hessonite
-            { 52112, 52145 }, // Deft Hessonite         -> Perfect Deft Hessonite
-            { 52113, 52144 }, // Reckless Hessonite     -> Perfect Reckless Hessonite
-            { 52114, 52143 }, // Skillful Hessonite     -> Perfect Skillful Hessonite
-            { 52115, 52142 }, // Adept Hessonite        -> Perfect Adept Hessonite
-            { 52116, 52141 }, // Fine Hessonite         -> Perfect Fine Hessonite
-            { 52117, 52140 }, // Artful Hessonite       -> Perfect Artful Hessonite
-            { 52118, 52139 }, // Keen Hessonite         -> Perfect Keen Hessonite
-            { 52119, 52138 }, // Regal Jasper           -> Perfect Regal Jasper
-            { 52120, 52137 }, // Nimble Jasper          -> Perfect Nimble Jasper
-            { 52121, 52136 }, // Jagged Jasper          -> Perfect Jagged Jasper
-            { 52122, 52135 }, // Piercing Jasper        -> Perfect Piercing Jasper
-            { 52123, 52134 }, // Steady Jasper          -> Perfect Steady Jasper
-            { 52124, 52133 }, // Forceful Jasper        -> Perfect Forceful Jasper
-            { 52125, 52132 }, // Lightning Jasper       -> Perfect Lightning Jasper
-            { 52126, 52131 }, // Puissant Jasper        -> Perfect Puissant Jasper
-            { 52127, 52130 }, // Zen Jasper             -> Perfect Zen Jasper
-            { 52128, 52129 }, // Sensei's Jasper        -> Perfect Sensei's Jasper
-        };
-
-        auto itr = gemPerfectionMap.find(item_id);
-        if (itr != gemPerfectionMap.end() && player->HasSpell(55534) && roll_chance_i(20)) // Gem Perfection
-            item_id = itr->second;
-    }
 
     if (item_id)
         DoCreateItem(effIndex, item_id);
@@ -2799,7 +2672,7 @@ void Spell::EffectDispel(SpellEffIndex effIndex)
         }
         else
         {
-            if (roll_chance_i(chance))
+            if (roll_chance(chance))
             {
                 bool alreadyListed = false;
                 for (auto&& sitr : successList)
@@ -4065,7 +3938,7 @@ void Spell::EffectScriptEffect(SpellEffIndex effIndex)
                     if (!itemTarget && m_caster->GetTypeId() != TYPEID_PLAYER)
                         return;
 
-                    uint32 spell_id = roll_chance_i(20) ? 8854 : 8855;
+                    uint32 spell_id = roll_chance(20) ? 8854 : 8855;
 
                     m_caster->CastSpell(m_caster, spell_id, true, NULL);
                     return;
@@ -4449,7 +4322,7 @@ void Spell::EffectScriptEffect(SpellEffIndex effIndex)
                     if (!unitTarget || unitTarget->GetTypeId() != TYPEID_UNIT)
                         return;
 
-                    if (roll_chance_i(50))                  // chance unknown, using 50
+                    if (roll_chance(50))                  // chance unknown, using 50
                         return;
 
                     static uint32 const spellPlayer[5] =
@@ -4564,7 +4437,7 @@ void Spell::EffectScriptEffect(SpellEffIndex effIndex)
                 }
                 case 39395: // Victory Visual Controller
                 {
-                    if (roll_chance_i(10))
+                    if (roll_chance(10))
                     {
                         std::list<Creature*> squares;
                         unitTarget->GetCreatureListWithEntryInGrid(squares, 17208, 150.0f);
@@ -5717,7 +5590,7 @@ void Spell::EffectDispelMechanic(SpellEffIndex effIndex)
         Aura* aura = itr->second;
         if (!aura->GetApplicationOfTarget(unitTarget->GetGUID()))
             continue;
-        if (roll_chance_i(aura->CalcDispelChance(unitTarget, !unitTarget->IsFriendlyTo(m_caster))))
+        if (roll_chance(aura->CalcDispelChance(unitTarget, !unitTarget->IsFriendlyTo(m_caster))))
             if ((aura->GetSpellInfo()->GetAllEffectsMechanicMask() & (1 << mechanic)))
                 dispel_list.push(std::make_pair(aura->GetId(), aura->GetCasterGUID()));
     }
@@ -6176,7 +6049,7 @@ void Spell::EffectStealBeneficialBuff(SpellEffIndex effIndex)
         }
         else
         {
-            if (roll_chance_i(chance))
+            if (roll_chance(chance))
             {
                 success_list.push_back(std::make_pair(itr->first->GetId(), itr->first->GetCasterGUID()));
                 --itr->second;

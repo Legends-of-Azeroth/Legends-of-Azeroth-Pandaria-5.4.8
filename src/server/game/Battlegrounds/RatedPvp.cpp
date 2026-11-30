@@ -158,7 +158,7 @@ void RatedPvpMgr::SendBonusRewardIfNeed(RatedPvpInfo* info)
 
     if (sWorld->getBoolConfig(CONFIG_ICORE_RICH_PVP_REWARD_ENABLED))
     {
-        if (info->WeekGames % sWorld->getIntConfig(CONFIG_ICORE_RICH_PVP_REWARD_GAMES) == 0 && roll_chance_i(sWorld->getIntConfig(CONFIG_ICORE_RICH_PVP_REWARD_CHANCE)))
+        if (info->WeekGames % sWorld->getIntConfig(CONFIG_ICORE_RICH_PVP_REWARD_GAMES) == 0 && roll_chance(sWorld->getIntConfig(CONFIG_ICORE_RICH_PVP_REWARD_CHANCE)))
         {
             if (Item* item = Item::CreateItem(sWorld->getIntConfig(CONFIG_ICORE_RICH_PVP_REWARD), 1))
             {

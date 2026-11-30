@@ -648,7 +648,7 @@ struct npc_mindless_zombie : public ScriptedAI
         _crazed = false;
         me->GetMotionMaster()->MoveRandom(15.f);
 
-        if (!_crazed && roll_chance_i(20))
+        if (!_crazed && roll_chance(20))
         {
             _crazed = true;
             events.ScheduleEvent(TirisfalGlades::MINDLESS_ZOMBIE_ATTACK_EVENT_STEP_01, urand(28, 57) * TimeConstants::IN_MILLISECONDS);

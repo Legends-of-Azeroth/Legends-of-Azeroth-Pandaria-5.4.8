@@ -1092,7 +1092,7 @@ class spell_pri_power_word_shield : public AuraScript
 
         // Divine Aegis
         if (AuraEffect const* aegis = caster->GetAuraEffect(SPELL_PRIEST_DIVINE_AEGIS, EFFECT_0))
-            if (roll_chance_f(caster->GetFloatValue(PLAYER_FIELD_SPELL_CRIT_PERCENTAGE + GetFirstSchoolInMask(GetSpellInfo()->GetSchoolMask()))))
+            if (roll_chance(caster->GetFloatValue(PLAYER_FIELD_SPELL_CRIT_PERCENTAGE + GetFirstSchoolInMask(GetSpellInfo()->GetSchoolMask()))))
                 amount *= 2;
         if (AuraEffect const* glyph = caster->GetAuraEffect(SPELL_PRIEST_GLYPH_OF_POWER_WORD_SHIELD, EFFECT_0))
         {
@@ -1502,7 +1502,7 @@ class spell_pri_shadowy_recall : public AuraScript
         if (!byAuraEffect)
             return;
 
-        if (!roll_chance_f(mastery->GetFloatAmount()))
+        if (!roll_chance(mastery->GetFloatAmount()))
             return;
 
         uint32 spellId = 0;
@@ -1857,7 +1857,7 @@ class spell_pri_divine_insight_holy : public SpellScript
         if (Player* priest = GetCaster()->ToPlayer())
             if (priest->GetTalentSpecialization() == SPEC_PRIEST_HOLY)
                 if (priest->HasAura(SPELL_PRIEST_DIVINE_INSIGHT_TALENT))
-                    if (roll_chance_i(40))
+                    if (roll_chance(40))
                         priest->CastSpell(priest, SPELL_PRIEST_DIVINE_INSIGHT_HOLY, true);
     }
 
@@ -2147,7 +2147,7 @@ class spell_pri_from_darkness_comes_light : public AuraScript
                     return false;
                 if (spellInfo->Id == SPELL_PRIEST_VAMPIRIC_TOUCH ||
                     spellInfo->Id == SPELL_PRIEST_VAMPIRIC_TOUCH_SR)
-                    return roll_chance_i(20);
+                    return roll_chance(20);
                 return false;
             case SPEC_PRIEST_DISCIPLINE:    // 15% from healing spells or Smite
             case SPEC_PRIEST_HOLY:
@@ -2172,7 +2172,7 @@ class spell_pri_from_darkness_comes_light : public AuraScript
                     return false;
                 if (eventInfo.GetTypeMask() & PROC_FLAG_DONE_SPELL_MAGIC_DMG_CLASS_NEG && spellInfo->Id != SPELL_PRIEST_SMITE)
                     return false;
-                return roll_chance_i(15);
+                return roll_chance(15);
             }
             default:    // No spec - no proc
                 return false;
@@ -3063,7 +3063,7 @@ class spell_pri_mind_sear : public SpellScript
     void HandleHit()
     {
         if (AuraEffect const* mastery = GetCaster()->GetAuraEffect(SPELL_PRIEST_MASTERY_SHADOWY_RECALL, EFFECT_0))
-            if (roll_chance_f(mastery->GetFloatAmount()))
+            if (roll_chance(mastery->GetFloatAmount()))
                 GetCaster()->CastSpell(GetHitUnit(), SPELL_PRIEST_MIND_SEAR_SR, true);
     }
 
@@ -3455,7 +3455,7 @@ class spell_pri_t15_healer_4p_bonus : public AuraScript
 
         // Chance is overridden in DB, becasue we can't filter this spells by spell family flags
         // and this handler calls after chance roll
-        return roll_chance_i(40);
+        return roll_chance(40);
     }
 
     void Register() override
@@ -3480,7 +3480,7 @@ class spell_pri_t15_shadow_2p_bonus : public SpellScript
         if (!setBonus)
             return;
 
-        if (!roll_chance_i(setBonus->GetAmount()))
+        if (!roll_chance(setBonus->GetAmount()))
             return;
 
         auto const& effects = GetHitUnit()->GetAuraEffectsByType(SPELL_AURA_PERIODIC_DAMAGE);

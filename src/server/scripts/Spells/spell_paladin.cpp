@@ -1203,11 +1203,11 @@ class spell_pal_divine_purpose : public SpellScript
 
         // Roll now
         if (paladin->HasAura(SPELL_PALADIN_T16_RETRIBUTION_4P_BONUS))
-            if (roll_chance_i(25))
+            if (roll_chance(25))
                 paladin->CastSpell(paladin, SPELL_PALADIN_DIVINE_CRUSADER, true);
 
         if (paladin->HasAura(SPELL_PALADIN_DIVINE_PURPOSE_TALENT))
-            if (roll_chance_i(25))
+            if (roll_chance(25))
                 paladin->CastSpell(paladin, SPELL_PALADIN_DIVINE_PURPOSE, true);
     }
 
@@ -2276,7 +2276,7 @@ class spell_pal_t15_retribution_4p_bonus : public SpellScript
     void HandleCast()
     {
         if (AuraEffect const* setBonus = GetCaster()->GetAuraEffect(SPELL_PALADIN_T15_RETRIBUTION_4P_BONUS, EFFECT_0))
-            if (roll_chance_i(setBonus->GetAmount()))
+            if (roll_chance(setBonus->GetAmount()))
                 GetCaster()->CastSpell(GetCaster(), SPELL_PALADIN_TEMPLARS_VERDICT_OVERRIDE, true);
     }
 

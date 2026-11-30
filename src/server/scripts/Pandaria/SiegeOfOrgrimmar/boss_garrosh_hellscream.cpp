@@ -760,7 +760,7 @@ class boss_garrosh_hellscream : public CreatureScript
                 for (auto&& itr : me->GetMap()->GetPlayers())
                 {
                     Player* player = itr.GetSource();
-                    if (!player->HasLootLockout(LootLockoutType::HeirloomWeapon, me->GetEntry(), difficulty) && roll_chance_f(20))
+                    if (!player->HasLootLockout(LootLockoutType::HeirloomWeapon, me->GetEntry(), difficulty) && roll_chance(20))
                     {
                         uint32 itemId = Trinity::Containers::SelectRandomContainerElement(weapons[index]);
                         Item* item = Item::CreateItem(itemId, 1);

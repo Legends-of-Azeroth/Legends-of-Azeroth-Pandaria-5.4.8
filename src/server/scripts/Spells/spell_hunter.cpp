@@ -1238,7 +1238,7 @@ class spell_hunt_wild_quiver : public AuraScript
         float chance = mastery->GetFloatAmount();
         if (eventInfo.GetSpellInfo() && eventInfo.GetSpellInfo()->Id == SPELL_HUNTER_BARRAGE)
             chance /= 5;
-        if (roll_chance_f(chance))
+        if (roll_chance(chance))
             GetUnitOwner()->CastSpell(eventInfo.GetActionTarget(), SPELL_HUNT_WILD_QUIVER, true, nullptr, mastery);
     }
 
@@ -1508,7 +1508,7 @@ class spell_hunt_lock_and_load : public AuraScript
     bool ChecProc(ProcEventInfo& eventInfo)
     {
         if (eventInfo.GetTypeMask() & PROC_FLAG_DONE_PERIODIC)
-            return roll_chance_i(20);
+            return roll_chance(20);
         return true;
     }
 
@@ -2808,8 +2808,8 @@ class spell_hunt_fireworks : public SpellScript
 
     void HandleCast()
     {
-        uint32 mainfire = roll_chance_i(50) ? 127936 : 127961; // Red Streak or Blue Dots
-        uint32 sidefire = roll_chance_i(50) ? 127951 : 127937; // Yellow Rose or Roman Candle
+        uint32 mainfire = roll_chance(50) ? 127936 : 127961; // Red Streak or Blue Dots
+        uint32 sidefire = roll_chance(50) ? 127951 : 127937; // Yellow Rose or Roman Candle
 
         GetCaster()->CastSpell(GetCaster(), mainfire, true);
         GetCaster()->CastSpell(GetCaster(), sidefire, true);
@@ -3284,7 +3284,7 @@ class spell_hunt_t16_4p_bonus_survival : public AuraScript
     bool CheckProc(ProcEventInfo& eventInfo)
     {
         if (AuraEffect const* bonus = GetUnitOwner()->GetAuraEffect(SPELL_HUNTER_T16_4P_BONUS, EFFECT_0))
-            if (roll_chance_i(bonus->GetAmount()))
+            if (roll_chance(bonus->GetAmount()))
                 return false;
         return true;
     }

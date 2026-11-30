@@ -343,7 +343,7 @@ class spell_darkmoon_free_your_mind : public SpellScript
 
     void HandleAfterCast()
     {
-        if (roll_chance_i(50))
+        if (roll_chance(50))
             GetCaster()->CastSpell(GetCaster(), SPELL_FREE_YOUR_MIND_EFF, true);
     }
 

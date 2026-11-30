@@ -645,9 +645,9 @@ class boss_lady_deathwhisper : public CreatureScript
                     case CLASS_PRIEST:
                         if (player->HasTalent(TALENT_DISPERSION, player->GetActiveSpec()))
                         {
-                            if (roll_chance_i(30))
+                            if (roll_chance(30))
                                 player->CastSpell(victim, SPELL_DISPELL_MAGIC, false);
-                            else if (roll_chance_i(20) && !player->HasSpellCooldown(SPELL_PSYCHIC_SCREAM))
+                            else if (roll_chance(20) && !player->HasSpellCooldown(SPELL_PSYCHIC_SCREAM))
                                 player->CastSpell(player, SPELL_PSYCHIC_SCREAM, false);
                             else if (!player->HasSpellCooldown(SPELL_MIND_BLAST))
                                 player->CastSpell(victim, SPELL_MIND_BLAST, false);
@@ -656,7 +656,7 @@ class boss_lady_deathwhisper : public CreatureScript
                         }
                         else
                         {
-                            if (roll_chance_i(30))
+                            if (roll_chance(30))
                                 player->CastSpell(ally, SPELL_DISPELL_MAGIC, false);
                             else
                                 player->CastSpell(ally, SPELL_FLASH_HEAL, false);
@@ -691,7 +691,7 @@ class boss_lady_deathwhisper : public CreatureScript
                             player->RemoveAurasDueToSpell(SPELL_DIRE_BEAR_FORM);
                             player->RemoveAurasDueToSpell(SPELL_CAT_FORM);
                             player->RemoveAurasDueToSpell(SPELL_CAT_TRAVEL_FORM);
-                            if (roll_chance_i(30))
+                            if (roll_chance(30))
                             {
                                 if (Unit* cycloneTarget = SelectTarget(SELECT_TARGET_RANDOM, 0, 30.0f, true, -SPELL_DOMINATE_MIND))
                                     player->CastSpell(cycloneTarget, SPELL_CYCLONE, false);
@@ -701,9 +701,9 @@ class boss_lady_deathwhisper : public CreatureScript
                         }
                         break;
                     case CLASS_HUNTER:
-                        if (roll_chance_i(50) && !player->HasSpellCooldown(SPELL_FROST_TRAP) && !player->HasSpellCooldown(SPELL_EXPLOSIVE_TRAP))
+                        if (roll_chance(50) && !player->HasSpellCooldown(SPELL_FROST_TRAP) && !player->HasSpellCooldown(SPELL_EXPLOSIVE_TRAP))
                             player->CastSpell(player, RAND<uint32>(SPELL_FROST_TRAP, SPELL_EXPLOSIVE_TRAP), false);
-                        else if (roll_chance_i(30) && !player->HasSpellCooldown(SPELL_DETERRENCE))
+                        else if (roll_chance(30) && !player->HasSpellCooldown(SPELL_DETERRENCE))
                             player->CastSpell(player, SPELL_DETERRENCE, false);
                         else if (player->HasTalent(TALENT_AIMED_SHOT, player->GetActiveSpec()))
                         {    
@@ -716,18 +716,18 @@ class boss_lady_deathwhisper : public CreatureScript
                         player->CastSpell(victim, SPELL_AUTO_SHOT, false);
                         break;
                     case CLASS_PALADIN:
-                        if (roll_chance_i(20) && !player->HasAura(SPELL_FORBEARANCE))
+                        if (roll_chance(20) && !player->HasAura(SPELL_FORBEARANCE))
                             player->CastSpell(player, SPELL_DIVINE_SHIELD, false);
                         else if (player->HasTalent(TALENT_BEACON_OF_LIGHT, player->GetActiveSpec()))
                         {
-                            if (roll_chance_i(20) && !player->HasSpellCooldown(SPELL_LAY_ON_HANDS))
+                            if (roll_chance(20) && !player->HasSpellCooldown(SPELL_LAY_ON_HANDS))
                                 player->CastSpell(ally, SPELL_LAY_ON_HANDS, false);
                             else
                                 player->CastSpell(ally, SPELL_FLASH_OF_LIGHT, false);
                         }
                         else if (player->HasTalent(TALENT_AVENGERS_SHIELD, player->GetActiveSpec()))
                         {
-                            if (roll_chance_i(30) && !player->HasSpellCooldown(SPELL_HUMMER_OF_JUSTICE))
+                            if (roll_chance(30) && !player->HasSpellCooldown(SPELL_HUMMER_OF_JUSTICE))
                                 player->CastSpell(player->GetVictim(), SPELL_HUMMER_OF_JUSTICE, false);
                             else if (!player->HasSpellCooldown(SPELL_AVENGERS_SHIELD))
                                 player->CastSpell(player->GetVictim(), SPELL_AVENGERS_SHIELD, false);
@@ -753,7 +753,7 @@ class boss_lady_deathwhisper : public CreatureScript
                         player->RemoveAurasDueToSpell(SPELL_BERSERKER_STANCE);
                         break;                
                     case CLASS_WARLOCK:
-                        if (roll_chance_i(50))
+                        if (roll_chance(50))
                         {
                             if (Unit* fearTarget = SelectTarget(SELECT_TARGET_RANDOM, 0, 30.0f, true, -SPELL_DOMINATE_MIND))
                                 player->CastSpell(fearTarget, SPELL_FEAR, false);
@@ -763,9 +763,9 @@ class boss_lady_deathwhisper : public CreatureScript
 
                         break;
                     case CLASS_MAGE:
-                        if (roll_chance_i(50))
+                        if (roll_chance(50))
                         {
-                            if (roll_chance_i(50))
+                            if (roll_chance(50))
                             {
                                 if (Unit* polymorphTarget = SelectTarget(SELECT_TARGET_RANDOM, 0, 30.0f, true, -SPELL_DOMINATE_MIND))
                                     player->CastSpell(polymorphTarget, SPELL_POLYMORPH, false);
@@ -778,11 +778,11 @@ class boss_lady_deathwhisper : public CreatureScript
 
                         break;
                     case CLASS_ROGUE:
-                        if (roll_chance_i(30) && !player->HasSpellCooldown(SPELL_CLOAK_OF_SHADOWS))
+                        if (roll_chance(30) && !player->HasSpellCooldown(SPELL_CLOAK_OF_SHADOWS))
                             player->CastSpell(player, SPELL_CLOAK_OF_SHADOWS, false);
-                        else if (roll_chance_i(50) && !player->HasSpellCooldown(SPELL_BLIND))
+                        else if (roll_chance(50) && !player->HasSpellCooldown(SPELL_BLIND))
                         {
-                            if (roll_chance_i(50))
+                            if (roll_chance(50))
                             {
                                 if (Unit* blindTarget = SelectTarget(SELECT_TARGET_RANDOM, 0, 10.0f, true, -SPELL_DOMINATE_MIND))
                                     player->CastSpell(blindTarget, SPELL_BLIND, false);
@@ -795,9 +795,9 @@ class boss_lady_deathwhisper : public CreatureScript
 
                         break;
                     case CLASS_DEATH_KNIGHT:
-                        if (roll_chance_i(50))
+                        if (roll_chance(50))
                         {
-                            if (roll_chance_i(30))
+                            if (roll_chance(30))
                                 player->CastSpell(victim, SPELL_DEATH_GRIP, false);
                             else if (!player->HasSpellCooldown(SPELL_DEATH_AND_DECAY_PLAYER))
                                 if (Unit* decayTarget = SelectTarget(SELECT_TARGET_RANDOM, 0, 30.0f, true, -SPELL_DOMINATE_MIND))
@@ -810,7 +810,7 @@ class boss_lady_deathwhisper : public CreatureScript
                     case CLASS_SHAMAN:
                         if (player->HasTalent(TALENT_RIPTIDE, player->GetActiveSpec()))
                             player->CastSpell(ally, SPELL_CHAIN_HEAL, false);
-                        else if (roll_chance_i(30) && !player->HasSpellCooldown(SPELL_CHAIN_LIGHTNING))
+                        else if (roll_chance(30) && !player->HasSpellCooldown(SPELL_CHAIN_LIGHTNING))
                             player->CastSpell(victim, SPELL_CHAIN_LIGHTNING, false);
                         else if (player->HasTalent(TALENT_THUNDERSTORM, player->GetActiveSpec()))
                             player->CastSpell(victim, SPELL_LIGHTNING_BOLT, false);

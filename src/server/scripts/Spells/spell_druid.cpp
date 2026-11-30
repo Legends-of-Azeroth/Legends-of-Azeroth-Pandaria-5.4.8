@@ -1,5 +1,5 @@
 /*
-* This file is part of the Pandaria 5.4.8 Project. See THANKS file for Copyright information
+* This file is part of the Legends of Azeroth Pandaria Project. See THANKS file for Copyright information
 *
 * This program is free software; you can redistribute it and/or modify it
 * under the terms of the GNU General Public License as published by the
@@ -2323,7 +2323,7 @@ class spell_dru_faerie_fire : public SpellScript
 
         if (player->GetShapeshiftForm() == FORM_BEAR)
         {
-            if (roll_chance_i(25))
+            if (roll_chance(25))
                 player->RemoveSpellCooldown(SPELL_DRUID_MANGLE_BEAR, true);
         }
         else
@@ -2344,7 +2344,7 @@ class spell_dru_lacerate : public SpellScript
     void HandleOnHit()
     {
         if (Player* player = GetCaster()->ToPlayer())
-            if (roll_chance_i(25))
+            if (roll_chance(25))
                 player->RemoveSpellCooldown(SPELL_DRUID_MANGLE_BEAR, true);
     }
 
@@ -2611,7 +2611,7 @@ class spell_dur_dream_of_cenarius : public AuraScript
             case SPEC_DRUID_GUARDIAN:
                 return eventInfo.GetSpellInfo() && eventInfo.GetSpellInfo()->Id == SPELL_DRUID_MANGLE_BEAR &&
                     eventInfo.GetHitMask() & PROC_EX_CRITICAL_HIT &&
-                    roll_chance_i(GetSpellInfo()->Effects[EFFECT_0].BasePoints);
+                    roll_chance(GetSpellInfo()->Effects[EFFECT_0].BasePoints);
         }
         return false;
     }
@@ -3143,7 +3143,7 @@ class spell_dru_savage_roar_glyphed : public SpellScript
                 }
                 druid->ClearComboPoints();
             }
-            else if (roll_chance_i(10))
+            else if (roll_chance(10))
                 druid->CastSpell(druid, SPELL_DRUID_PREDATORY_SWIFTNESS, true);
         }
     }
@@ -3272,7 +3272,7 @@ class spell_dru_thrash_bear : public SpellScript
     {
         if (Player* druid = GetCaster()->ToPlayer())
             if (druid->HasSpellCooldown(SPELL_DRUID_MANGLE_BEAR))
-                if (roll_chance_i(25))
+                if (roll_chance(25))
                     druid->RemoveSpellCooldown(SPELL_DRUID_MANGLE_BEAR, true);
     }
 
@@ -3341,7 +3341,7 @@ class spell_dru_shooting_stars_proc : public AuraScript
         uniqueTargets.clear();
         float chance = GetSpellInfo()->ProcChance;
         druid->ApplySpellMod(GetId(), SPELLMOD_CHANCE_OF_SUCCESS, chance);
-        return roll_chance_f(chance * sqrt(targetCount) / targetCount);
+        return roll_chance(chance * sqrt(targetCount) / targetCount);
     }
 
     void Register() override
@@ -3359,7 +3359,7 @@ class spell_dru_soul_of_the_forest : public AuraScript
     {
         if (Player* druid = GetUnitOwner()->ToPlayer())
             if (druid->GetTalentSpecialization() == SPEC_DRUID_BALANCE)
-                if (roll_chance_i(eff->GetAmount()))
+                if (roll_chance(eff->GetAmount()))
                     GetUnitOwner()->CastSpell(GetUnitOwner(), SPELL_DRUID_ASTRAL_INSIGHT, true);
     }
 

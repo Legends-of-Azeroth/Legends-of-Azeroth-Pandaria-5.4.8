@@ -1335,7 +1335,7 @@ struct npc_animated_warrior : public customCreatureAI
     {
         events.Reset();
 
-        if (roll_chance_i(20)) // temp solution
+        if (roll_chance(20)) // temp solution
             ActivateGuard(nullptr);
     }
 
@@ -1370,7 +1370,7 @@ struct npc_animated_warrior : public customCreatureAI
         if (!me->IsWithinDistInMap(who, 5.0f, false))
             return;
 
-        if (roll_chance_i(20)) // temp solution
+        if (roll_chance(20)) // temp solution
             ActivateGuard(who);
     }
 

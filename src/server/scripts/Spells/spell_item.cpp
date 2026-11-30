@@ -235,7 +235,7 @@ class spell_item_defibrillate : public SpellScriptLoader
 
             void HandleScript(SpellEffIndex effIndex)
             {
-                if (roll_chance_i(_chance))
+                if (roll_chance(_chance))
                 {
                     PreventHitDefaultEffect(effIndex);
                     if (_failSpell)
@@ -1693,7 +1693,7 @@ class spell_item_purify_helboar_meat : public SpellScriptLoader
             void HandleDummy(SpellEffIndex /* effIndex */)
             {
                 Unit* caster = GetCaster();
-                caster->CastSpell(caster, roll_chance_i(50) ? SPELL_SUMMON_PURIFIED_HELBOAR_MEAT : SPELL_SUMMON_TOXIC_HELBOAR_MEAT, true, NULL);
+                caster->CastSpell(caster, roll_chance(50) ? SPELL_SUMMON_PURIFIED_HELBOAR_MEAT : SPELL_SUMMON_TOXIC_HELBOAR_MEAT, true, NULL);
             }
 
             void Register() override
@@ -1846,7 +1846,7 @@ class spell_item_nigh_invulnerability : public SpellScriptLoader
                 Unit* caster = GetCaster();
                 if (Item* castItem = GetCastItem())
                 {
-                    if (roll_chance_i(86))                  // Nigh-Invulnerability   - success
+                    if (roll_chance(86))                  // Nigh-Invulnerability   - success
                         caster->CastSpell(caster, SPELL_NIGH_INVULNERABILITY, true, castItem);
                     else                                    // Complete Vulnerability - backfire in 14% casts
                         caster->CastSpell(caster, SPELL_COMPLETE_VULNERABILITY, true, castItem);
@@ -1890,7 +1890,7 @@ class spell_item_poultryizer : public SpellScriptLoader
             void HandleDummy(SpellEffIndex /* effIndex */)
             {
                 if (GetCastItem() && GetHitUnit())
-                    GetCaster()->CastSpell(GetHitUnit(), roll_chance_i(80) ? SPELL_POULTRYIZER_SUCCESS : SPELL_POULTRYIZER_BACKFIRE, true, GetCastItem());
+                    GetCaster()->CastSpell(GetHitUnit(), roll_chance(80) ? SPELL_POULTRYIZER_SUCCESS : SPELL_POULTRYIZER_BACKFIRE, true, GetCastItem());
             }
 
             void Register() override
@@ -2203,7 +2203,7 @@ class spell_item_nitro_boots : public SpellScriptLoader
             void HandleDummy(SpellEffIndex /* effIndex */)
             {
                 Unit* caster = GetCaster();
-                caster->CastSpell(caster, roll_chance_i(95) ? SPELL_NITRO_BOOTS_SUCCESS : SPELL_NITRO_BOOTS_BACKFIRE, true, GetCastItem());
+                caster->CastSpell(caster, roll_chance(95) ? SPELL_NITRO_BOOTS_SUCCESS : SPELL_NITRO_BOOTS_BACKFIRE, true, GetCastItem());
             }
 
             void Register() override
@@ -2304,7 +2304,7 @@ class spell_item_pygmy_oil : public SpellScriptLoader
                 else
                 {
                     aura = caster->GetAura(SPELL_PYGMY_OIL_SMALLER_AURA);
-                    if (!aura || aura->GetStackAmount() < 5 || !roll_chance_i(50))
+                    if (!aura || aura->GetStackAmount() < 5 || !roll_chance(50))
                          caster->CastSpell(caster, SPELL_PYGMY_OIL_SMALLER_AURA, true);
                     else
                     {
@@ -2607,7 +2607,7 @@ class spell_item_flippable_table : public SpellScript
     void HandleCast()
     {
         // With Ghostcrawler on the table. I dunno how it must work. Just some funny stuff.
-        uint32 spellId = roll_chance_i(5) ? 129338 : 128783;
+        uint32 spellId = roll_chance(5) ? 129338 : 128783;
         GetCaster()->CastSpell(GetCaster(), spellId, false);
     }
 
@@ -3399,7 +3399,7 @@ class spell_item_multistrike_trinket : public AuraScript
 
     void HandleProc(AuraEffect const* effect, ProcEventInfo& eventInfo)
     {
-        if (!roll_chance_f(effect->GetFloatAmount() / 10.0f))
+        if (!roll_chance(effect->GetFloatAmount() / 10.0f))
             return;
 
         int32 damage = eventInfo.GetDamage() / 3;
@@ -3639,7 +3639,7 @@ class spell_item_soo_trinket_aoe : public AuraScript
 
     void HandleProc(AuraEffect const* effect, ProcEventInfo& eventInfo)
     {
-        if (!roll_chance_f(effect->GetFloatAmount() / 100.0f))
+        if (!roll_chance(effect->GetFloatAmount() / 100.0f))
             return;
 
         uint32 spellId = GetSpellId(eventInfo.GetSpellInfo());

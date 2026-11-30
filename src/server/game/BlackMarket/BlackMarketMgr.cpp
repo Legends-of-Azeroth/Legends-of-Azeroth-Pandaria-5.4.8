@@ -227,7 +227,7 @@ void BlackMarketMgr::CreateAuctions(uint32 number, CharacterDatabaseTransaction 
         std::vector<uint32> templateList;
 
         for (auto&& itr : _templates)
-            if (roll_chance_i(itr.second->Chance))
+            if (roll_chance(itr.second->Chance))
                 templateList.push_back(itr.first);
 
         for (auto&& itr : _auctions)

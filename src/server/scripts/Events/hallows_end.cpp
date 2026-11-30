@@ -1217,7 +1217,7 @@ class item_hallowsend_tricky_treat : public ItemScript
            player->CastSpell(player, SPELL_TRICKY_TREAT_STACKING_SPEED, true);
            if (player->HasAura(SPELL_TRICKY_TREAT_STACKING_SPEED))
            {
-               if (player->GetAura(SPELL_TRICKY_TREAT_STACKING_SPEED)->GetStackAmount() > 2 && roll_chance_i(20 * player->GetAura(SPELL_TRICKY_TREAT_STACKING_SPEED)->GetStackAmount()))
+               if (player->GetAura(SPELL_TRICKY_TREAT_STACKING_SPEED)->GetStackAmount() > 2 && roll_chance(20 * player->GetAura(SPELL_TRICKY_TREAT_STACKING_SPEED)->GetStackAmount()))
                    player->CastSpell(player, SPELL_UPSET_TUMMY,true);
            }
            return false;

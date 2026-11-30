@@ -96,7 +96,7 @@ struct npc_burning_steppes_war_reaver : public customCreatureAI
 
     void JustDied(Unit* /*killer*/) override
     {
-        if (!roll_chance_i(80))
+        if (!roll_chance(80))
             return;
 
         DoCast(me, Trinity::Containers::SelectRandomContainerElement(reaverSpellParts));

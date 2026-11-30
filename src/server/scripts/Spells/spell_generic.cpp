@@ -1441,7 +1441,7 @@ class spell_gen_gnomish_transporter : public SpellScriptLoader
 
             void HandleDummy(SpellEffIndex /* effIndex */)
             {
-                GetCaster()->CastSpell(GetCaster(), roll_chance_i(50) ? SPELL_TRANSPORTER_SUCCESS : SPELL_TRANSPORTER_FAILURE, true);
+                GetCaster()->CastSpell(GetCaster(), roll_chance(50) ? SPELL_TRANSPORTER_SUCCESS : SPELL_TRANSPORTER_FAILURE, true);
             }
 
             void Register() override
@@ -1635,7 +1635,7 @@ class spell_gen_mounted_charge: public SpellScriptLoader
                         }
 
                         // If target isn't a training dummy there's a chance of failing the charge
-                        if (!target->HasFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_DISABLE_MOVE) && roll_chance_f(12.5f))
+                        if (!target->HasFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_DISABLE_MOVE) && roll_chance(12.5f))
                             spellId = SPELL_CHARGE_MISS_EFFECT;
 
                         if (Unit* vehicle = GetCaster()->GetVehicleBase())
@@ -1746,7 +1746,7 @@ class spell_gen_netherbloom : public SpellScriptLoader
                 if (Unit* target = GetHitUnit())
                 {
                     // 25% chance of casting a random buff
-                    if (roll_chance_i(75))
+                    if (roll_chance(75))
                         return;
 
                     // triggered spells are 28703 to 28707
@@ -1803,7 +1803,7 @@ class spell_gen_nightmare_vine : public SpellScriptLoader
                 if (Unit* target = GetHitUnit())
                 {
                     // 25% chance of casting Nightmare Pollen
-                    if (roll_chance_i(25))
+                    if (roll_chance(25))
                         target->CastSpell(target, SPELL_NIGHTMARE_POLLEN, true);
                 }
             }

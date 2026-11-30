@@ -306,7 +306,7 @@ class boss_lord_marrowgar : public CreatureScript
                             Unit* unit = nullptr;
                             targetList.sort(Trinity::ObjectDistanceOrderPred(me, false));
                             for (std::list<Unit*>::const_iterator itr = targetList.begin(); itr != targetList.end() && !unit; ++itr)
-                                if (roll_chance_i(30))
+                                if (roll_chance(30))
                                     unit = *itr;
 
                             // If randomized selection fails - just pick a random target

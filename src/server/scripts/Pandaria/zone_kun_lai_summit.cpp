@@ -2550,7 +2550,7 @@ struct hozen_grind_baseAI : public customCreatureAI
 
     void JustDied(Unit* killer) override
     {
-        if (killer && killer->ToPlayer() && roll_chance_i(10) && !killer->ToPlayer()->HasItemCount(ITEM_HOZEN_FUR_FUSE, 1) && killer->ToPlayer()->GetQuestStatus(QUEST_BOOM_BOOMS_FUSE) == QUEST_STATUS_NONE)
+        if (killer && killer->ToPlayer() && roll_chance(10) && !killer->ToPlayer()->HasItemCount(ITEM_HOZEN_FUR_FUSE, 1) && killer->ToPlayer()->GetQuestStatus(QUEST_BOOM_BOOMS_FUSE) == QUEST_STATUS_NONE)
             killer->ToPlayer()->AddItem(ITEM_HOZEN_FUR_FUSE, 1);
     }
 };

@@ -1294,14 +1294,14 @@ class spell_monk_chi_brew : public SpellScript
             case SPEC_MONK_MISTWEAVER:
                 brewId = SPELL_MONK_MANA_TEA_STACKS;
                 visual = SPELL_MONK_PLUS_ONE_MANA_TEA;
-                if (roll_chance_f(monk->GetFloatValue(PLAYER_FIELD_SPELL_CRIT_PERCENTAGE + SPELL_SCHOOL_NATURE)))
+                if (roll_chance(monk->GetFloatValue(PLAYER_FIELD_SPELL_CRIT_PERCENTAGE + SPELL_SCHOOL_NATURE)))
                     stacks *= 2;
                 break;
             case SPEC_MONK_WINDWALKER:
                 brewId = SPELL_MONK_TIGEREYE_BREW_STACKS;
                 visual = SPELL_MONK_PLUS_ONE_TIGEREYE_BREW;
                 if (AuraEffect const* mastery = monk->GetAuraEffect(SPELL_MONK_MASTERY_BOTTELED_FURY, EFFECT_0))
-                    if (roll_chance_f(mastery->GetFloatAmount()))
+                    if (roll_chance(mastery->GetFloatAmount()))
                         stacks *= 2;
                 break;
             default:
@@ -2039,10 +2039,10 @@ class spell_monk_combo_breaker : public AuraScript
         if (procEvent.GetActionTarget() == owner)  // Energize
             return;
 
-        if (roll_chance_i(eff->GetAmount()))
+        if (roll_chance(eff->GetAmount()))
             owner->CastSpell(owner, SPELL_MONK_COMBO_BREAKER_KICK, true);
 
-        if (roll_chance_i(eff->GetAmount()))
+        if (roll_chance(eff->GetAmount()))
             owner->CastSpell(owner, SPELL_MONK_COMBO_BREAKER_PALM, true);
     }
 
@@ -2102,7 +2102,7 @@ class spell_monk_stagger : public AuraScript
             tick = 0;
 
             if (AuraEffect const* eff = monk->GetAuraEffect(SPELL_MONK_T15_BREWMASTER_4P_BONUS, EFFECT_0))
-                if (roll_chance_i(eff->GetSpellInfo()->ProcChance))
+                if (roll_chance(eff->GetSpellInfo()->ProcChance))
                     monk->CastSpell(monk, eff->GetSpellEffectInfo().TriggerSpell, true);
         }
         else
@@ -2357,7 +2357,7 @@ class spell_monk_gift_of_the_ox : public AuraScript
             chance *= (monk->GetAttackTime(BASE_ATTACK) / 1000.0f);
         }
 
-        if (roll_chance_f(chance))
+        if (roll_chance(chance))
         {
             monk->CastSpell(monk, left ? SPELL_MONK_GIFT_OF_THE_OX_LEFT : SPELL_MONK_GIFT_OF_THE_OX_RIGHT, true);
             left = !left;
@@ -2818,7 +2818,7 @@ class spell_monk_brewing_tigereye_brew : public spell_monk_proc_chi_consumer
     {
         int32 stacks = 1;
         if (AuraEffect* mastery = m_caster->GetAuraEffect(SPELL_MONK_MASTERY_BOTTELED_FURY, EFFECT_0))
-            if (roll_chance_f(mastery->GetFloatAmount()))
+            if (roll_chance(mastery->GetFloatAmount()))
                 stacks = 2;
         m_caster->CastCustomSpell(SPELL_MONK_TIGEREYE_BREW_STACKS, SPELLVALUE_AURA_STACK, stacks, m_caster, true);
         m_caster->CastSpell(m_caster, SPELL_MONK_PLUS_ONE_TIGEREYE_BREW, true);
@@ -2876,7 +2876,7 @@ class spell_monk_brewing_mana_tea : public spell_monk_proc_chi_consumer
     void DoProc() override
     {
         int32 stacks = 1;
-        if (roll_chance_f(m_caster->GetFloatValue(PLAYER_FIELD_SPELL_CRIT_PERCENTAGE + SPELL_SCHOOL_NATURE)))
+        if (roll_chance(m_caster->GetFloatValue(PLAYER_FIELD_SPELL_CRIT_PERCENTAGE + SPELL_SCHOOL_NATURE)))
             stacks = 2;
         m_caster->CastCustomSpell(SPELL_MONK_MANA_TEA_STACKS, SPELLVALUE_AURA_STACK, stacks, m_caster, true);
         m_caster->CastSpell(m_caster, SPELL_MONK_PLUS_ONE_MANA_TEA, true);
@@ -3157,7 +3157,7 @@ class spell_monk_soothing_mist : public AuraScript
     void HandleTick(AuraEffect const*)
     {
         if (Unit* caster = GetCaster())
-            if (roll_chance_i(GetSpellInfo()->ProcChance))
+            if (roll_chance(GetSpellInfo()->ProcChance))
                 caster->CastSpell(caster, SPELL_MONK_SOOTHING_MIST_ENERGIZE, true);
     }
 
@@ -3854,7 +3854,7 @@ class spell_monk_mastery_gift_of_the_serpent : public AuraScript
         auto it = map.find(eventInfo.GetSpellInfo()->Id);
         if (it != map.end())
             chance *= it->second;
-        if (roll_chance_f(chance))
+        if (roll_chance(chance))
             GetUnitOwner()->CastSpell(GetUnitOwner(), SPELL_MONK_GIFT_OF_THE_SERPENT_SELECTOR, true);
     }
 

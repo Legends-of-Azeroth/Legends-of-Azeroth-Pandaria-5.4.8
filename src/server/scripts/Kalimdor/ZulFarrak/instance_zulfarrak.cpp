@@ -1,5 +1,5 @@
 /*
-* This file is part of the Pandaria 5.4.8 Project. See THANKS file for Copyright information
+* This file is part of the Legends of Azeroth Pandaria Project. See THANKS file for Copyright information
 *
 * This program is free software; you can redistribute it and/or modify it
 * under the terms of the GNU General Public License as published by the
@@ -168,7 +168,7 @@ public:
                     PyramideEncounters.push_back(creature->GetGUID());
                     break;
                 case NPC_DUSTWRAITH:
-                    if (!roll_chance_i(20))
+                    if (!roll_chance(20))
                     {
                         creature->SetVisible(false); // spawn with 20% chance
                         creature->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE | UNIT_FLAG_PACIFIED);

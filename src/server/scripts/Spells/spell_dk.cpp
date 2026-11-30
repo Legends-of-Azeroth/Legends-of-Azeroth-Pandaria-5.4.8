@@ -198,7 +198,7 @@ class spell_dk_runic_empowerment : public SpellScriptLoader
                 if (!player || !player->HasAura(DK_SPELL_RUNIC_EMPOWERMENT))
                     return;
 
-                if (!roll_chance_i(45))
+                if (!roll_chance(45))
                     return;
 
                 uint8 runes[MAX_RUNES];
@@ -1902,7 +1902,7 @@ struct npc_bloodworm : public ScriptedAI
         {
             if (Aura* aura = me->GetAura(SPELL_BLOOD_GORGED))
             {
-                if (roll_chance_f(aura->GetStackAmount() * 7.0f)) // wild 
+                if (roll_chance(aura->GetStackAmount() * 7.0f)) // wild 
                 {
                     int32 heal = me->CountPctFromMaxHealth(aura->GetSpellInfo()->Effects[EFFECT_1].BasePoints) * aura->GetStackAmount();
                     me->CastCustomSpell(SPELL_BLOOD_BURST, SPELLVALUE_BASE_POINT0, heal, me, true);
