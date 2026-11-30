@@ -152,7 +152,7 @@ void BattlePet::InitialiseAbilities(bool wild)
                     std::abort();
                     break;
             }
-            if (wild && roll_chance_i(50))
+            if (wild && roll_chance(50))
                 abilityEntry = abilityPair.SecondTier;
         }
 

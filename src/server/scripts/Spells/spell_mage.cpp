@@ -1241,7 +1241,7 @@ class spell_mage_fingers_of_frost_proc : public SpellScript
             }
         }
 
-        if (roll_chance_i(chance))
+        if (roll_chance(chance))
             caster->CastSpell(caster, SPELL_MAGE_FINGERS_OF_FROST_EFFECT, true); // Main fingers of frost spell, also left side visual
     }
 
@@ -1372,7 +1372,7 @@ class spell_mage_arcane_missiles : public AuraScript
     void HandleApply(AuraEffect const*, AuraEffectHandleModes)
     {
         if (AuraEffect const* bonus = GetUnitOwner()->GetAuraEffect(SPELL_MAGE_T16_4P_BONUS, EFFECT_0))
-            if (roll_chance_i(bonus->GetAmount()))
+            if (roll_chance(bonus->GetAmount()))
                 return;
 
         if (Aura* auraState = GetUnitOwner()->GetAura(SPELL_MAGE_ARCANE_MISSILES))
@@ -1420,7 +1420,7 @@ class spell_mage_arcane_explosion : public SpellScript
         if (Aura* aura = caster->GetAura(SPELL_MAGE_ARCANE_CHARGE))
             aura->RefreshDuration();
 
-        if (canGenerateCharge && roll_chance_i(GetSpellInfo()->Effects[EFFECT_1].BasePoints))
+        if (canGenerateCharge && roll_chance(GetSpellInfo()->Effects[EFFECT_1].BasePoints))
             caster->CastSpell(caster, SPELL_MAGE_ARCANE_CHARGE, true);
     }
 
@@ -1570,7 +1570,7 @@ class spell_mage_nether_tempest : public AuraScript
             caster->CastSpell(GetTarget(), SPELL_MAGE_NETHER_TEMPEST_SELECTOR, true);
 
             if (auto list = caster->GetBoundAurasBySpellId(GetId()))
-                if (GetAura() == list->back() && roll_chance_i(10) && caster->HasAura(SPELL_MAGE_BRAIN_FREEZE))
+                if (GetAura() == list->back() && roll_chance(10) && caster->HasAura(SPELL_MAGE_BRAIN_FREEZE))
                     caster->CastSpell(caster, SPELL_MAGE_BRAIN_FREEZE_TRIGGERED, true);
         }
     }
@@ -1620,7 +1620,7 @@ class spell_mage_living_bomb : public AuraScript
     void HandleBrainFreeze(Unit* caster)
     {
         if (auto list = caster->GetBoundAurasBySpellId(GetId()))
-            if (GetAura() == list->back() && roll_chance_i(25) && caster->HasAura(SPELL_MAGE_BRAIN_FREEZE))
+            if (GetAura() == list->back() && roll_chance(25) && caster->HasAura(SPELL_MAGE_BRAIN_FREEZE))
                 caster->CastSpell(caster, SPELL_MAGE_BRAIN_FREEZE_TRIGGERED, true);
     }
 
@@ -2126,7 +2126,7 @@ class spell_mage_frozen_orb_damage : public SpellScript
 
     void HandleHit()
     {
-        if (roll_chance_i(15))
+        if (roll_chance(15))
             GetCaster()->CastSpell(GetCaster(), SPELL_MAGE_FINGERS_OF_FROST_EFFECT, true);
     }
 
@@ -2671,7 +2671,7 @@ class spell_frostfire_bolt : public SpellScript
             GetCaster()->RemoveAura(brainFreez);
 
             if (Aura const* bonus = GetCaster()->GetAura(SPELL_MAGE_T16_4P_BONUS))
-                if (roll_chance_i(bonus->GetSpellInfo()->Effects[EFFECT_1].CalcValue(GetCaster())))
+                if (roll_chance(bonus->GetSpellInfo()->Effects[EFFECT_1].CalcValue(GetCaster())))
                     GetCaster()->CastSpell(GetExplTargetUnit(), SPELL_MAGE_FRIGID_BLAST, true);
         }
     }

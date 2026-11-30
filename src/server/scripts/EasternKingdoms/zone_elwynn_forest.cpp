@@ -363,7 +363,7 @@ struct npc_brother_paxton : public ScriptedAI
         {
             if (p_Who && p_Who->GetTypeId() == TYPEID_PLAYER && !p_Who->HasAura(ElwynnForest::SPELL_FORTITUDE) && !_cooldown)
             {
-               if (roll_chance_i(30))
+               if (roll_chance(30))
                {
                     _cooldown = true;
                     me->CastSpell(p_Who, ElwynnForest::SPELL_FORTITUDE);
@@ -568,7 +568,7 @@ struct npc_blackrock_spy : public ScriptedAI
     void JustEngagedWith(Unit* who) override
     {
         if (who && who->GetTypeId() == TypeID::TYPEID_PLAYER)
-            if (roll_chance_i(50))
+            if (roll_chance(50))
                 Talk(ElwynnForest::TEXT_BLACKROCK_SPY_COMBAT, who);
     }
 
@@ -590,7 +590,7 @@ struct npc_blackrock_invader : public ScriptedAI
     void JustEngagedWith(Unit* who) override
     {
         if (who && who->GetTypeId() == TypeID::TYPEID_PLAYER)
-            if (roll_chance_i(50))
+            if (roll_chance(50))
                 Talk(ElwynnForest::TEXT_BLACKROCK_INVADER_COMBAT, who);
     }
 
@@ -614,7 +614,7 @@ struct npc_goblin_assassin : public ScriptedAI
     void JustEngagedWith(Unit* who) override
     {
         if (who && who->GetTypeId() == TypeID::TYPEID_PLAYER)
-            if (roll_chance_i(50))
+            if (roll_chance(50))
                 Talk(ASSASSIN_SAY_COMBAT, who);
     }
 

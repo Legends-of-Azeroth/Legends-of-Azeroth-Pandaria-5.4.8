@@ -227,7 +227,7 @@ class boss_halazzi : public CreatureScript
                      switch (eventId)
                      {
                         case EVENT_ENRAGE:
-                            if (roll_chance_i(25))
+                            if (roll_chance(25))
                                 Talk(SAY_ENRAGE);
                             DoCast(me, SPELL_ENRAGE);
                             events.ScheduleEvent(EVENT_ENRAGE, urand(18000, 20000));

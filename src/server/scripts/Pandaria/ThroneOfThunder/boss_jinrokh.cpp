@@ -952,7 +952,7 @@ class spell_lightning_storm : public AuraScript
     void OnTrigger(AuraEffect const* /*aurEff*/)
     {
         if (Unit* caster = GetCaster())
-            if (caster->GetMap()->IsHeroic() && roll_chance_i(85))
+            if (caster->GetMap()->IsHeroic() && roll_chance(85))
                 caster->CastSpell(caster, SPELL_LIGHTNING_STORM_SUMM, true);
     }
 

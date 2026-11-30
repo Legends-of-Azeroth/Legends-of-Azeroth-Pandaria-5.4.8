@@ -439,7 +439,7 @@ class boss_echo_of_tyrande : public CreatureScript
                                 target = SelectTarget(SELECT_TARGET_RANDOM, 0, 0.0f, true);
                             if (target)
                             {
-                                if (roll_chance_i(20))
+                                if (roll_chance(20))
                                     Talk(SAY_MOONLANCE);
                                 moonlanceGUID = target->GetGUID();
                                 DoCast(target, SPELL_MOONLANCE_SUMMON_1);
@@ -706,7 +706,7 @@ class spell_echo_of_tyrande_tears_of_elune_script : public SpellScriptLoader
                 if (!GetCaster() || !GetHitUnit())
                     return;
 
-                if (roll_chance_i(50))
+                if (roll_chance(50))
                     GetCaster()->CastSpell(GetHitUnit(), SPELL_TEARS_OF_ELUNE_MISSILE, true);
             }
 

@@ -1027,7 +1027,7 @@ class spell_rog_main_gauch : public AuraScript
             eventInfo.GetSpellInfo()->Id != SPELL_ROG_SHADOW_BLADE)
            return;
 
-        if (roll_chance_f(mastery->GetFloatAmount()))
+        if (roll_chance(mastery->GetFloatAmount()))
             eventInfo.GetActor()->CastSpell(eventInfo.GetActionTarget(), SPELL_ROG_MAIN_GAUCH, true);
     }
 
@@ -1061,7 +1061,7 @@ class spell_rog_combat_potency : public AuraScript
         if (Item* offItem = player->GetWeaponForAttack(OFF_ATTACK))
             offHandSpeed = offItem->GetTemplate() ? (float)offItem->GetTemplate()->Delay / 1000.f : offHandSpeed;
 
-        return roll_chance_f(20.0f * offHandSpeed / 1.4f);
+        return roll_chance(20.0f * offHandSpeed / 1.4f);
     }
 
     void Register() override
@@ -1125,7 +1125,7 @@ class spell_rog_sinister_strike : public SpellScript
     void HandleHit()
     {
         if (GetHitUnit()->HasAura(SPELL_ROGUE_REVEALING_STRIKE, GetCaster()->GetGUID()))
-            if (roll_chance_i(20))
+            if (roll_chance(20))
                 GetCaster()->CastSpell(GetHitUnit(), SPELL_ROGUE_REVEALED_WEAKNESS, true);
     }
 
@@ -2500,7 +2500,7 @@ class spell_rog_t16_4p_bonus : public AuraScript
         }
         else if (rogue->GetSpecialization() == SPEC_ROGUE_SUBTLETY)
         {
-            if (eventInfo.GetSpellInfo()->Id == SPELL_ROGUE_BACKSTAB && roll_chance_f(GetSpellInfo()->Effects[EFFECT_2].BasePoints))
+            if (eventInfo.GetSpellInfo()->Id == SPELL_ROGUE_BACKSTAB && roll_chance(GetSpellInfo()->Effects[EFFECT_2].BasePoints))
                 rogue->CastSpell(rogue, SPELL_ROGUE_SLEIGHT_OF_HAND, true);
         }
     }

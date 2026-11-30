@@ -678,7 +678,7 @@ class npc_chess_piece : public CreatureScript
                         if (!GetTargetByType(TARGET_TYPE_ADJACENT, 8.0f, 0))
                         {
                             // the npc doesn't have a 100% chance to move; also there should be some GCD check in core for this part
-                            if (roll_chance_i(moveChance))
+                            if (roll_chance(moveChance))
                             {
                                 ResetMoveChance();
 

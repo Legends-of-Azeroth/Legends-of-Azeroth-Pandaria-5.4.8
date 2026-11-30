@@ -800,7 +800,7 @@ class spell_sha_earthquake_tick : public SpellScriptLoader
                 // With a 10% chance of knocking down affected targets
                 if (Player* _player = GetCaster()->ToPlayer())
                     if (Unit* target = GetHitUnit())
-                        if (roll_chance_i(10))
+                        if (roll_chance(10))
                             _player->CastSpell(target, SPELL_SHA_EARTHQUAKE_KNOCKING_DOWN, true);
             }
 
@@ -1092,7 +1092,7 @@ class spell_sha_earthliving_weapon : public AuraScript
     {
         Unit* target = event.GetActionTarget();
         if (target && !target->HasAuraState(AURA_STATE_HEALTHLESS_35_PERCENT))
-            if (!roll_chance_i(20))
+            if (!roll_chance(20))
                 PreventDefaultAction();
     }
 
@@ -1125,7 +1125,7 @@ class spell_sha_elemental_oveload : public AuraScript
                 return;
         }
 
-        if (!roll_chance_f(chance))
+        if (!roll_chance(chance))
             return;
 
         eventInfo.GetActor()->CastSpell(eventInfo.GetActionTarget(), spellId, true, nullptr, mastery);
@@ -1289,7 +1289,7 @@ class spell_sha_echo_of_the_elements : public AuraScript
         if (!(eventInfo.GetDamageInfo()->GetDamageType() == SPELL_DIRECT_DAMAGE) && !(eventInfo.GetDamageInfo()->GetDamageType() == HEAL))
             return;
 
-        if (!roll_chance_i(chance))
+        if (!roll_chance(chance))
             return;
 
         Player* targetPlayer = target->GetAffectingPlayer();
@@ -3142,7 +3142,7 @@ class spell_sha_glyph_of_eternal_earth : public AuraScript
 
     void HandleProc(ProcEventInfo& eventInfo)
     {
-        if (roll_chance_i(15))
+        if (roll_chance(15))
         {
             if (auto list = GetUnitOwner()->GetBoundAurasBySpellId(SPELL_SHA_EARTH_SHIELD)) // It's singletarget, bound by default
                 if (list->front()->GetCharges() < 9)

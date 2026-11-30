@@ -313,16 +313,16 @@ bool LootStoreItem::Roll(bool rate) const
         return true;
 
     if (mincountOrRef < 0)                                   // reference case
-        return roll_chance_f(chance* (rate ? sWorld->getRate(RATE_DROP_ITEM_REFERENCED) : 1.0f));
+        return roll_chance(chance* (rate ? sWorld->getRate(RATE_DROP_ITEM_REFERENCED) : 1.0f));
 
     if (type == LOOT_ITEM_TYPE_ITEM)
     {
         ItemTemplate const* pProto = sObjectMgr->GetItemTemplate(itemid);
         float qualityModifier = pProto && rate ? sWorld->getRate(qualityToRate[pProto->Quality]) : 1.0f;
-        return roll_chance_f(chance * qualityModifier);
+        return roll_chance(chance * qualityModifier);
     }
     else if (type == LOOT_ITEM_TYPE_CURRENCY)
-        return roll_chance_f(chance);
+        return roll_chance(chance);
 
     return false;
 }
@@ -621,7 +621,7 @@ void Loot::AddItem(LootStoreItem const& item, Player* player)
             if (!item.needs_quest && item.conditions.empty() && !(proto->Flags & ITEM_PROTO_FLAG_PARTY_LOOT))
                 ++unlootedCount;
         }
-        if (!item.needs_quest && guildPerkChance && roll_chance_i(guildPerkChance))
+        if (!item.needs_quest && guildPerkChance && roll_chance(guildPerkChance))
         {
             uint32 count = urand(min, max);
             uint32 stacks = count / proto->GetMaxStackSize() + ((count % proto->GetMaxStackSize()) ? 1 : 0);
@@ -853,7 +853,7 @@ bool Loot::CanItemBeLooted(Player* player, LootStoreItem const& item, uint32& mi
                     switch (itemTemplate->ItemLevel)
                     {
                         case 503: // LFR
-                            return roll_chance_i(50);
+                            return roll_chance(50);
                         case 522: // Normal
                         case 535: // Heroic
                         case 541: // Heroic Thunderforged
@@ -872,7 +872,7 @@ bool Loot::CanItemBeLooted(Player* player, LootStoreItem const& item, uint32& mi
                         case 528: // LFR
                             if (auto entry = sItemNameDescriptionStore.LookupEntry(itemTemplate->ItemId))
                                 if (strcmp(entry->Description, "Raid Finder") == 0) // TODO change compare mode
-                                    return roll_chance_i(50);
+                                    return roll_chance(50);
                             return false;
                         case 553: // Normal
                         case 559: // Normal Thunderforged
@@ -1019,7 +1019,7 @@ void Loot::FillFFALoot(Player* player)
                         float chance = itr->second.GetChance(creature->GetLevel());
                         if (creature->isElite())
                             AddPct(chance, 20.0f);
-                        if (roll_chance_f(chance))
+                        if (roll_chance(chance))
                         {
                             ql->push_back(QuestItem{ i });
                             ++unlootedCount;
@@ -1034,7 +1034,7 @@ void Loot::FillFFALoot(Player* player)
                 float chance = rolled.Item->GetChance(creature->GetLevel());
                 if (creature->isElite())
                     AddPct(chance, 20.0f);
-                if (roll_chance_f(chance))
+                if (roll_chance(chance))
                 {
                     ql->push_back(QuestItem{ rolled.Slot });
                     ++unlootedCount;
@@ -2746,7 +2746,7 @@ void PersonalLoot::Reward(Player* player)
     }
 
     uint32 itemId = 0;
-    if (roll_chance_i(sWorld->getFloatConfig(CONFIG_LFR_LOOT_CHANCE) + percent))
+    if (roll_chance(sWorld->getFloatConfig(CONFIG_LFR_LOOT_CHANCE) + percent))
     {
         std::vector<ItemTemplate const*> items;
         for (auto&& item : m_loot->Items)
@@ -2864,10 +2864,10 @@ void BonusLoot::Reward(Player* player)
         player->ModifyCurrency(m_currency->itemid, count);
         player->SendDisplayToast(0, m_currency->itemid, count, TOAST_TYPE_CURRENCY, TOAST_DISPLAY_TYPE_UNK);
     }
-    else if (alwaysLoot || roll_chance_f(bonusChance + sWorld->getFloatConfig(CONFIG_BONUS_ROLL_LOOT_CHANCE)))
+    else if (alwaysLoot || roll_chance(bonusChance + sWorld->getFloatConfig(CONFIG_BONUS_ROLL_LOOT_CHANCE)))
     {
         std::list<ItemTemplate const*>* items = nullptr;
-        if (m_sharedItems.empty() || !roll_chance_i(10)) // I don't know how the fuck this must be, also FIXME
+        if (m_sharedItems.empty() || !roll_chance(10)) // I don't know how the fuck this must be, also FIXME
             items = &m_items;
         else
             items = &m_sharedItems;
@@ -3071,7 +3071,7 @@ void LootMgr::RewardLegendaryQuestLoot(Player* player, uint32 entry)
             if (chance < 100.0f && player->HasAura(161780))
                 chance *= 2.0f;
 
-            if (!roll_chance_f(chance))
+            if (!roll_chance(chance))
                 continue;
             if (player->HasItemCount(loot.Item, loot.MaxCount))
                 continue;

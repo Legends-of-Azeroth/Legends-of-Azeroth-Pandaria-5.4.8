@@ -1044,7 +1044,7 @@ uint32 Unit::DealDamage(Unit* victim, uint32 damage, CleanDamage const* cleanDam
         else                                                // victim is a player
         {
             // random durability for items (HIT TAKEN)
-            if (roll_chance_f(sWorld->getRate(RATE_DURABILITY_LOSS_DAMAGE)))
+            if (roll_chance(sWorld->getRate(RATE_DURABILITY_LOSS_DAMAGE)))
             {
                 EquipmentSlots slot = EquipmentSlots(urand(0, EQUIPMENT_SLOT_END - 1));
                 victim->ToPlayer()->DurabilityPointLossForEquipSlot(slot);
@@ -1061,7 +1061,7 @@ uint32 Unit::DealDamage(Unit* victim, uint32 damage, CleanDamage const* cleanDam
         if (GetTypeId() == TYPEID_PLAYER)
         {
             // random durability for items (HIT DONE)
-            if (roll_chance_f(sWorld->getRate(RATE_DURABILITY_LOSS_DAMAGE)))
+            if (roll_chance(sWorld->getRate(RATE_DURABILITY_LOSS_DAMAGE)))
             {
                 EquipmentSlots slot = EquipmentSlots(urand(0, EQUIPMENT_SLOT_END - 1));
                 ToPlayer()->DurabilityPointLossForEquipSlot(slot);
@@ -1597,7 +1597,7 @@ void Unit::CalculateMeleeDamage(Unit* victim, uint32 damage, CalcDamageInfo* dam
             if (victim->GetTypeId() == TYPEID_PLAYER || !(victim->ToCreature()->GetCreatureTemplate()->flags_extra & CREATURE_FLAG_EXTRA_NO_BLOCK))
             {
                 float block = victim->GetBlockChangeAgainst(this, damageInfo->attackType);
-                if (block && roll_chance_f(block))
+                if (block && roll_chance(block))
                 {
                     damageInfo->HitInfo |= HITINFO_BLOCK;
                     damageInfo->procEx |= PROC_EX_BLOCK;
@@ -1729,7 +1729,7 @@ void Unit::DealMeleeDamage(CalcDamageInfo* damageInfo, bool durabilityLoss)
         if (Probability > 40.0f)
             Probability = 40.0f;
 
-        if (roll_chance_f(Probability))
+        if (roll_chance(Probability))
             CastSpell(victim, 1604, true);
     }
 
@@ -2757,7 +2757,7 @@ bool Unit::isSpellBlocked(Unit* victim, SpellInfo const* spellProto, WeaponAttac
             victim->ToCreature()->GetCreatureTemplate()->flags_extra & CREATURE_FLAG_EXTRA_NO_BLOCK)
             return false;
 
-        if (roll_chance_f(victim->GetUnitBlockChance()))
+        if (roll_chance(victim->GetUnitBlockChance()))
             return true;
     }
     return false;
@@ -2765,7 +2765,7 @@ bool Unit::isSpellBlocked(Unit* victim, SpellInfo const* spellProto, WeaponAttac
 
 bool Unit::isBlockCritical()
 {
-    if (roll_chance_i(GetTotalAuraModifier(SPELL_AURA_MOD_BLOCK_CRIT_CHANCE)))
+    if (roll_chance(GetTotalAuraModifier(SPELL_AURA_MOD_BLOCK_CRIT_CHANCE)))
     {
         // Very hacky.
         if (HasAura(76857))
@@ -3110,7 +3110,7 @@ SpellMissInfo Unit::SpellHitResult(Unit* victim, SpellInfo const* spellInfo, uin
         for (Unit::AuraEffectList::const_iterator i = mReflectSpellsSchool.begin(); i != mReflectSpellsSchool.end(); ++i)
             if ((*i)->GetMiscValue() & spellInfo->GetSchoolMask())
                 reflectchance += (*i)->GetAmount();
-        if (reflectchance > 0 && roll_chance_i(reflectchance))
+        if (reflectchance > 0 && roll_chance(reflectchance))
             return SPELL_MISS_REFLECT;
     }
 
@@ -6685,7 +6685,7 @@ bool Unit::HandleDummyAuraProc(Unit* victim, uint32 damage, AuraEffect* triggere
                     }
 
                     target = this;
-                    if (roll_chance_i(10))
+                    if (roll_chance(10))
                         ToPlayer()->Say("This is Madness!", LANG_UNIVERSAL); /// @todo It should be moved to database, shouldn't it?
                     break;
                 }
@@ -6839,7 +6839,7 @@ bool Unit::HandleDummyAuraProc(Unit* victim, uint32 damage, AuraEffect* triggere
                 case 31872:
                 {
                     // Roll chane
-                    if (!victim || !victim->IsAlive() || !roll_chance_i(triggerAmount))
+                    if (!victim || !victim->IsAlive() || !roll_chance(triggerAmount))
                         return false;
 
                     // Remove any stun effect on target
@@ -7214,7 +7214,7 @@ bool Unit::HandleDummyAuraProc(Unit* victim, uint32 damage, AuraEffect* triggere
                     else
                         return false;
 
-                    if (!roll_chance_f(chance))
+                    if (!roll_chance(chance))
                         return false;
 
                     target = this;
@@ -7335,7 +7335,7 @@ bool Unit::HandleDummyAuraProc(Unit* victim, uint32 damage, AuraEffect* triggere
                     else
                         return false;
 
-                    if (!roll_chance_f(chance))
+                    if (!roll_chance(chance))
                         return false;
 
                     break;
@@ -7510,7 +7510,7 @@ bool Unit::HandleDummyAuraProc(Unit* victim, uint32 damage, AuraEffect* triggere
                     else
                         return false;
 
-                    if (!roll_chance_f(chance))
+                    if (!roll_chance(chance))
                         return false;
 
                     target = this;
@@ -7597,7 +7597,7 @@ bool Unit::HandleDummyAuraProc(Unit* victim, uint32 damage, AuraEffect* triggere
                 if (GetDistance(target) < 15.0f)
                     return false;
                 float chance = (float) triggerAmount;
-                if (!roll_chance_f(chance))
+                if (!roll_chance(chance))
                     return false;
 
                 triggered_spell_id = 63685;
@@ -8356,7 +8356,7 @@ bool Unit::HandleProcTriggerSpell(Unit* victim, uint32 damage, AuraEffect* trigg
             // Item - Warrior T10 Melee 4P Bonus
             if (AuraEffect const* aurEff = GetAuraEffect(70847, 0))
             {
-                if (!roll_chance_i(aurEff->GetAmount()))
+                if (!roll_chance(aurEff->GetAmount()))
                     break;
                 CastSpell(this, 70849, true, castItem, triggeredByAura); // Extra Charge!
                 CastSpell(this, 71072, true, castItem, triggeredByAura); // Slam GCD Reduced
@@ -8370,7 +8370,7 @@ bool Unit::HandleProcTriggerSpell(Unit* victim, uint32 damage, AuraEffect* trigg
             // Item - Shaman T10 Enhancement 4P Bonus
             if (AuraEffect const* aurEff = GetAuraEffect(70832, 0))
                 if (Aura const* maelstrom = GetAura(53817))
-                    if ((maelstrom->GetStackAmount() == maelstrom->GetSpellInfo()->StackAmount - 1) && roll_chance_i(aurEff->GetAmount()))
+                    if ((maelstrom->GetStackAmount() == maelstrom->GetSpellInfo()->StackAmount - 1) && roll_chance(aurEff->GetAmount()))
                         CastSpell(this, 70831, true, castItem, triggeredByAura);
             break;
         }
@@ -8431,7 +8431,7 @@ bool Unit::HandleOverrideClassScriptAuraProc(Unit* victim, uint32 /*damage*/, Au
         case 4533:                                          // Dreamwalker Raiment 2 pieces bonus
         {
             // Chance 50%
-            if (!roll_chance_i(50))
+            if (!roll_chance(50))
                 return false;
 
             switch (victim->GetPowerType())
@@ -10275,7 +10275,7 @@ bool Unit::isSpellCrit(Unit* victim, SpellInfo const* spellProto, SpellSchoolMas
     else if (crit_chance >= 100.0f)
         return true;
 
-    if (roll_chance_f(crit_chance))
+    if (roll_chance(crit_chance))
         return true;
 
     return false;
@@ -15573,7 +15573,7 @@ bool Unit::IsTriggeredAtSpellProcEvent(Unit* victim, ProcTriggeredData& triggerD
     if (player)
         player->ApplySpellMod(spellProto->Id, SPELLMOD_CHANCE_OF_SUCCESS, chance);
 
-    return roll_chance_f(chance);
+    return roll_chance(chance);
 }
 
 bool Unit::HandleAuraRaidProcFromChargeWithValue(AuraEffect* triggeredByAura)

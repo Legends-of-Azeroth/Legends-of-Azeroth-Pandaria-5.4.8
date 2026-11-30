@@ -873,7 +873,7 @@ class boss_sara : public CreatureScript
 
             void SpellHitTarget(WorldObject* /*target*/, SpellInfo const* spell) override
             {
-                if (!roll_chance_i(30) || _events.IsInPhase(PHASE_TRANSFORM))
+                if (!roll_chance(30) || _events.IsInPhase(PHASE_TRANSFORM))
                     return;
 
                 switch (spell->Id)

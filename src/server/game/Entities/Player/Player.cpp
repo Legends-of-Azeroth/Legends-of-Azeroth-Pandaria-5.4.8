@@ -1317,7 +1317,7 @@ void Player::Update(uint32 p_time)
 
     if (HasFlag(PLAYER_FIELD_PLAYER_FLAGS, PLAYER_FLAGS_RESTING))
     {
-        if (roll_chance_i(3) && _restTime > 0)      // freeze update
+        if (roll_chance(3) && _restTime > 0)      // freeze update
         {
             time_t currTime = GameTime::GetGameTime();
             time_t timeDiff = currTime - _restTime;
@@ -8975,7 +8975,7 @@ void Player::CastItemCombatSpell(Unit* target, WeaponAttackType attType, uint32 
             else if (chance > 100.0f)
                 chance = GetWeaponProcChance();
 
-            if (roll_chance_f(chance) && sScriptMgr->OnCastItemCombatSpell(this, target, spellInfo, item))
+            if (roll_chance(chance) && sScriptMgr->OnCastItemCombatSpell(this, target, spellInfo, item))
                 CastSpell(target, spellInfo->Id, true, item);
         }
     }
@@ -9049,7 +9049,7 @@ void Player::CastItemCombatSpell(Unit* target, WeaponAttackType attType, uint32 
             if (FindCurrentSpellBySpellId(5938) && e_slot == TEMP_ENCHANTMENT_SLOT)
                 chance = 100.0f;
 
-            if (roll_chance_f(chance))
+            if (roll_chance(chance))
             {
                 if (spellInfo->IsPositive())
                     CastSpell(this, spellInfo, true, item);
@@ -26569,7 +26569,7 @@ uint32 Player::GetResurrectionSpellId()
             prio = 3;
         }
         // Twisting Nether                                  // prio: 2 (max)
-        else if ((*itr)->GetId() == 23701 && roll_chance_i(10))
+        else if ((*itr)->GetId() == 23701 && roll_chance(10))
         {
             prio = 2;
             spellId = 23700;
@@ -30260,7 +30260,7 @@ ResearchDigsiteInfo const* Player::GetRandomResearchDigsiteForContinent(uint32 m
 
         // Patch 4.1.0: Players now have a much smaller chance of getting a dig site for a race for which they have completed all rare finds.
         if (HasCompletedAllRareProjectsForRace(digsite->branchId))
-            if (!roll_chance_i(25))
+            if (!roll_chance(25))
                 continue;
 
         // check if digsite is already active
@@ -30511,7 +30511,7 @@ uint32 Player::GetRandomResearchProjectForRace(uint32 researchBranchId)
     {
         std::map<uint32, float>::iterator itr = explicitlyChancedProjects.begin();
         std::advance(itr, urand(0, explicitlyChancedProjects.size() - 1));
-        if (roll_chance_f(itr->second))
+        if (roll_chance(itr->second))
             return itr->first;
     }
 
@@ -31787,7 +31787,7 @@ void Player::AddTotalBGCount(bool win)
 
     if (sWorld->getBoolConfig(CONFIG_ICORE_RICH_PVP_REWARD_ENABLED))
     {
-        if (GetTotalBGCount() % sWorld->getIntConfig(CONFIG_ICORE_RICH_PVP_REWARD_GAMES) == 0 && roll_chance_i(sWorld->getIntConfig(CONFIG_ICORE_RICH_PVP_REWARD_CHANCE)))
+        if (GetTotalBGCount() % sWorld->getIntConfig(CONFIG_ICORE_RICH_PVP_REWARD_GAMES) == 0 && roll_chance(sWorld->getIntConfig(CONFIG_ICORE_RICH_PVP_REWARD_CHANCE)))
         {
             if (Item* item = Item::CreateItem(sWorld->getIntConfig(CONFIG_ICORE_RICH_PVP_REWARD), 1))
             {

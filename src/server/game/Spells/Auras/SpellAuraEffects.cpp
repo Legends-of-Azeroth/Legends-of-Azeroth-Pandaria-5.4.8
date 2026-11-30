@@ -5111,7 +5111,7 @@ void AuraEffect::HandleAuraDummy(AuraApplication const* aurApp, uint8 mode, bool
                     break;
                 }
                 case 39850:                                     // Rocket Blast
-                    if (roll_chance_i(20))                       // backfire stun
+                    if (roll_chance(20))                       // backfire stun
                         target->CastSpell(target, 51581, true, NULL, this);
                     break;
                 case 43873:                                     // Headless Horseman Laugh
@@ -6414,7 +6414,7 @@ void AuraEffect::HandlePeriodicDamageAurasTick(Unit* target, Unit* caster) const
     bool crit = false;
 
     if (m_isFixedPeriodic)
-        crit = roll_chance_f(m_periodicCrit);
+        crit = roll_chance(m_periodicCrit);
     else
         crit = IsPeriodicTickCrit(target, caster);
 
@@ -6507,7 +6507,7 @@ void AuraEffect::HandlePeriodicHealthLeechAuraTick(Unit* target, Unit* caster) c
 
     bool crit = false;
     if (m_isFixedPeriodic)
-        crit = roll_chance_f(m_periodicCrit);
+        crit = roll_chance(m_periodicCrit);
     else
         crit = IsPeriodicTickCrit(target, caster);
 
@@ -6652,7 +6652,7 @@ void AuraEffect::HandlePeriodicHealAurasTick(Unit* target, Unit* caster) const
 
     bool crit = false;
     if (m_isFixedPeriodic)
-        crit = roll_chance_f(m_periodicCrit);
+        crit = roll_chance(m_periodicCrit);
     else
         crit = IsPeriodicTickCrit(target, caster);
 

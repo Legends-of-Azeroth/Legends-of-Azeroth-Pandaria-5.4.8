@@ -3331,7 +3331,7 @@ struct npc_ethereal_soul_trader : public ScriptedAI
                 Talk(SAY_SUMMON);
                 break;
             case EVENT_SAY_GIVE_TOKEN:
-                if (roll_chance_i(50))
+                if (roll_chance(50))
                     Talk(SAY_GIVE_TOKEN);
                 break;
             case EVENT_STEAL_ESSENCE:
@@ -3346,7 +3346,7 @@ struct npc_ethereal_soul_trader : public ScriptedAI
                     if (me->HasUnitState(UNIT_STATE_CASTING))
                     {
                         me->HandleEmoteCommand(EMOTE_ONESHOT_SPELL_CAST_OMNI);
-                        if (roll_chance_i(25))
+                        if (roll_chance(25))
                         {
                             Talk(SAY_STEAL);
                             events.ScheduleEvent(EVENT_SAY_GIVE_TOKEN, 3900);

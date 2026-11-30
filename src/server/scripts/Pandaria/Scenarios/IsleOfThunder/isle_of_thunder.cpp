@@ -5839,7 +5839,7 @@ struct npc_thunder_forge_second_bunny : public ScriptedAI
                     me->SummonCreature(NPC_SHA_FIEND, x, y, me->GetMap()->GetHeight(x, y, me->GetPositionZ(), true, 6.0f), me->GetOrientation(), TEMPSUMMON_MANUAL_DESPAWN);
                 }
 
-                if (roll_chance_i(45))
+                if (roll_chance(45))
                 {
                     GetPositionWithDistInOrientation(me, frand(17.0f, 25.0f), frand(0, 2 * M_PI), x, y);
                     me->SummonCreature(NPC_SHA_BEAST, x, y, me->GetMap()->GetHeight(x, y, me->GetPositionZ(), true, 6.0f), me->GetOrientation(), TEMPSUMMON_MANUAL_DESPAWN);

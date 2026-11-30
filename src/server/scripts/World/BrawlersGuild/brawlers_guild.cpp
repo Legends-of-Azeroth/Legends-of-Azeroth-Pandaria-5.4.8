@@ -477,7 +477,7 @@ struct brawlers_guild_encounter_typeAI : public ScriptedAI
                 itr->AI()->Talk(TALK_INTR0, player);
 
             // With low chance any of enthusiasts should became angry and attack player
-            if (roll_chance_i(30))
+            if (roll_chance(30))
                 DoCast(me, SPELL_ANGRY_ENTHUSIAST_SELECTOR);
 
             // Reward by first achiev if it`s Bruce

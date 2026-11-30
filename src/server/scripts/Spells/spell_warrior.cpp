@@ -940,7 +940,7 @@ class spell_warr_strikes_of_opportunity : public AuraScript
         if (eventInfo.GetActionTarget() == GetUnitOwner())
             return;
 
-        if (!roll_chance_f(mastery->GetFloatAmount()))
+        if (!roll_chance(mastery->GetFloatAmount()))
             return;
 
         GetUnitOwner()->CastSpell(eventInfo.GetActionTarget(), SPELL_WARR_OPPORTUNITY_STRIKE, true, nullptr, mastery);
@@ -997,7 +997,7 @@ class spell_warr_sudden_death : public AuraScript
         if (!warrior)
             return;
 
-        if ((!eventInfo.GetSpellInfo() || eventInfo.GetSpellInfo()->Id == SPELL_WARR_OPPORTUNITY_STRIKE) && roll_chance_i(10))
+        if ((!eventInfo.GetSpellInfo() || eventInfo.GetSpellInfo()->Id == SPELL_WARR_OPPORTUNITY_STRIKE) && roll_chance(10))
         {
             warrior->CastSpell(warrior, SPELL_WARR_SUDDEN_DEATH, true);
             if (warrior->GetTypeId() == TYPEID_PLAYER)
@@ -1108,7 +1108,7 @@ class spell_warr_sword_and_board : public AuraScript
 
     void HandleProc(AuraEffect const* eff, ProcEventInfo& eventInfo)
     {
-        if (roll_chance_i(eff->GetAmount()))
+        if (roll_chance(eff->GetAmount()))
             GetUnitOwner()->CastSpell(GetUnitOwner(), SPELL_WARRIOR_SWORD_AND_BOARD, true);
     }
 
@@ -1796,7 +1796,7 @@ class spell_warr_t16_dps_4p_bonus : public AuraScript
         if (eventInfo.GetActionTarget() == GetUnitOwner())
             return;
 
-        if (roll_chance_i(effect->GetAmount()))
+        if (roll_chance(effect->GetAmount()))
         {
             if (eventInfo.GetActionTarget()->HealthAbovePct(20))
                 GetUnitOwner()->CastCustomSpell(SPELL_WARRIOR_DEATH_SENTENCE, SPELLVALUE_BASE_POINT1, 0, GetUnitOwner(), true);

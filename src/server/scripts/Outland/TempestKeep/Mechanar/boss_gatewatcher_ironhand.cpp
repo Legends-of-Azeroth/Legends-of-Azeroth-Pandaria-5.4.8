@@ -1,5 +1,5 @@
 /*
-* This file is part of the Pandaria 5.4.8 Project. See THANKS file for Copyright information
+* This file is part of the Legends of Azeroth Pandaria Project. See THANKS file for Copyright information
 *
 * This program is free software; you can redistribute it and/or modify it
 * under the terms of the GNU General Public License as published by the
@@ -73,7 +73,7 @@ class boss_gatewatcher_iron_hand : public CreatureScript
 
             void KilledUnit(Unit* /*victim*/) override
             {
-                if (roll_chance_i(50))
+                if (roll_chance(50))
                     Talk(SAY_SLAY);
             }
 
@@ -105,7 +105,7 @@ class boss_gatewatcher_iron_hand : public CreatureScript
                             Talk(EMOTE_HAMMER);
                             /// @todo expect cast this about 5 times in a row (?), announce it by emote only once
                             DoCastVictim(SPELL_JACKHAMMER, true);
-                            if (roll_chance_i(50))
+                            if (roll_chance(50))
                                 Talk(SAY_HAMMER);
                             events.ScheduleEvent(EVENT_JACKHAMMER, 30000);
                             break;

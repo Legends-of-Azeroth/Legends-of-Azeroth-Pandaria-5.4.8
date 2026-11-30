@@ -1,5 +1,5 @@
 /*
-* This file is part of the Pandaria 5.4.8 Project. See THANKS file for Copyright information
+* This file is part of the Legends of Azeroth Pandaria Project. See THANKS file for Copyright information
 *
 * This program is free software; you can redistribute it and/or modify it
 * under the terms of the GNU General Public License as published by the
@@ -342,7 +342,7 @@ void BattlePetAbilityEffect::CalculateHit(int32 accuracy)
         accuracy -= (m_target->GetLevel() - m_caster->GetLevel()) * 2;
 
     // accuracy is less than 100%, calculate miss chance
-    if (accuracy < 100 && !roll_chance_i(accuracy))
+    if (accuracy < 100 && !roll_chance(accuracy))
         m_flags |= PET_BATTLE_EFFECT_FLAG_MISS;
 }
 
@@ -372,7 +372,7 @@ uint32 BattlePetAbilityEffect::CalculateDamage(uint32 damage)
         m_flags |= PET_BATTLE_EFFECT_FLAG_WEAK;
 
     // calculate critical chance
-    if (roll_chance_i(m_target->States[BATTLE_PET_STATE_STAT_CRITICAL_CHANCE]))
+    if (roll_chance(m_target->States[BATTLE_PET_STATE_STAT_CRITICAL_CHANCE]))
     {
         modPct += 100;
         m_flags |= PET_BATTLE_EFFECT_FLAG_CRITICAL;
@@ -495,7 +495,7 @@ void BattlePetAbilityEffect::HandleCatch()
 {
     // calculate catch chance
     uint32 chance = m_effectEntry->Properties[0] + (m_target->States[BATTLE_PET_STATE_INTERNAL_CAPTURE_BOOST] * m_effectEntry->Properties[1]);
-    bool caught = roll_chance_i(chance);
+    bool caught = roll_chance(chance);
 
     PetBattleEffectFlags flags = caught ? PET_BATTLE_EFFECT_FLAG_MISS : PET_BATTLE_EFFECT_FLAG_NONE;
 

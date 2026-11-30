@@ -390,7 +390,7 @@ struct npc_secret_ing_scholar : public ScriptedAI
                             {
                                 DoCast(me, SPELL_TIMER_VISUAL_40);
 
-                                if (roll_chance_i(30)) // random text with random chance
+                                if (roll_chance(30)) // random text with random chance
                                     Talk(urand(0, 1));
                             }
                         }

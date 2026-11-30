@@ -580,7 +580,7 @@ class spell_warl_unbound_will : public SpellScript
                 pet->GetDispellableAuraList(warlock, SpellInfo::GetDispelMask(DISPEL_MAGIC), dispelList);
                 for (auto&& itr : dispelList)
                     if (int32 chance = itr.first->CalcDispelChance(pet, false))
-                        if (roll_chance_i(chance))
+                        if (roll_chance(chance))
                             pet->RemoveAurasDueToSpellByDispel(itr.first->GetId(), GetSpellInfo()->Id, itr.first->GetCasterGUID(), warlock, itr.second);
             }
         }
@@ -1386,7 +1386,7 @@ class spell_warl_burning_embers : public AuraScript
             // Conflagrate now has a 15% chance to generate an additional Burning Ember.
             // Incinerate now has a 15 % chance to generate an additional Burning Ember.
             // https://worldofwarcraft.com/en-us/news/10932273
-            if (spell->SpellFamilyFlags[1] & 0x00800040 && roll_chance_i(15))
+            if (spell->SpellFamilyFlags[1] & 0x00800040 && roll_chance(15))
                 embers += 1;
         }
         else
@@ -1394,7 +1394,7 @@ class spell_warl_burning_embers : public AuraScript
             switch (spell->Id)
             {
                 case SPELL_WARLOCK_RAIN_OF_FIRE:
-                    if (roll_chance_i(10))
+                    if (roll_chance(10))
                         embers = 1;
                     break;
                 case SPELL_WARLOCK_IMMOLATE:
@@ -1408,7 +1408,7 @@ class spell_warl_burning_embers : public AuraScript
         }
 
         // Incinerate + T15 4P
-        if (spell->SpellFamilyFlags[1] & 0x40 && warlock->HasAura(SPELL_WARLOCK_T15_4P_BONUS) && roll_chance_i(8))
+        if (spell->SpellFamilyFlags[1] & 0x40 && warlock->HasAura(SPELL_WARLOCK_T15_4P_BONUS) && roll_chance(8))
             embers *= 2;
 
         if (embers)
@@ -1815,7 +1815,7 @@ struct npc_wild_imp : public npc_warlock_guardian
         --remainedCasts;
 
         if (Unit* owner = me->GetOwner())
-            if (owner->HasAura(SPELL_WARLOCK_MOLTEN_CORE_PASSIVE) && roll_chance_i(8))
+            if (owner->HasAura(SPELL_WARLOCK_MOLTEN_CORE_PASSIVE) && roll_chance(8))
                 owner->CastSpell(owner, SPELL_WARLOCK_MOLTEN_CORE, true);
     }
 };
@@ -2444,7 +2444,7 @@ class spell_warl_fel_firebolt : public SpellScript
 
         uint32 spellId = owner->HasAura(SPELL_WARLOCK_THE_CODEX_OF_XERRATH) ? SPELL_WARLOCK_MOLTEN_CORE_XERRATH : SPELL_WARLOCK_MOLTEN_CORE;
         if (owner->HasAura(SPELL_WARLOCK_MOLTEN_CORE_PASSIVE))
-            if (roll_chance_i(8))
+            if (roll_chance(8))
                 owner->CastSpell(owner, spellId, true);
     }
 
@@ -2465,7 +2465,7 @@ class spell_warl_shadowflame : public AuraScript
         {
             uint32 spellId = GetCaster()->HasAura(SPELL_WARLOCK_THE_CODEX_OF_XERRATH) ? SPELL_WARLOCK_MOLTEN_CORE_XERRATH : SPELL_WARLOCK_MOLTEN_CORE;
             if (caster->HasAura(SPELL_WARLOCK_MOLTEN_CORE_PASSIVE))
-                if (roll_chance_i(8))
+                if (roll_chance(8))
                     caster->CastSpell(caster, spellId, true);
 
             caster->CastCustomSpell(SPELL_WARLOCK_DEMONIC_FURY_ENERGIZE, SPELLVALUE_BASE_POINT1, 2, caster, true);
@@ -4749,7 +4749,7 @@ class spell_warl_t16_2p_bonus : public AuraScript
                 break;
             }
         }
-        if (spellId && roll_chance_i(chance))
+        if (spellId && roll_chance(chance))
             warlock->CastSpell(warlock, spellId, true);
     }
 
@@ -4784,7 +4784,7 @@ class spell_warl_haunt_t16 : public AuraScript
     {
         if (Unit* warlock = GetCaster())
             if (AuraEffect const* bonus = warlock->GetAuraEffect(SPELL_WARLOCK_T16_4P_BONUS, EFFECT_0))
-                if (roll_chance_i(bonus->GetAmount()))
+                if (roll_chance(bonus->GetAmount()))
                     warlock->CastSpell(warlock, SPELL_WARLOCK_DARK_REFUND, true);
     }
 
@@ -4888,7 +4888,7 @@ class spell_warl_nightfall : public AuraScript
     {
         if (eventInfo.TriggeredByPeriodic())
             if (auto list = GetUnitOwner()->GetBoundAurasBySpellId(eventInfo.TriggeredByPeriodic()->GetId()))
-                if (eventInfo.TriggeredByPeriodic() && eventInfo.TriggeredByPeriodic()->GetBase() == list->back() && roll_chance_i(10))
+                if (eventInfo.TriggeredByPeriodic() && eventInfo.TriggeredByPeriodic()->GetBase() == list->back() && roll_chance(10))
                     GetUnitOwner()->CastSpell(GetUnitOwner(), SPELL_WARLOCK_SHADOW_TRANCE, true);
     }
 

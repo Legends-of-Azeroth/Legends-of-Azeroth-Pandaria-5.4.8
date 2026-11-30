@@ -2191,7 +2191,7 @@ class spell_freyas_ward : public SpellScriptLoader
 
             void HandleSummon(SpellEffIndex effIndex)
             {
-                if (!roll_chance_i(25))
+                if (!roll_chance(25))
                     PreventHitDefaultEffect(effIndex);
             }
 

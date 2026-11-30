@@ -479,7 +479,7 @@ class npc_flamewaker_sentinel : public CreatureScript
 
                 if (timer <= diff)
                 {
-                    if (roll_chance_i(50))
+                    if (roll_chance(50))
                     {
                         timer = 60000;
                         std::list<Unit*> targets;

@@ -163,7 +163,7 @@ class npc_zulaman_forest_frog : public CreatureScript
             {
                 if (spell->Id == SPELL_REMOVE_AMANI_CURSE && caster->GetTypeId() == TYPEID_PLAYER && me->GetEntry() == NPC_FOREST_FROG)
                 {
-                    if (roll_chance_i(6))
+                    if (roll_chance(6))
                     {
                         if (!caster->ToPlayer()->HasItemCount(33993) && !caster->ToUnit()->HasSpell(43918))
                         {

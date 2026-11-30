@@ -624,7 +624,7 @@ class boss_alysrazor : public CreatureScript
                             if (Creature* pInitiate = me->SummonCreature(NPC_BLAZING_TALON_INITIATE, initiatePos[i]))
                             {
                                 pInitiate->GetAI()->SetData(DATA_INITIATE, i);
-                                if (roll_chance_i(20))
+                                if (roll_chance(20))
                                     pInitiate->AI()->Talk(SAY_AGGRO);
                             }
                             events.ScheduleEvent(EVENT_INITIATE, 30000);

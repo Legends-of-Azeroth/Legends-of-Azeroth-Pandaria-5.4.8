@@ -2214,7 +2214,7 @@ bool Aura::IsProcTriggeredOnEvent(AuraApplication* aurApp, ProcEventInfo& eventI
         }
     }
 
-    return roll_chance_f(CalcProcChance(*procEntry, eventInfo));
+    return roll_chance(CalcProcChance(*procEntry, eventInfo));
 }
 
 float Aura::CalcProcChance(SpellProcEntry const& procEntry, ProcEventInfo& eventInfo) const
