@@ -25,7 +25,7 @@
 #include "World.h"
 #include "DBCStores.h"
 
-#define DUMP_TABLE_COUNT 33
+#define DUMP_TABLE_COUNT 34
 #define _TABLE_SIM_      "`"
 struct DumpTable
 {
@@ -45,6 +45,7 @@ static DumpTable dumpTables[DUMP_TABLE_COUNT] =
     { "character_cuf_profiles",           DTT_CHAR_TABLE },
     { "character_declinedname",           DTT_CHARACTER_DECL },
     { "character_equipmentsets",          DTT_EQSET_TABLE},
+    { "character_fishingsteps",           DTT_CHAR_TABLE },
     { "character_gifts",                  DTT_ITEM_GIFT  },
     { "character_glyphs",                 DTT_CHAR_TABLE },
     { "character_homebind",               DTT_CHAR_TABLE },

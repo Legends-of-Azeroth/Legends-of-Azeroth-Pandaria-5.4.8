@@ -1953,9 +1953,10 @@ enum GameobjectTypes
     GAMEOBJECT_TYPE_GUILD_BANK             = 34,
     GAMEOBJECT_TYPE_TRAPDOOR               = 35,
     GAMEOBJECT_TYPE_FLAGSTAND_2            = 36,
+    GAMEOBJECT_TYPE_GATHERING_NODE         = 50,
 };
 
-#define MAX_GAMEOBJECT_TYPE                  38             // sending to client this or greater value can crash client.
+#define MAX_GAMEOBJECT_TYPE                  51             // sending to client this or greater value can crash client.
 #define MAX_GAMEOBJECT_DATA                  32             // Max number of uint32 vars in gameobject_template data field
 
 enum GameObjectFlags

@@ -648,6 +648,18 @@ CREATE TABLE `character_equipmentsets` (
 
 /*Data for the table `character_equipmentsets` */
 
+/*Table structure for table `character_fishingsteps` */
+
+DROP TABLE IF EXISTS `character_fishingsteps`;
+
+CREATE TABLE `character_fishingsteps` (
+  `guid` int(10) unsigned NOT NULL,
+  `fishingSteps` tinyint(3) unsigned NOT NULL DEFAULT '0',
+  PRIMARY KEY (`guid`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+/*Data for the table `character_fishingsteps` */
+
 /*Table structure for table `character_gifts` */
 
 DROP TABLE IF EXISTS `character_gifts`;
