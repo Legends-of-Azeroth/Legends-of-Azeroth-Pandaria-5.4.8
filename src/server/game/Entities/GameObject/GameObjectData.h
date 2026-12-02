@@ -448,6 +448,37 @@ struct GameObjectTemplate
             uint32 summonedGoAfterRemoveAura;               // 9
         } flagstand2;
 
+        // 50 GAMEOBJECT_TYPE_GATHERING_NODE
+        struct
+        {
+            uint32 open;                                    // 0 open, References: Lock_, NoValue = 0
+            uint32 chestLoot;                               // 1 chestLoot (legacy/classic), References: Treasure, NoValue = 0
+            uint32 Unused;                                  // 2 Unused, int, Min value: 0, Max value: 65535, Default value: 0
+            uint32 notInCombat;                             // 3 notInCombat, enum { false, true, }; Default: false
+            uint32 trivialSkillLow;                         // 4 trivialSkillLow, int, Min value: 0, Max value: 65535, Default value: 0
+            uint32 trivialSkillHigh;                        // 5 trivialSkillHigh, int, Min value: 0, Max value: 65535, Default value: 0
+            uint32 ObjectDespawnDelay;                      // 6 Object Despawn Delay, int, Min value: 0, Max value: 600, Default value: 15
+            uint32 triggeredEvent;                          // 7 triggeredEvent, References: GameEvents, NoValue = 0
+            uint32 requireLOS;                              // 8 require LOS, enum { false, true, }; Default: false
+            uint32 openTextID;                              // 9 openTextID, References: BroadcastText, NoValue = 0
+            uint32 floatingTooltip;                         // 10 floatingTooltip, enum { false, true, }; Default: false
+            uint32 conditionID1;                            // 11 conditionID1, References: PlayerCondition, NoValue = 0
+            int32 Unused2;                                  // 12 Unused, int, Min value: -2147483648, Max value: 2147483647, Default value: 0
+            uint32 xpDifficulty;                            // 13 xpDifficulty, enum { No Exp, Trivial, Very Small, Small, Substandard, Standard, High, Epic, Dungeon, 5, }; Default: No Exp
+            uint32 spell;                                   // 14 spell, References: Spell, NoValue = 0
+            uint32 GiganticAOI;                             // 15 Gigantic AOI, enum { false, true, }; Default: false
+            uint32 LargeAOI;                                // 16 Large AOI, enum { false, true, }; Default: false
+            uint32 SpawnVignette;                           // 17 Spawn Vignette, References: vignette, NoValue = 0
+            uint32 MaxNumberofLoots;                        // 18 Max Number of Loots, int, Min value: 1, Max value: 40, Default value: 10
+            uint32 logloot;                                 // 19 log loot, enum { false, true, }; Default: false
+            uint32 linkedTrap;                              // 20 linkedTrap, References: GameObjects, NoValue = 0
+            uint32 PlayOpenAnimationonOpening;              // 21 Play Open Animation on Opening, enum { false, true, }; Default: false
+            uint32 turnpersonallootsecurityoff;             // 22 turn personal loot security off, enum { false, true, }; Default: false
+            uint32 ClearObjectVignetteonOpening;            // 23 Clear Object Vignette on Opening, enum { false, true, }; Default: false
+            uint32 InteractRadiusOverride;                  // 24 Interact Radius Override (Yards * 100), int, Min value: 0, Max value: 2147483647, Default value: 0
+            uint32 Overrideminimaptrackingicon;             // 25 Override minimap tracking icon, References: UiTextureAtlasMember, NoValue = 0
+        } gatheringNode;
+
         // not use for specific field access (only for output with loop by all filed), also this determinate max union size
         struct
         {
@@ -465,6 +496,7 @@ struct GameObjectTemplate
         {
             case GAMEOBJECT_TYPE_CHEST:  return chest.consumable;
             case GAMEOBJECT_TYPE_GOOBER: return goober.consumable;
+            case GAMEOBJECT_TYPE_GATHERING_NODE: return true;
             default: return false;
         }
     }
@@ -499,6 +531,7 @@ struct GameObjectTemplate
             case GAMEOBJECT_TYPE_FLAGSTAND_2: return flagstand2.lockId;
             case GAMEOBJECT_TYPE_FISHINGHOLE:return fishinghole.lockId;
             case GAMEOBJECT_TYPE_FLAGDROP:   return flagdrop.lockId;
+            case GAMEOBJECT_TYPE_GATHERING_NODE: return gatheringNode.open;
             default: return 0;
         }
     }
@@ -535,6 +568,7 @@ struct GameObjectTemplate
             case GAMEOBJECT_TYPE_CHEST:       return chest.linkedTrapId;
             case GAMEOBJECT_TYPE_SPELL_FOCUS: return spellFocus.linkedTrapId;
             case GAMEOBJECT_TYPE_GOOBER:      return goober.linkedTrapId;
+            case GAMEOBJECT_TYPE_GATHERING_NODE: return gatheringNode.linkedTrap;
             default: return 0;
         }
     }
@@ -561,6 +595,7 @@ struct GameObjectTemplate
         {
             case GAMEOBJECT_TYPE_CHEST:       return chest.lootId;
             case GAMEOBJECT_TYPE_FISHINGHOLE: return fishinghole.lootId;
+            case GAMEOBJECT_TYPE_GATHERING_NODE: return gatheringNode.chestLoot;
             default: return 0;
         }
     }
@@ -582,6 +617,7 @@ struct GameObjectTemplate
             case GAMEOBJECT_TYPE_GOOBER:        return goober.eventId;
             case GAMEOBJECT_TYPE_CHEST:         return chest.eventId;
             case GAMEOBJECT_TYPE_CAMERA:        return camera.eventID;
+            case GAMEOBJECT_TYPE_GATHERING_NODE: return gatheringNode.triggeredEvent;
             default: return 0;
         }
     }
@@ -603,6 +639,7 @@ struct GameObjectTemplate
             case GAMEOBJECT_TYPE_CHEST:                 return chest.LargeAOI;
             case GAMEOBJECT_TYPE_GENERIC:               return _generic.LargeAOI;
             case GAMEOBJECT_TYPE_DUNGEON_DIFFICULTY:    return dungeonDifficulty.LargeAOI;
+            case GAMEOBJECT_TYPE_GATHERING_NODE:        return gatheringNode.LargeAOI;
             default: return false;
         }
     }
@@ -624,6 +661,7 @@ struct GameObjectTemplate
             case GAMEOBJECT_TYPE_FLAGDROP:              return flagdrop.GiganticAOI;
             case GAMEOBJECT_TYPE_CAPTURE_POINT:         return capturePoint.GiganticAOI;
             case GAMEOBJECT_TYPE_DUNGEON_DIFFICULTY:    return dungeonDifficulty.GiganticAOI;
+            case GAMEOBJECT_TYPE_GATHERING_NODE:        return gatheringNode.GiganticAOI;
             default: return false;
         }
     }
@@ -671,6 +709,9 @@ struct GameObjectTemplate
             case GAMEOBJECT_TYPE_GOOBER:
                 playerConditionID = goober.conditionID1;
                 break;
+            case GAMEOBJECT_TYPE_GATHERING_NODE:
+                playerConditionID = gatheringNode.conditionID1;
+                break;
             // Maybe somes others gameobject types can have tracking quest
             default:
                 break;
@@ -692,6 +733,7 @@ struct GameObjectTemplate
         {
             case GAMEOBJECT_TYPE_CHEST:  return chest.SpawnVignette;
             case GAMEOBJECT_TYPE_GOOBER: return goober.SpawnVignette;
+            case GAMEOBJECT_TYPE_GATHERING_NODE: return gatheringNode.SpawnVignette;
             default: return 0;
         }
     }

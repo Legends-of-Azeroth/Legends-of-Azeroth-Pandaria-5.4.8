@@ -4935,6 +4935,10 @@ void Player::DeleteFromDB(ObjectGuid playerguid, uint32 accountId, bool updateRe
             stmt->setUInt32(0, guid);
             trans->Append(stmt);
 
+            stmt = CharacterDatabase.GetPreparedStatement(CHAR_DEL_CHAR_FISHINGSTEPS);
+            stmt->setUInt32(0, guid);
+            trans->Append(stmt);
+
             stmt = CharacterDatabase.GetPreparedStatement(CHAR_DEL_PLAYER_CURRENCY);
             stmt->setUInt32(0, guid);
             trans->Append(stmt);
@@ -6040,58 +6044,67 @@ bool Player::UpdateGatherSkill(uint32 skillId, uint32 skillValue, uint32 redLeve
 
     uint32 gathering_skill_gain = sWorld->getIntConfig(CONFIG_SKILL_GAIN_GATHERING);
 
+    uint32 baseSkillLevelStep = 30;
+    uint32 yellow = redLevel + baseSkillLevelStep;
+    uint32 green = yellow + baseSkillLevelStep;
+    uint32 gray = green + baseSkillLevelStep;
+
+    if (WorldObject const* object = lootObject)
+    {
+        if (GameObject const* gobject = object->ToGameObject())
+        {
+            if (gobject->GetGOInfo()->gatheringNode.trivialSkillLow)
+                yellow = gobject->GetGOInfo()->gatheringNode.trivialSkillLow;
+            if (gobject->GetGOInfo()->gatheringNode.trivialSkillHigh)
+                gray = gobject->GetGOInfo()->gatheringNode.trivialSkillHigh;
+            green = (yellow + gray) / 2;
+        }
+    }
+
     // For skinning and Mining chance decrease with level. 1-74 - no decrease, 75-149 - 2 times, 225-299 - 8 times
     switch (skillId)
     {
         case SKILL_HERBALISM:
         case SKILL_MINING:
         {
-            uint32 gray = redLevel + 100;
-            uint32 green = redLevel + 50;
-            uint32 yellow = redLevel + 25;
-            ASSERT(lootObject);
-            if (!redLevel)
+            if (WorldObject const* object = lootObject)
             {
-                if (GameObject const* gobject = lootObject->ToGameObject())
+                if (GameObject const* gobject = object->ToGameObject())
                 {
-                    if (gobject->GetGOInfo()->chest.xpLevel < 85)   // Copper, Silverleaf, Peacebloom
-                    {
-                        gray = gobject->GetGOInfo()->chest.trivialSkillHigh;
-                        yellow = gobject->GetGOInfo()->chest.trivialSkillLow;
-                        green = (gray - yellow) / 2;
-                    }
-                    else                                            // Pandaria
-                    {
-                        green = gobject->GetGOInfo()->chest.trivialSkillHigh;
-                        yellow = gobject->GetGOInfo()->chest.trivialSkillLow;
-                        int32 diff = int32(green) - int32(yellow);
-                        gray = green + diff;
-                    }
+                    GameObjectTemplate const* info = gobject->GetGOInfo();
+                    if (info->gatheringNode.xpDifficulty && info->gatheringNode.xpDifficulty < 10)
+                        if (QuestXPEntry const* questXp = sQuestXPStore.LookupEntry(GetLevel()))
+                            if (uint32 xp = Quest::RoundXPValue(questXp->Difficulty[info->gatheringNode.xpDifficulty]))
+                                GiveXP(xp, nullptr);
                 }
             }
-            if (GameObject const* gobject = lootObject->ToGameObject())
-            {
-                uint32 gain = Trinity::XP::BaseGain(GetLevel(), gobject->GetGOInfo()->chest.xpLevel, sDBCManager.GetContentLevelsForMapAndZone(GetMapId(), GetZoneId()));
-                gain *= sWorld->getRate(RATE_XP_GATHER);
-                gain += GetXPRestBonus(gain);
-
-                int32 diff = gobject->GetGOInfo()->chest.xpLevel - GetLevel();
-                gain = diff > int32(sWorld->getIntConfig(CONFIG_XP_GATHER_LEVEL_DIFFERENCE)) ? 0 : gain;
-                GiveXP(gain, nullptr);
-            }
-            return UpdateSkillPro(skillId, SkillGainChance(skillValue, gray, green, yellow) * multiplicator, gathering_skill_gain);
+            int32 chance = SkillGainChance(skillValue, gray, green, yellow) * multiplicator;
+            if (skillId == SKILL_MINING && sWorld->getIntConfig(CONFIG_SKILL_CHANCE_MINING_STEPS) != 0)
+                chance >>= (skillValue / sWorld->getIntConfig(CONFIG_SKILL_CHANCE_MINING_STEPS));
+            return UpdateSkillPro(skillId, chance, gathering_skill_gain);
         }
-        case SKILL_LOCKPICKING:
         case SKILL_JEWELCRAFTING:
         case SKILL_INSCRIPTION:
-            return UpdateSkillPro(skillId, SkillGainChance(skillValue, redLevel+100, redLevel+50, redLevel+25)*multiplicator, gathering_skill_gain);
+            return UpdateSkillPro(skillId, SkillGainChance(skillValue, redLevel + 100, redLevel + 50, redLevel + 25) * multiplicator, gathering_skill_gain);
         case SKILL_SKINNING:
             if (sWorld->getIntConfig(CONFIG_SKILL_CHANCE_SKINNING_STEPS) == 0)
-                return UpdateSkillPro(skillId, SkillGainChance(skillValue, redLevel+100, redLevel+50, redLevel+25)*multiplicator, gathering_skill_gain);
+                return UpdateSkillPro(skillId, SkillGainChance(skillValue, gray, green, yellow)*multiplicator, gathering_skill_gain);
             else
-                return UpdateSkillPro(skillId, (SkillGainChance(skillValue, redLevel+100, redLevel+50, redLevel+25)*multiplicator) >> (skillValue/sWorld->getIntConfig(CONFIG_SKILL_CHANCE_SKINNING_STEPS)), gathering_skill_gain);
+                return UpdateSkillPro(skillId, (SkillGainChance(skillValue, gray, green, yellow)*multiplicator) >> (skillValue/sWorld->getIntConfig(CONFIG_SKILL_CHANCE_SKINNING_STEPS)), gathering_skill_gain);
     }
     return false;
+}
+
+static uint8 GetFishingStepsNeededToLevelUp(uint32 SkillValue)
+{
+    // These formulas are guessed to be as close as possible to how the skill difficulty curve for fishing was on Retail.
+    if (SkillValue < 75)
+        return 1;
+
+    if (SkillValue <= 300)
+        return SkillValue / 44;
+
+    return SkillValue / 31;
 }
 
 bool Player::UpdateFishingSkill()
@@ -6099,12 +6112,24 @@ bool Player::UpdateFishingSkill()
     TC_LOG_DEBUG("entities.player.skills", "UpdateFishingSkill");
 
     uint32 SkillValue = GetPureSkillValue(SKILL_FISHING);
+    if (!SkillValue || !HasSkill(SKILL_FISHING))
+        return false;
 
-    int32 chance = SkillValue < 75 ? 100 : 10000 / (SkillValue + 25);
+    if (SkillValue >= GetMaxSkillValue(SKILL_FISHING))
+        return false;
 
-    uint32 gathering_skill_gain = sWorld->getIntConfig(CONFIG_SKILL_GAIN_GATHERING);
+    uint8 stepsNeededToLevelUp = GetFishingStepsNeededToLevelUp(SkillValue);
+    ++m_fishingSteps;
 
-    return UpdateSkillPro(SKILL_FISHING, chance*10, gathering_skill_gain);
+    if (m_fishingSteps >= stepsNeededToLevelUp)
+    {
+        m_fishingSteps = 0;
+
+        uint32 gathering_skill_gain = sWorld->getIntConfig(CONFIG_SKILL_GAIN_GATHERING);
+        return UpdateSkillPro(SKILL_FISHING, 100*10, gathering_skill_gain);
+    }
+
+    return false;
 }
 
 bool Player::UpdateSkillPro(uint16 skillId, int32 chance, uint32 step)
@@ -6216,11 +6241,9 @@ void Player::UpdateSkillsForLevel()
             if (!IsWeaponSkill(entry->SkillID))
             {
                 uint16 max = GetUInt16Value(PLAYER_FIELD_SKILL + SKILL_MAX_RANK_OFFSET + field, offset);
-
-                /// update only level dependent max skill values
                 if (max != 1)
                 {
-                    SetUInt16Value(PLAYER_FIELD_SKILL + SKILL_MAX_RANK_OFFSET + field, offset, maxSkill);
+                    SetUInt16Value(PLAYER_FIELD_SKILL + SKILL_RANK_OFFSET + field, offset, maxSkill);
                     SetUInt16Value(PLAYER_FIELD_SKILL + SKILL_MAX_RANK_OFFSET + field, offset, maxSkill);
                     if (itr->second.uState != SKILL_NEW)
                         itr->second.uState = SKILL_CHANGED;
@@ -19354,6 +19377,8 @@ bool Player::LoadFromDB(ObjectGuid guid, CharacterDatabaseQueryHolder const& hol
     if (transferDate && HasAtLoginFlag(AT_LOGIN_FIRST))
         sServiceMgr->AddSpecificPlayerData(guid, 0, GetRace(), GetClass(), this, true, false);
 
+    m_fishingSteps = fields[63].GetUInt8();
+
     if (auto res = holder.GetPreparedResult(PLAYER_LOGIN_QUERY_LOAD_BONUS_ROLL))
         m_bonusRollBonusChance = (*res)[0].GetFloat();
 
@@ -21225,6 +21250,20 @@ void Player::SaveToDB(bool create /*=false*/)
     _SaveDeserterInfo(trans);
     _SaveBattlegroundStats(trans);
     m_battlePetMgr->SaveToDb(trans);
+
+    if (m_fishingSteps != 0)
+    {
+        stmt = CharacterDatabase.GetPreparedStatement(CHAR_INS_CHAR_FISHINGSTEPS);
+        stmt->setUInt32(0, GetGUID().GetCounter());
+        stmt->setUInt8(1, m_fishingSteps);
+        trans->Append(stmt);
+    }
+    else
+    {
+        stmt = CharacterDatabase.GetPreparedStatement(CHAR_DEL_CHAR_FISHINGSTEPS);
+        stmt->setUInt32(0, GetGUID().GetCounter());
+        trans->Append(stmt);
+    }
 
     // check if stats should only be saved on logout
     // save stats can be out of transaction
