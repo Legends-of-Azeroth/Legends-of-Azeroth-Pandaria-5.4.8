@@ -793,205 +793,9 @@ enum CurrentSpellTypes
 #define CURRENT_FIRST_NON_MELEE_SPELL 1
 #define CURRENT_MAX_SPELL             4
 
-struct GlobalCooldown
-{
-    explicit GlobalCooldown(uint32 _dur = 0, uint32 _time = 0) : duration(_dur), cast_time(_time)
-    { }
-
-    uint32 duration;
-    uint32 cast_time;
-};
-
-typedef std::unordered_map<uint32 /*category*/, GlobalCooldown> GlobalCooldownList;
-
-class GlobalCooldownMgr                                     // Shared by Player and CharmInfo
-{
-    public:
-    GlobalCooldownMgr()
-    { }
-
-    public:
-    bool HasGlobalCooldown(SpellInfo const* spellInfo) const;
-    void AddGlobalCooldown(SpellInfo const* spellInfo, uint32 gcd);
-    void CancelGlobalCooldown(SpellInfo const* spellInfo);
-
-    private:
-    GlobalCooldownList m_GlobalCooldowns;
-};
-
-enum ActiveStates
-{
-    ACT_PASSIVE = 0x01,                                    // 0x01 - passive
-    ACT_DISABLED = 0x81,                                    // 0x80 - castable
-    ACT_ENABLED = 0xC1,                                    // 0x40 | 0x80 - auto cast + castable
-    ACT_COMMAND = 0x07,                                    // 0x01 | 0x02 | 0x04
-    ACT_REACTION = 0x06,                                    // 0x02 | 0x04
-    ACT_DECIDE = 0x00                                     // custom
-};
-
-enum ReactStates
-{
-    REACT_PASSIVE = 0,
-    REACT_DEFENSIVE = 1,
-    REACT_AGGRESSIVE = 2,
-    REACT_ASSIST = 3
-};
-
-enum CommandStates
-{
-    COMMAND_STAY = 0,
-    COMMAND_FOLLOW = 1,
-    COMMAND_ATTACK = 2,
-    COMMAND_ABANDON = 3,
-    COMMAND_MOVE_TO = 4
-};
-
-#define UNIT_ACTION_BUTTON_ACTION(X) (uint32(X) & 0x00FFFFFF)
-#define UNIT_ACTION_BUTTON_TYPE(X)   ((uint32(X) & 0xFF000000) >> 24)
-#define MAKE_UNIT_ACTION_BUTTON(A, T) (uint32(A) | (uint32(T) << 24))
-
-struct UnitActionBarEntry
-{
-    UnitActionBarEntry() : packedData(uint32(ACT_DISABLED) << 24)
-    { }
-
-    uint32 packedData;
-
-    // helper
-    ActiveStates GetType() const
-    {
-        return ActiveStates(UNIT_ACTION_BUTTON_TYPE(packedData));
-    }
-    uint32 GetAction() const
-    {
-        return UNIT_ACTION_BUTTON_ACTION(packedData);
-    }
-    bool IsActionBarForSpell() const
-    {
-        ActiveStates Type = GetType();
-        return Type == ACT_DISABLED || Type == ACT_ENABLED || Type == ACT_PASSIVE;
-    }
-
-    void SetActionAndType(uint32 action, ActiveStates type)
-    {
-        packedData = MAKE_UNIT_ACTION_BUTTON(action, type);
-    }
-
-    void SetType(ActiveStates type)
-    {
-        packedData = MAKE_UNIT_ACTION_BUTTON(UNIT_ACTION_BUTTON_ACTION(packedData), type);
-    }
-
-    void SetAction(uint32 action)
-    {
-        packedData = (packedData & 0xFF000000) | UNIT_ACTION_BUTTON_ACTION(action);
-    }
-};
+#include "CharmInfo.h"
 
 typedef std::list<Player*> SharedVisionList;
-
-enum CharmType
-{
-    CHARM_TYPE_CHARM,
-    CHARM_TYPE_POSSESS,
-    CHARM_TYPE_VEHICLE,
-    CHARM_TYPE_CONVERT
-};
-
-typedef UnitActionBarEntry CharmSpellInfo;
-
-enum ActionBarIndex
-{
-    ACTION_BAR_INDEX_START = 0,
-    ACTION_BAR_INDEX_PET_SPELL_START = 3,
-    ACTION_BAR_INDEX_PET_SPELL_END = 7,
-    ACTION_BAR_INDEX_END = 10
-};
-
-#define MAX_UNIT_ACTION_BAR_INDEX (ACTION_BAR_INDEX_END-ACTION_BAR_INDEX_START)
-
-struct TC_GAME_API CharmInfo
-{
-    public:
-        explicit CharmInfo(Unit* unit);
-        ~CharmInfo();
-        void RestoreState();
-        uint32 GetPetNumber() const { return _petnumber; }
-        void SetPetNumber(uint32 petnumber, bool statwindow);
-
-        void SetCommandState(CommandStates st) { _CommandState = st; }
-        CommandStates GetCommandState() const { return _CommandState; }
-        bool HasCommandState(CommandStates state) const { return (_CommandState == state); }
-
-        void InitPossessCreateSpells();
-        void InitCharmCreateSpells();
-        void InitPetActionBar();
-        void InitEmptyActionBar(bool withAttack = true);
-
-        //return true if successful
-        bool AddSpellToActionBar(SpellInfo const* spellInfo, ActiveStates newstate = ACT_DECIDE, uint8 preferredSlot = 0);
-        bool RemoveSpellFromActionBar(uint32 spell_id);
-        void LoadPetActionBar(const std::string& data);
-        void BuildActionBar(WorldPacket* data);
-        void SetSpellAutocast(SpellInfo const* spellInfo, bool state);
-        void SetActionBar(uint8 index, uint32 spellOrAction, ActiveStates type)
-        {
-            PetActionBar [index].SetActionAndType(spellOrAction, type);
-        }
-        UnitActionBarEntry const* GetActionBarEntry(uint8 index) const
-        {
-            return &(PetActionBar [index]);
-        }
-
-        void ToggleCreatureAutocast(SpellInfo const* spellInfo, bool apply);
-
-        CharmSpellInfo* GetCharmSpell(uint8 index)
-        {
-            return &(_charmspells [index]);
-        }
-
-        GlobalCooldownMgr& GetGlobalCooldownMgr()
-        {
-            return m_GlobalCooldownMgr;
-        }
-
-        void SetIsCommandAttack(bool val);
-        bool IsCommandAttack();
-        void SetIsCommandFollow(bool val);
-        bool IsCommandFollow();
-        void SetIsAtStay(bool val);
-        bool IsAtStay();
-        void SetIsFollowing(bool val);
-        bool IsFollowing();
-        void SetIsReturning(bool val);
-        bool IsReturning();
-        void SaveStayPosition();
-        void SaveStayPosition(float x, float y, float z);
-        void GetStayPosition(float &x, float &y, float &z);
-
-    private:
-
-        Unit* _unit;
-        UnitActionBarEntry PetActionBar [MAX_UNIT_ACTION_BAR_INDEX];
-        CharmSpellInfo _charmspells [4];
-        CommandStates _CommandState;
-        uint32 _petnumber;
-        bool _barInit;
-
-        //for restoration after charmed
-        ReactStates     _oldReactState;
-
-        bool _isCommandAttack;
-        bool _isCommandFollow;
-        bool _isAtStay;
-        bool _isFollowing;
-        bool _isReturning;
-        float _stayX;
-        float _stayY;
-        float _stayZ;
-
-        GlobalCooldownMgr m_GlobalCooldownMgr;
-};
 
 // for clearing special attacks
 #define REACTIVE_TIMER_START 4000
@@ -1826,7 +1630,7 @@ public:
     bool isPossessing() const;
     bool isPossessing(Unit* u) const;
 
-    CharmInfo* GetCharmInfo() { return m_charmInfo; }
+    CharmInfo* GetCharmInfo() { return m_charmInfo.get(); }
     CharmInfo* InitCharmInfo();
     void DeleteCharmInfo();
     void UpdateCharmAI();
@@ -2657,7 +2461,7 @@ protected:
 
     float m_speed_rate [MAX_MOVE_TYPE];
 
-    CharmInfo* m_charmInfo;
+    std::unique_ptr<CharmInfo> m_charmInfo;
     SharedVisionList m_sharedVision;
 
     MotionMaster* i_motionMaster;

@@ -27,6 +27,7 @@
 #include "SpellAuraEffects.h"
 #include "CreatureAI.h"
 #include "Unit.h"
+#include "CharmInfo.h"
 #include "Util.h"
 #include "Group.h"
 #include "Opcodes.h"

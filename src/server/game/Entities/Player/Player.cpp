@@ -16,6 +16,7 @@
 */
 
 #include "Player.h"
+#include "CharmInfo.h"
 #ifdef ELUNA
 #include "HookMgr.h"
 #endif

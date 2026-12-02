@@ -49,6 +49,7 @@
 #include "RBAC.h"
 #include "PathGenerator.h"
 #include "Pet.h"
+#include "CharmInfo.h"
 #include "PetBattle.h"
 #include "Player.h"
 #include "Random.h"

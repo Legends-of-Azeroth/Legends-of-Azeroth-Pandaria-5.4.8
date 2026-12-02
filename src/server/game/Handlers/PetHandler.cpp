@@ -27,6 +27,7 @@
 #include "CreatureAI.h"
 #include "Util.h"
 #include "Pet.h"
+#include "CharmInfo.h"
 #include "World.h"
 #include "Group.h"
 #include "SpellInfo.h"

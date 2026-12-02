@@ -30,6 +30,7 @@
 #include "Player.h"
 #include "Pet.h"
 #include "Unit.h"
+#include "CharmInfo.h"
 #include "GameObjectAI.h"
 #include "Totem.h"
 #include "Spell.h"

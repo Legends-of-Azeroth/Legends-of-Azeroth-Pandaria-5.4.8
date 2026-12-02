@@ -1,5 +1,5 @@
 /*
-* This file is part of the Pandaria 5.4.8 Project. See THANKS file for Copyright information
+* This file is part of the Legends of Azeroth Pandaria Project. See THANKS file for Copyright information
 *
 * This program is free software; you can redistribute it and/or modify it
 * under the terms of the GNU General Public License as published by the
@@ -19,6 +19,7 @@
 #include "DBCStores.h"
 #include "Player.h"
 #include "Pet.h"
+#include "CharmInfo.h"
 
 static TimeValue const infinityCooldownDelay{ Seconds(MONTH) };  // used for set "infinity cooldowns" for spells and check
 static TimeValue const infinityCooldownDelayCheck{ Seconds(MONTH / 2) };
