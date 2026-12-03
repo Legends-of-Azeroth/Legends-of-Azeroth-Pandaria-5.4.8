@@ -196,8 +196,9 @@ m_ControlledByPlayer(false), movespline(new Movement::MoveSpline()), _gameClient
 i_AI(NULL), i_disabledAI(NULL), m_procDeep(0),
 m_removedAurasCount(0), i_motionMaster(new MotionMaster(this)), m_ThreatManager(this), m_CombatManager(this),
 m_vehicle(NULL), m_vehicleKit(NULL), m_unitTypeMask(UNIT_MASK_NONE),
-_aiAnimKitId(0), _movementAnimKitId(0), _meleeAnimKitId(0)
-{
+ _aiAnimKitId(0), _movementAnimKitId(0), _meleeAnimKitId(0),
+ m_charmer(nullptr), m_charmed(nullptr)
+ {
 #ifdef _MSC_VER
 #pragma warning(default:4355)
 #endif
@@ -9052,6 +9053,9 @@ Unit* Unit::GetOwner() const
 
 Unit* Unit::GetCharmer() const
 {
+    if (m_charmer)
+        return m_charmer;
+
     if (ObjectGuid charmerid = GetCharmerGUID())
         return ObjectAccessor::GetUnit(*this, charmerid);
     return NULL;
@@ -9107,8 +9111,11 @@ Guardian* Unit::GetGuardianPet() const
     return NULL;
 }
 
-Unit* Unit::GetCharm() const
+Unit* Unit::GetCharmed() const
 {
+    if (m_charmed)
+        return m_charmed;
+
     if (ObjectGuid charm_guid = GetCharmGUID())
     {
         if (Unit* pet = ObjectAccessor::GetUnit(*this, charm_guid))
@@ -9346,6 +9353,7 @@ void Unit::SetCharm(Unit* charm, bool apply)
             charm->m_ControlledByPlayer = true;
             /// @todo maybe we can use this flag to check if controlled by player
             charm->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_PVP_ATTACKABLE);
+            m_charmed = charm;
         }
         else
             charm->m_ControlledByPlayer = false;
@@ -9355,6 +9363,7 @@ void Unit::SetCharm(Unit* charm, bool apply)
 
         if (!charm->AddGuidValue(UNIT_FIELD_CHARMED_BY, GetGUID()))
             TC_LOG_FATAL("entities.unit", "Unit {} is being charmed, but it already has a charmer " "{}" "", charm->GetEntry(), charm->GetCharmerGUID().GetRawValue());
+        charm->m_charmer = this;
 
         _isWalkingBeforeCharm = charm->IsWalking();
         if (_isWalkingBeforeCharm)
@@ -9368,10 +9377,12 @@ void Unit::SetCharm(Unit* charm, bool apply)
         {
             if (!RemoveGuidValue(UNIT_FIELD_CHARM, charm->GetGUID()))
                 TC_LOG_FATAL("entities.unit", "Player {} is trying to uncharm unit {}, but it has another charmed unit " "{}" "", GetName().c_str(), charm->GetEntry(), GetCharmGUID().GetRawValue());
+            m_charmed = nullptr;
         }
 
         if (!charm->RemoveGuidValue(UNIT_FIELD_CHARMED_BY, GetGUID()))
             TC_LOG_FATAL("entities.unit", "Unit {} is being uncharmed, but it has another charmer " "{}" "", charm->GetEntry(), charm->GetCharmerGUID().GetRawValue());
+        charm->m_charmer = nullptr;
 
         if (charm->GetTypeId() == TYPEID_PLAYER)
         {
@@ -9490,7 +9501,7 @@ Unit* Unit::GetMeleeHitRedirectTarget(Unit* victim, SpellInfo const* spellInfo)
 Unit* Unit::GetFirstControlled() const
 {
     // Sequence: charmed, pet, other guardians
-    Unit* unit = GetCharm();
+    Unit* unit = GetCharmed();
     if (!unit)
         if (ObjectGuid guid = GetMinionGUID())
             unit = ObjectAccessor::GetUnit(*this, guid);
@@ -9538,7 +9549,7 @@ bool Unit::isPossessing(Unit* u) const
 
 bool Unit::isPossessing() const
 {
-    if (Unit* u = GetCharm())
+    if (Unit* u = GetCharmed())
         return u->isPossessed();
     else
         return false;

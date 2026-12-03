@@ -1598,7 +1598,7 @@ public:
     Guardian* GetGuardianPet() const;
     Minion* GetFirstMinion() const;
     Unit* GetCharmer() const;
-    Unit* GetCharm() const;
+    Unit* GetCharmed() const;
     Unit* GetCharmerOrOwner() const;
     Unit* GetCharmerOrOwnerOrSelf() const;
     Player* GetCharmerOrOwnerPlayerOrPlayerItself() const;
@@ -2462,6 +2462,8 @@ protected:
     float m_speed_rate [MAX_MOVE_TYPE];
 
     std::unique_ptr<CharmInfo> m_charmInfo;
+    Unit* m_charmer; // Unit that is charming ME
+    Unit* m_charmed; // Unit that is being charmed BY ME
     SharedVisionList m_sharedVision;
 
     MotionMaster* i_motionMaster;

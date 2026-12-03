@@ -1864,7 +1864,7 @@ void Aura::HandleAuraSpecificMods(AuraApplication const* aurApp, Unit* caster, b
                         caster->RemoveAurasDueToSpell(30532); // In Game
                         if (target != caster)
                             caster->RemoveAurasDueToSpell(GetId());
-                        else if (Unit* charm = caster->GetCharm())
+                        else if (Unit* charm = caster->GetCharmed())
                         {
                             charm->RemoveAurasDueToSpell(GetId());
                             caster->CastSpell(caster, 30529, true); // Recently In Game

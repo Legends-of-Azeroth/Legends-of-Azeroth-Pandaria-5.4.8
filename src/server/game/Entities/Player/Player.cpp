@@ -19084,6 +19084,8 @@ bool Player::LoadFromDB(ObjectGuid guid, CharacterDatabaseQueryHolder const& hol
     SetOwnerGUID(ObjectGuid::Empty);
     SetUInt64Value(UNIT_FIELD_CHARMED_BY, 0);
     SetUInt64Value(UNIT_FIELD_CHARM, 0);
+    m_charmer = nullptr;
+    m_charmed = nullptr;
     SetUInt64Value(UNIT_FIELD_SUMMON, 0);
     SetUInt64Value(PLAYER_FIELD_FARSIGHT_OBJECT, 0);
     SetCreatorGUID(ObjectGuid::Empty);
@@ -22492,7 +22494,7 @@ void Player::RemovePet(PetRemoveMode mode, int32 flags)
 
 void Player::StopCastingCharm()
 {
-    Unit* charm = GetCharm();
+    Unit* charm = GetCharmed();
     if (!charm)
         return;
 
@@ -22752,7 +22754,7 @@ void Player::PetSpellInitialize()
 
 void Player::PossessSpellInitialize()
 {
-    Unit* charm = GetCharm();
+    Unit* charm = GetCharmed();
     if (!charm)
         return;
 
