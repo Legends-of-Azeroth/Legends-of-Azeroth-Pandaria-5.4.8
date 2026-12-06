@@ -192,13 +192,12 @@ uint32 ProcEventInfo::GetDamageWithoutResilience() const
 Unit::Unit(bool isWorldObject) :
 WorldObject(isWorldObject), m_movedPlayer(NULL), m_lastSanctuaryTime(0),
 IsAIEnabled(false), NeedChangeAI(false), LastCharmerGUID(),
-m_ControlledByPlayer(false), movespline(new Movement::MoveSpline()), _gameClientMovingMe(nullptr),
+m_ControlledByPlayer(false), movespline(std::make_unique<Movement::MoveSpline>()), _gameClientMovingMe(nullptr),
 i_AI(NULL), i_disabledAI(NULL), m_procDeep(0),
-m_removedAurasCount(0), i_motionMaster(new MotionMaster(this)), m_ThreatManager(this), m_CombatManager(this),
+m_removedAurasCount(0), i_motionMaster(std::make_unique<MotionMaster>(this)), m_ThreatManager(this), m_CombatManager(this),
 m_vehicle(NULL), m_vehicleKit(NULL), m_unitTypeMask(UNIT_MASK_NONE),
- _aiAnimKitId(0), _movementAnimKitId(0), _meleeAnimKitId(0),
- m_charmer(nullptr), m_charmed(nullptr)
- {
+_aiAnimKitId(0), _movementAnimKitId(0), _meleeAnimKitId(0)
+{
 #ifdef _MSC_VER
 #pragma warning(default:4355)
 #endif
@@ -273,6 +272,8 @@ m_vehicle(NULL), m_vehicleKit(NULL), m_unitTypeMask(UNIT_MASK_NONE),
     for (uint8 i = 0; i < MAX_MOVE_TYPE; ++i)
         m_speed_rate [i] = 1.0f;
 
+    m_charmInfo = NULL;
+
     _redirectThreatInfo = RedirectThreatInfo();
 
     // remove aurastates allowing special moves
@@ -337,9 +338,13 @@ Unit::~Unit()
 
     _DeleteRemovedAuras();
 
+<<<<<<< Updated upstream
     delete i_motionMaster;
+    delete m_charmInfo;
     delete movespline;
 
+=======
+>>>>>>> Stashed changes
     ASSERT(!m_duringRemoveFromWorld);
     ASSERT(!m_attacking);
     ASSERT(m_attackers.empty());
@@ -9053,9 +9058,6 @@ Unit* Unit::GetOwner() const
 
 Unit* Unit::GetCharmer() const
 {
-    if (m_charmer)
-        return m_charmer;
-
     if (ObjectGuid charmerid = GetCharmerGUID())
         return ObjectAccessor::GetUnit(*this, charmerid);
     return NULL;
@@ -9111,11 +9113,8 @@ Guardian* Unit::GetGuardianPet() const
     return NULL;
 }
 
-Unit* Unit::GetCharmed() const
+Unit* Unit::GetCharm() const
 {
-    if (m_charmed)
-        return m_charmed;
-
     if (ObjectGuid charm_guid = GetCharmGUID())
     {
         if (Unit* pet = ObjectAccessor::GetUnit(*this, charm_guid))
@@ -9353,7 +9352,6 @@ void Unit::SetCharm(Unit* charm, bool apply)
             charm->m_ControlledByPlayer = true;
             /// @todo maybe we can use this flag to check if controlled by player
             charm->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_PVP_ATTACKABLE);
-            m_charmed = charm;
         }
         else
             charm->m_ControlledByPlayer = false;
@@ -9363,7 +9361,6 @@ void Unit::SetCharm(Unit* charm, bool apply)
 
         if (!charm->AddGuidValue(UNIT_FIELD_CHARMED_BY, GetGUID()))
             TC_LOG_FATAL("entities.unit", "Unit {} is being charmed, but it already has a charmer " "{}" "", charm->GetEntry(), charm->GetCharmerGUID().GetRawValue());
-        charm->m_charmer = this;
 
         _isWalkingBeforeCharm = charm->IsWalking();
         if (_isWalkingBeforeCharm)
@@ -9377,12 +9374,10 @@ void Unit::SetCharm(Unit* charm, bool apply)
         {
             if (!RemoveGuidValue(UNIT_FIELD_CHARM, charm->GetGUID()))
                 TC_LOG_FATAL("entities.unit", "Player {} is trying to uncharm unit {}, but it has another charmed unit " "{}" "", GetName().c_str(), charm->GetEntry(), GetCharmGUID().GetRawValue());
-            m_charmed = nullptr;
         }
 
         if (!charm->RemoveGuidValue(UNIT_FIELD_CHARMED_BY, GetGUID()))
             TC_LOG_FATAL("entities.unit", "Unit {} is being uncharmed, but it has another charmer " "{}" "", charm->GetEntry(), charm->GetCharmerGUID().GetRawValue());
-        charm->m_charmer = nullptr;
 
         if (charm->GetTypeId() == TYPEID_PLAYER)
         {
@@ -9501,7 +9496,7 @@ Unit* Unit::GetMeleeHitRedirectTarget(Unit* victim, SpellInfo const* spellInfo)
 Unit* Unit::GetFirstControlled() const
 {
     // Sequence: charmed, pet, other guardians
-    Unit* unit = GetCharmed();
+    Unit* unit = GetCharm();
     if (!unit)
         if (ObjectGuid guid = GetMinionGUID())
             unit = ObjectAccessor::GetUnit(*this, guid);
@@ -9549,7 +9544,7 @@ bool Unit::isPossessing(Unit* u) const
 
 bool Unit::isPossessing() const
 {
-    if (Unit* u = GetCharmed())
+    if (Unit* u = GetCharm())
         return u->isPossessed();
     else
         return false;
@@ -13906,9 +13901,9 @@ void Unit::UpdateCharmAI()
 CharmInfo* Unit::InitCharmInfo()
 {
     if (!m_charmInfo)
-        m_charmInfo = std::make_unique<CharmInfo>(this);
+        m_charmInfo = new CharmInfo(this);
 
-    return m_charmInfo.get();
+    return m_charmInfo;
 }
 
 void Unit::DeleteCharmInfo()
@@ -13917,7 +13912,284 @@ void Unit::DeleteCharmInfo()
         return;
 
     m_charmInfo->RestoreState();
-    m_charmInfo.reset();
+    delete m_charmInfo;
+    m_charmInfo = NULL;
+}
+
+CharmInfo::CharmInfo(Unit* unit)
+    : _unit(unit), _CommandState(COMMAND_FOLLOW), _petnumber(0), _barInit(false),
+    _isCommandAttack(false), _isAtStay(false), _isFollowing(false), _isReturning(false),
+    _stayX(0.0f), _stayY(0.0f), _stayZ(0.0f)
+{
+    for (uint8 i = 0; i < MAX_SPELL_CHARM; ++i)
+        _charmspells [i].SetActionAndType(0, ACT_DISABLED);
+
+    if (_unit->GetTypeId() == TYPEID_UNIT)
+    {
+        _oldReactState = _unit->ToCreature()->GetReactState();
+        _unit->ToCreature()->SetReactState(REACT_PASSIVE);
+    }
+}
+
+CharmInfo::~CharmInfo()
+{ }
+
+void CharmInfo::RestoreState()
+{
+    if (_unit->GetTypeId() == TYPEID_UNIT)
+        if (Creature* creature = _unit->ToCreature())
+            creature->SetReactState(_oldReactState);
+}
+
+void CharmInfo::InitPetActionBar()
+{
+    // the first 3 SpellOrActions are attack, follow and stay
+    for (uint32 i = 0; i < ACTION_BAR_INDEX_PET_SPELL_START - ACTION_BAR_INDEX_START; ++i)
+        SetActionBar(ACTION_BAR_INDEX_START + i, COMMAND_ATTACK - i, ACT_COMMAND);
+
+    // middle 4 SpellOrActions are spells/special attacks/abilities
+    for (uint32 i = 0; i < ACTION_BAR_INDEX_PET_SPELL_END - ACTION_BAR_INDEX_PET_SPELL_START; ++i)
+        SetActionBar(ACTION_BAR_INDEX_PET_SPELL_START + i, 0, ACT_PASSIVE);
+
+    // last 3 SpellOrActions are reactions
+    SetActionBar(ACTION_BAR_INDEX_PET_SPELL_END, REACT_ASSIST, ACT_REACTION);
+    SetActionBar(ACTION_BAR_INDEX_PET_SPELL_END + 1, REACT_DEFENSIVE, ACT_REACTION);
+    SetActionBar(ACTION_BAR_INDEX_PET_SPELL_END + 2, REACT_PASSIVE, ACT_REACTION);
+}
+
+void CharmInfo::InitEmptyActionBar(bool withAttack)
+{
+    if (withAttack)
+        SetActionBar(ACTION_BAR_INDEX_START, COMMAND_ATTACK, ACT_COMMAND);
+    else
+        SetActionBar(ACTION_BAR_INDEX_START, 0, ACT_PASSIVE);
+    for (uint32 x = ACTION_BAR_INDEX_START + 1; x < ACTION_BAR_INDEX_END; ++x)
+        SetActionBar(x, 0, ACT_PASSIVE);
+}
+
+void CharmInfo::InitPossessCreateSpells()
+{
+    if (_unit->GetTypeId() == TYPEID_UNIT)
+    {
+        
+        // Adding switch until better way is found. Malcrom
+        // Adding entrys to this switch will prevent COMMAND_ATTACK being added to pet bar.
+        switch (_unit->GetEntry())
+        {
+            case 23575: // Mindless Abomination
+            case 24783: // Trained Rock Falcon
+            case 27664: // Crashin' Thrashin' Racer
+            case 40281: // Crashin' Thrashin' Racer
+            case 28511: // Eye of Acherus
+                break;
+            default:
+                InitEmptyActionBar();
+                break;
+        }
+
+        for (uint32 i = 0; i < CREATURE_MAX_SPELLS; ++i)
+        {
+            uint32 spellId = _unit->ToCreature()->m_spells [i];
+            SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(spellId);
+            if (spellInfo && !(spellInfo->Attributes & SPELL_ATTR0_CASTABLE_WHILE_DEAD))
+            {
+                if (spellInfo->IsPassive())
+                    _unit->CastSpell(_unit, spellInfo, true);
+                else
+                    AddSpellToActionBar(spellInfo, ACT_PASSIVE, i % MAX_UNIT_ACTION_BAR_INDEX);
+            }
+        }
+    }
+    else
+        InitEmptyActionBar();    
+}
+
+void CharmInfo::InitCharmCreateSpells()
+{
+    if (_unit->GetTypeId() == TYPEID_PLAYER)                // charmed players don't have spells
+    {
+        InitEmptyActionBar();
+        return;
+    }
+
+    switch (_unit->GetEntry())
+    {
+        case 17469: // Orc Grunt
+        case 21748: // Orc Wolf
+        case 21750: // Orc Warlock
+        case 21747: // Orc Necrolyte
+        case 21726: // Summoned Daemon
+        case 21752: // Warchief Blackhand
+        case 17211: // Human Footman
+        case 21664: // Human Charger
+        case 21683: // Human Conjurer
+        case 21682: // Human Cleric
+        case 21160: // Conjured Water Elemental
+        case 21684: // King Llane
+            break;
+        default:
+            InitPetActionBar();
+            break;
+    }
+
+    for (uint32 x = 0; x < MAX_SPELL_CHARM; ++x)
+    {
+        uint32 spellId = _unit->ToCreature()->m_spells [x];
+        SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(spellId);
+
+        if (!spellInfo || spellInfo->Attributes & SPELL_ATTR0_CASTABLE_WHILE_DEAD)
+        {
+            _charmspells [x].SetActionAndType(spellId, ACT_DISABLED);
+            continue;
+        }
+
+        if (spellInfo->IsPassive())
+        {
+            _unit->CastSpell(_unit, spellInfo, true);
+            _charmspells [x].SetActionAndType(spellId, ACT_PASSIVE);
+        }
+        else
+        {
+            _charmspells [x].SetActionAndType(spellId, ACT_DISABLED);
+
+            ActiveStates newstate = ACT_PASSIVE;
+
+            if (!spellInfo->IsAutocastable())
+                newstate = ACT_PASSIVE;
+            else
+            {
+                if (spellInfo->NeedsExplicitUnitTarget())
+                {
+                    newstate = ACT_ENABLED;
+                    ToggleCreatureAutocast(spellInfo, true);
+                }
+                else
+                    newstate = ACT_DISABLED;
+            }
+
+            AddSpellToActionBar(spellInfo, newstate);
+        }
+    }
+}
+
+bool CharmInfo::AddSpellToActionBar(SpellInfo const* spellInfo, ActiveStates newstate, uint8 preferredSlot)
+{
+    uint32 spell_id = spellInfo->Id;
+    uint32 first_id = spellInfo->GetFirstRankSpell()->Id;
+
+    ASSERT(preferredSlot < MAX_UNIT_ACTION_BAR_INDEX);
+    // new spell rank can be already listed
+    for (uint8 i = 0; i < MAX_UNIT_ACTION_BAR_INDEX; ++i)
+    {
+        if (uint32 action = PetActionBar [i].GetAction())
+        {
+            if (PetActionBar [i].IsActionBarForSpell() && sSpellMgr->GetFirstSpellInChain(action) == first_id)
+            {
+                PetActionBar [i].SetAction(spell_id);
+                return true;
+            }
+        }
+    }
+
+    // or use empty slot in other case
+    for (uint8 i = 0; i < MAX_UNIT_ACTION_BAR_INDEX; ++i)
+    {
+        uint8 j = (preferredSlot + i) % MAX_UNIT_ACTION_BAR_INDEX;
+        if (!PetActionBar[j].GetAction() && PetActionBar[j].IsActionBarForSpell())
+        {
+            SetActionBar(j, spell_id, newstate == ACT_DECIDE ? spellInfo->IsAutocastable() ? ACT_DISABLED : ACT_PASSIVE : newstate);
+            return true;
+        }
+    }
+    return false;
+}
+
+bool CharmInfo::RemoveSpellFromActionBar(uint32 spell_id)
+{
+    uint32 first_id = sSpellMgr->GetFirstSpellInChain(spell_id);
+
+    for (uint8 i = 0; i < MAX_UNIT_ACTION_BAR_INDEX; ++i)
+    {
+        if (uint32 action = PetActionBar [i].GetAction())
+        {
+            if (PetActionBar [i].IsActionBarForSpell() && sSpellMgr->GetFirstSpellInChain(action) == first_id)
+            {
+                SetActionBar(i, 0, ACT_PASSIVE);
+                return true;
+            }
+        }
+    }
+
+    return false;
+}
+
+void CharmInfo::ToggleCreatureAutocast(SpellInfo const* spellInfo, bool apply)
+{
+    if (spellInfo->IsPassive())
+        return;
+
+    for (uint32 x = 0; x < MAX_SPELL_CHARM; ++x)
+        if (spellInfo->Id == _charmspells [x].GetAction())
+            _charmspells [x].SetType(apply ? ACT_ENABLED : ACT_DISABLED);
+}
+
+void CharmInfo::SetPetNumber(uint32 petnumber, bool statwindow)
+{
+    _petnumber = petnumber;
+    if (statwindow)
+        _unit->SetUInt32Value(UNIT_FIELD_PET_NUMBER, _petnumber);
+    else
+        _unit->SetUInt32Value(UNIT_FIELD_PET_NUMBER, 0);
+}
+
+void CharmInfo::LoadPetActionBar(const std::string& data)
+{
+    InitPetActionBar();
+
+    Tokenizer tokens(data, ' ');
+
+    if (tokens.size() != (ACTION_BAR_INDEX_END - ACTION_BAR_INDEX_START) * 2)
+        return;                                             // non critical, will reset to default
+
+    uint8 index = ACTION_BAR_INDEX_START;
+    Tokenizer::const_iterator iter = tokens.begin();
+    for (; index < ACTION_BAR_INDEX_END; ++iter, ++index)
+    {
+        // use unsigned cast to avoid sign negative format use at long-> ActiveStates (int) conversion
+        ActiveStates type = ActiveStates(atol(*iter));
+        ++iter;
+        uint32 action = uint32(atol(*iter));
+
+        PetActionBar [index].SetActionAndType(action, type);
+
+        // check correctness
+        if (PetActionBar [index].IsActionBarForSpell())
+        {
+            SpellInfo const* spelInfo = sSpellMgr->GetSpellInfo(PetActionBar [index].GetAction());
+            if (!spelInfo)
+                SetActionBar(index, 0, ACT_PASSIVE);
+            else if (!spelInfo->IsAutocastable())
+                SetActionBar(index, PetActionBar [index].GetAction(), ACT_PASSIVE);
+        }
+    }
+}
+
+void CharmInfo::BuildActionBar(WorldPacket* data)
+{
+    for (uint32 i = 0; i < MAX_UNIT_ACTION_BAR_INDEX; ++i)
+        *data << uint32(PetActionBar [i].packedData);
+}
+
+void CharmInfo::SetSpellAutocast(SpellInfo const* spellInfo, bool AutocastEnabled)
+{
+    for (uint8 i = 0; i < MAX_UNIT_ACTION_BAR_INDEX; ++i)
+    {
+        if (spellInfo->Id == PetActionBar [i].GetAction() && PetActionBar [i].IsActionBarForSpell())
+        {
+            PetActionBar [i].SetType(AutocastEnabled ? ACT_ENABLED : ACT_DISABLED);
+            break;
+        }
+    }
 }
 
 bool Unit::isFrozen() const
@@ -18884,6 +19156,96 @@ uint32 Unit::GetResistance(SpellSchoolMask mask) const
 
     // resist value will never be negative here
     return uint32(resist);
+}
+
+void CharmInfo::SetIsCommandAttack(bool val)
+{
+    _isCommandAttack = val;
+}
+
+bool CharmInfo::IsCommandAttack()
+{
+    return _isCommandAttack;
+}
+
+void CharmInfo::SetIsCommandFollow(bool val)
+{
+    _isCommandFollow = val;
+}
+
+bool CharmInfo::IsCommandFollow()
+{
+    return _isCommandFollow;
+}
+
+void CharmInfo::SaveStayPosition()
+{
+    if (_unit->movespline->Initialized())
+    {
+        G3D::Vector3 stayPos = _unit->movespline->FinalDestination();
+
+        if (_unit->movespline->onTransport)
+            if (TransportBase* transport = _unit->GetDirectTransport())
+                transport->CalculatePassengerPosition(stayPos.x, stayPos.y, stayPos.z);
+
+        _stayX = stayPos.x;
+        _stayY = stayPos.y;
+        _stayZ = stayPos.z;
+    }
+    else
+    {
+        _stayX = _unit->GetPositionX();
+        _stayY = _unit->GetPositionY();
+        _stayZ = _unit->GetPositionZMinusOffset();
+    }
+}
+
+void CharmInfo::SaveStayPosition(float x, float y, float z)
+{
+    if (_unit->movespline->onTransport)
+        if (TransportBase* transport = _unit->GetDirectTransport())
+            transport->CalculatePassengerPosition(x, y, z);
+
+    _stayX = x;
+    _stayY = y;
+    _stayZ = z;
+}
+
+void CharmInfo::GetStayPosition(float &x, float &y, float &z)
+{
+    x = _stayX;
+    y = _stayY;
+    z = _stayZ;
+}
+
+void CharmInfo::SetIsAtStay(bool val)
+{
+    _isAtStay = val;
+}
+
+bool CharmInfo::IsAtStay()
+{
+    return _isAtStay;
+}
+
+void CharmInfo::SetIsFollowing(bool val)
+{
+    _isFollowing = val;
+}
+
+bool CharmInfo::IsFollowing()
+{
+    return _isFollowing;
+}
+
+void CharmInfo::SetIsReturning(bool val)
+{
+    _isReturning = val;
+}
+
+bool CharmInfo::IsReturning()
+{
+    return _isReturning;
 }
 
 void Unit::SetInFront(WorldObject const* target)

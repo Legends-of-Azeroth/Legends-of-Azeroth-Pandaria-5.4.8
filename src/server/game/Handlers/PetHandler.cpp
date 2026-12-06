@@ -27,7 +27,6 @@
 #include "CreatureAI.h"
 #include "Util.h"
 #include "Pet.h"
-#include "CharmInfo.h"
 #include "World.h"
 #include "Group.h"
 #include "SpellInfo.h"
@@ -165,7 +164,7 @@ void WorldSession::HandlePetStopAttack(WorldPackets::Pet::PetStopAttack& packet)
         return;
     }
 
-    if (pet != GetPlayer()->GetPet() && pet != GetPlayer()->GetCharmed())
+    if (pet != GetPlayer()->GetPet() && pet != GetPlayer()->GetCharm())
     {
         TC_LOG_ERROR("network", "HandlePetStopAttack: Pet GUID {} isn't a pet or charmed creature of player {}",
             uint32(guid.GetCounter()), GetPlayer()->GetName().c_str());
@@ -800,7 +799,7 @@ void WorldSession::HandlePetSpellAutocastOpcode(WorldPackets::Pet::PetSpellAutoc
     uint32 const SpellID = packet.SpellID;
     bool const State = packet.AutocastEnabled;
 
-    if (!_player->GetGuardianPet() && !_player->GetCharmed())
+    if (!_player->GetGuardianPet() && !_player->GetCharm())
         return;
 
     if (ObjectAccessor::FindPlayer(PetGUID))
@@ -808,7 +807,7 @@ void WorldSession::HandlePetSpellAutocastOpcode(WorldPackets::Pet::PetSpellAutoc
 
     Creature* pet = ObjectAccessor::GetCreatureOrPetOrVehicle(*_player, PetGUID);
 
-    if (!pet || (pet != _player->GetGuardianPet() && pet != _player->GetCharmed()))
+    if (!pet || (pet != _player->GetGuardianPet() && pet != _player->GetCharm()))
     {
         TC_LOG_ERROR("network", "HandlePetSpellAutocastOpcode.Pet {} isn't pet of player {} (GUID: {}).", PetGUID.GetCounter(), GetPlayer()->GetName().c_str(), GetPlayer()->GetGUID().GetCounter());
         return;
@@ -855,12 +854,12 @@ void WorldSession::HandlePetCastSpellOpcode(WorldPackets::Pet::PetCastSpell& pac
     TC_LOG_DEBUG("network", "WORLD: CMSG_PET_CAST_SPELL, guid: " "{}" ", castCount: {}, spellId {}, castFlags {}", uint64(petGuid), castCount, spellId, castFlags);
 
     // This opcode is also sent from charmed and possessed units (players and creatures)
-    if (!_player->GetGuardianPet() && !_player->GetCharmed())
+    if (!_player->GetGuardianPet() && !_player->GetCharm())
         return;
 
     Unit* caster = ObjectAccessor::GetUnit(*_player, petGuid);
 
-    if (!caster || (caster != _player->GetGuardianPet() && caster != _player->GetCharmed()))
+    if (!caster || (caster != _player->GetGuardianPet() && caster != _player->GetCharm()))
     {
         TC_LOG_ERROR("network", "HandlePetCastSpellOpcode: Pet {} isn't pet of player {} (GUID: {}).", petGuid.GetCounter(), GetPlayer()->GetName().c_str(), GetPlayer()->GetGUID().GetCounter());
         return;

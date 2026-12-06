@@ -1180,7 +1180,7 @@ void ScriptMgr::OnGivePlayerXP(Player* player, uint32& amount, Unit* victim)
     FOREACH_SCRIPT(PlayerScript)->OnGiveXP(player, amount, victim);
 }
 
-void ScriptMgr::OnPlayerReputationChange(Player* player, uint32 factionID, float& standing, bool incremental)
+void ScriptMgr::OnPlayerReputationChange(Player* player, uint32 factionID, int32& standing, bool incremental)
 {
     //#ifdef ELUNA
     //    sHookMgr->OnReputationChange(player, factionID, standing, incremental);

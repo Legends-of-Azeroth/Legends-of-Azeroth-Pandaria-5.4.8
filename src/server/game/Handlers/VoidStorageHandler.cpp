@@ -24,15 +24,14 @@
 #include "Log.h"
 #include "Opcodes.h"
 #include "Player.h"
+#include "VoidStoragePackets.h"
 #include <list>
 #include <vector>
 #include <utility>
 
 void WorldSession::SendVoidStorageTransferResult(VoidTransferError result)
 {
-    WorldPacket data(SMSG_VOID_TRANSFER_RESULT, 4);
-    data << uint32(result);
-    SendPacket(&data);
+    SendPacket(WorldPackets::VoidStorage::VoidTransferResult(result).Write());
 }
 
 void WorldSession::HandleVoidStorageUnlock(WorldPackets::VoidStorage::VoidStorageUnlock& packet)
@@ -75,15 +74,8 @@ void WorldSession::HandleVoidStorageQuery(WorldPackets::VoidStorage::VoidStorage
         return;
     }
 
-    uint8 count = 0;
-    for (uint8 i = 0; i < VOID_STORAGE_MAX_SLOT; ++i)
-        if (player->GetVoidStorageItem(i))
-            ++count;
-
-    WorldPacket data(SMSG_VOID_STORAGE_CONTENTS);
-    ByteBuffer itemData;
-
-    data.WriteBits(count, 7);
+    WorldPackets::VoidStorage::VoidStorageContents voidStorageContents;
+    voidStorageContents.Items.reserve(VOID_STORAGE_MAX_SLOT);
 
     for (uint8 i = 0; i < VOID_STORAGE_MAX_SLOT; ++i)
     {
@@ -91,63 +83,19 @@ void WorldSession::HandleVoidStorageQuery(WorldPackets::VoidStorage::VoidStorage
         if (!item)
             continue;
 
-        ObjectGuid itemId(item->ItemId);
-        ObjectGuid creatorGuid = item->CreatorGuid;
+        WorldPackets::VoidStorage::VoidItem voidItem;
+        voidItem.Guid.Set(item->ItemId);
+        voidItem.Creator = item->CreatorGuid;
+        voidItem.Slot = i;
+        voidItem.ItemEntry = item->ItemEntry;
+        voidItem.ItemRandomPropertyId = item->ItemRandomPropertyId;
+        voidItem.ItemSuffixFactor = item->ItemSuffixFactor;
+        voidItem.ItemUpgradeId = item->ItemUpgradeId;
 
-        data.WriteBit(creatorGuid[1]);
-        data.WriteBit(creatorGuid[3]);
-        data.WriteBit(itemId[1]);
-        data.WriteBit(creatorGuid[2]);
-        data.WriteBit(itemId[2]);
-        data.WriteBit(creatorGuid[5]);
-        data.WriteBit(creatorGuid[0]);
-        data.WriteBit(itemId[6]);
-        data.WriteBit(itemId[5]);
-        data.WriteBit(creatorGuid[4]);
-        data.WriteBit(itemId[7]);
-        data.WriteBit(itemId[3]);
-        data.WriteBit(itemId[4]);
-        data.WriteBit(itemId[0]);
-        data.WriteBit(creatorGuid[6]);
-        data.WriteBit(creatorGuid[7]);
-
-        itemData.WriteByteSeq(creatorGuid[4]);
-        itemData.WriteByteSeq(creatorGuid[7]);
-        itemData.WriteByteSeq(itemId[6]);
-        itemData.WriteByteSeq(creatorGuid[6]);
-        itemData.WriteByteSeq(itemId[2]);
-
-        itemData << uint32(item->ItemUpgradeId);
-
-        itemData.WriteByteSeq(itemId[7]);
-        itemData.WriteByteSeq(itemId[3]);
-        itemData.WriteByteSeq(creatorGuid[0]);
-
-        itemData << uint32(item->ItemEntry);
-
-        itemData.WriteByteSeq(itemId[0]);
-
-        itemData << uint32(item->ItemRandomPropertyId);
-
-        itemData.WriteByteSeq(creatorGuid[2]);
-        itemData.WriteByteSeq(creatorGuid[5]);
-        itemData.WriteByteSeq(creatorGuid[3]);
-
-        itemData << uint32(i);
-
-        itemData.WriteByteSeq(itemId[5]);
-        itemData.WriteByteSeq(itemId[1]);
-
-        itemData << uint32(item->ItemSuffixFactor);
-
-        itemData.WriteByteSeq(itemId[4]);
-        itemData.WriteByteSeq(creatorGuid[1]);
+        voidStorageContents.Items.push_back(voidItem);
     }
 
-    data.FlushBits();
-    data.append(itemData);
-
-    SendPacket(&data);
+    SendPacket(voidStorageContents.Write());
 }
 
 void WorldSession::HandleVoidStorageTransfer(WorldPackets::VoidStorage::VoidStorageTransfer& packet)
@@ -210,7 +158,10 @@ void WorldSession::HandleVoidStorageTransfer(WorldPackets::VoidStorage::VoidStor
         return;
     }
 
-    std::pair<VoidStorageItem, uint8> depositItems[VOID_STORAGE_MAX_DEPOSIT];
+    WorldPackets::VoidStorage::VoidStorageTransferChanges voidStorageTransferChanges;
+    voidStorageTransferChanges.AddedItems.reserve(VOID_STORAGE_MAX_DEPOSIT);
+    voidStorageTransferChanges.RemovedItems.reserve(VOID_STORAGE_MAX_WITHDRAW);
+
     uint8 depositCount = 0;
     for (std::vector<ObjectGuid>::iterator itr = packet.ItemGuids.begin(); itr != packet.ItemGuids.end(); ++itr)
     {
@@ -224,8 +175,17 @@ void WorldSession::HandleVoidStorageTransfer(WorldPackets::VoidStorage::VoidStor
         VoidStorageItem itemVS(sObjectMgr->GenerateVoidStorageItemId(), item->GetEntry(), item->GetGuidValue(ITEM_FIELD_CREATOR), item->GetItemRandomPropertyId(), item->GetItemSuffixFactor(), item->GetDynamicUInt32Value(ITEM_DYNAMIC_MODIFIERS, ITEM_MODIFIER_INDEX_UPGRADE));
 
         uint8 slot = player->AddVoidStorageItem(itemVS);
+        ++depositCount;
 
-        depositItems[depositCount++] = std::make_pair(itemVS, slot);
+        WorldPackets::VoidStorage::VoidItem voidItem;
+        voidItem.Guid.Set(itemVS.ItemId);
+        voidItem.Creator = itemVS.CreatorGuid;
+        voidItem.Slot = slot;
+        voidItem.ItemEntry = itemVS.ItemEntry;
+        voidItem.ItemRandomPropertyId = itemVS.ItemRandomPropertyId;
+        voidItem.ItemSuffixFactor = itemVS.ItemSuffixFactor;
+        voidItem.ItemUpgradeId = itemVS.ItemUpgradeId;
+        voidStorageTransferChanges.AddedItems.push_back(voidItem);
 
         player->DestroyItem(item->GetBagSlot(), item->GetSlot(), true);
     }
@@ -234,8 +194,6 @@ void WorldSession::HandleVoidStorageTransfer(WorldPackets::VoidStorage::VoidStor
 
     player->ModifyMoney(-cost);
 
-    VoidStorageItem withdrawItems[VOID_STORAGE_MAX_WITHDRAW];
-    uint8 withdrawCount = 0;
     for (std::vector<ObjectGuid>::iterator itr = packet.ItemIds.begin(); itr != packet.ItemIds.end(); ++itr)
     {
         uint8 slot;
@@ -261,109 +219,12 @@ void WorldSession::HandleVoidStorageTransfer(WorldPackets::VoidStorage::VoidStor
         item->SetBinding(true);
         player->SendNewItem(item, 1, false, false, false);
 
-        withdrawItems[withdrawCount++] = *itemVS;
+        voidStorageTransferChanges.RemovedItems.push_back(ObjectGuid(itemVS->ItemId));
 
         player->DeleteVoidStorageItem(slot);
     }
 
-    WorldPacket data(SMSG_VOID_STORAGE_TRANSFER_CHANGES, ((5 + 5 + (7 + 7) * depositCount +
-        7 * withdrawCount) / 8) + 7 * withdrawCount + (7 + 7 + 4 * 4) * depositCount);
-
-    data.WriteBits(withdrawCount, 4);
-
-    for (uint8 i = 0; i < withdrawCount; ++i)
-    {
-        ObjectGuid itemId(withdrawItems[i].ItemId);
-
-        data.WriteBit(itemId[1]);
-        data.WriteBit(itemId[6]);
-        data.WriteBit(itemId[7]);
-        data.WriteBit(itemId[3]);
-        data.WriteBit(itemId[2]);
-        data.WriteBit(itemId[0]);
-        data.WriteBit(itemId[4]);
-        data.WriteBit(itemId[5]);
-    }
-
-    data.WriteBits(depositCount, 4);
-
-    for (uint8 i = 0; i < depositCount; ++i)
-    {
-        ObjectGuid itemId(depositItems[i].first.ItemId);
-        ObjectGuid creatorGuid = depositItems[i].first.CreatorGuid;
-
-        data.WriteBit(itemId[0]);
-        data.WriteBit(creatorGuid[6]);
-        data.WriteBit(creatorGuid[4]);
-        data.WriteBit(itemId[3]);
-        data.WriteBit(creatorGuid[3]);
-        data.WriteBit(itemId[5]);
-        data.WriteBit(itemId[7]);
-        data.WriteBit(creatorGuid[0]);
-        data.WriteBit(creatorGuid[5]);
-        data.WriteBit(creatorGuid[7]);
-        data.WriteBit(itemId[6]);
-        data.WriteBit(itemId[4]);
-        data.WriteBit(creatorGuid[1]);
-        data.WriteBit(itemId[1]);
-        data.WriteBit(creatorGuid[2]);
-        data.WriteBit(itemId[2]);
-    }
-
-    data.FlushBits();
-
-    for (uint8 i = 0; i < depositCount; ++i)
-    {
-        ObjectGuid itemId(depositItems[i].first.ItemId);
-        ObjectGuid creatorGuid = depositItems[i].first.CreatorGuid;
-
-        data << uint32(depositItems[i].second); // slot
-
-        data.WriteByteSeq(creatorGuid[5]);
-
-        data << uint32(depositItems[i].first.ItemEntry);
-
-        data.WriteByteSeq(creatorGuid[6]);
-        data.WriteByteSeq(creatorGuid[3]);
-
-        data << uint32(depositItems[i].first.ItemSuffixFactor);
-
-        data.WriteByteSeq(creatorGuid[2]);
-        data.WriteByteSeq(itemId[5]);
-
-        data << uint32(depositItems[i].first.ItemRandomPropertyId);
-
-        data.WriteByteSeq(itemId[3]);
-        data.WriteByteSeq(creatorGuid[7]);
-        data.WriteByteSeq(creatorGuid[4]);
-        data.WriteByteSeq(creatorGuid[1]);
-        data.WriteByteSeq(itemId[0]);
-        data.WriteByteSeq(itemId[4]);
-        data.WriteByteSeq(itemId[6]);
-
-        data << uint32(depositItems[i].first.ItemUpgradeId);
-
-        data.WriteByteSeq(itemId[1]);
-        data.WriteByteSeq(itemId[2]);
-        data.WriteByteSeq(creatorGuid[0]);
-        data.WriteByteSeq(itemId[7]);
-    }
-
-    for (uint8 i = 0; i < withdrawCount; ++i)
-    {
-        ObjectGuid itemId(withdrawItems[i].ItemId);
-
-        data.WriteByteSeq(itemId[7]);
-        data.WriteByteSeq(itemId[3]);
-        data.WriteByteSeq(itemId[1]);
-        data.WriteByteSeq(itemId[5]);
-        data.WriteByteSeq(itemId[4]);
-        data.WriteByteSeq(itemId[0]);
-        data.WriteByteSeq(itemId[6]);
-        data.WriteByteSeq(itemId[2]);
-    }
-
-    SendPacket(&data);
+    SendPacket(voidStorageTransferChanges.Write());
 
     SendVoidStorageTransferResult(VOID_TRANSFER_ERROR_NO_ERROR);
 }
@@ -406,57 +267,13 @@ void WorldSession::HandleVoidSwapItem(WorldPackets::VoidStorage::VoidSwapItem& p
         return;
     }
 
-    WorldPacket data(SMSG_VOID_ITEM_SWAP_RESPONSE, 1 + (usedSrcSlot + usedDestSlot) * (1 + 7 + 4));
+    WorldPackets::VoidStorage::VoidItemSwapResponse voidItemSwapResponse;
+    voidItemSwapResponse.VoidItemA = packet.ItemId;
+    voidItemSwapResponse.VoidItemSlotA = packet.NewSlot;
+    voidItemSwapResponse.VoidItemB = itemIdDest;
+    voidItemSwapResponse.VoidItemSlotB = oldSlot;
+    voidItemSwapResponse.UsedSrcSlot = usedSrcSlot;
+    voidItemSwapResponse.UsedDestSlot = usedDestSlot;
 
-    data.WriteBit(!usedSrcSlot);
-
-    data.WriteBit(packet.ItemId[4]);
-    data.WriteBit(packet.ItemId[1]);
-    data.WriteBit(packet.ItemId[6]);
-    data.WriteBit(packet.ItemId[0]);
-    data.WriteBit(packet.ItemId[3]);
-    data.WriteBit(packet.ItemId[7]);
-    data.WriteBit(packet.ItemId[2]);
-    data.WriteBit(packet.ItemId[5]);
-
-    data.WriteBit(!usedDestSlot);
-
-    data.WriteBit(itemIdDest[6]);
-    data.WriteBit(itemIdDest[0]);
-    data.WriteBit(itemIdDest[3]);
-    data.WriteBit(itemIdDest[2]);
-    data.WriteBit(itemIdDest[1]);
-    data.WriteBit(itemIdDest[5]);
-    data.WriteBit(itemIdDest[7]);
-    data.WriteBit(itemIdDest[4]);
-
-    data.WriteBit(!usedDestSlot);
-    data.WriteBit(!usedSrcSlot);
-
-    data.FlushBits();
-
-    data.WriteByteSeq(itemIdDest[3]);
-    data.WriteByteSeq(itemIdDest[7]);
-    data.WriteByteSeq(itemIdDest[2]);
-    data.WriteByteSeq(itemIdDest[5]);
-    data.WriteByteSeq(itemIdDest[0]);
-    data.WriteByteSeq(itemIdDest[1]);
-    data.WriteByteSeq(itemIdDest[4]);
-    data.WriteByteSeq(itemIdDest[6]);
-    data.WriteByteSeq(packet.ItemId[0]);
-    data.WriteByteSeq(packet.ItemId[2]);
-    data.WriteByteSeq(packet.ItemId[7]);
-    data.WriteByteSeq(packet.ItemId[5]);
-    data.WriteByteSeq(packet.ItemId[6]);
-    data.WriteByteSeq(packet.ItemId[4]);
-    data.WriteByteSeq(packet.ItemId[3]);
-    data.WriteByteSeq(packet.ItemId[1]);
-
-    if (usedDestSlot)
-        data << uint32(oldSlot);
-
-    if (usedSrcSlot)
-        data << uint32(packet.NewSlot);
-
-    SendPacket(&data);
+    SendPacket(voidItemSwapResponse.Write());
 }

@@ -21,7 +21,6 @@
 #include "CreatureAI.h"
 #include "ObjectMgr.h"
 #include "TemporarySummon.h"
-#include "CharmInfo.h"
 #include "Pet.h"
 #include "Player.h"
 #include "BattlePetMgr.h"

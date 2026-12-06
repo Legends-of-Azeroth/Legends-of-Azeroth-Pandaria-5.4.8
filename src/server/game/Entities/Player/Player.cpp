@@ -16,7 +16,6 @@
 */
 
 #include "Player.h"
-#include "CharmInfo.h"
 #ifdef ELUNA
 #include "HookMgr.h"
 #endif
@@ -7065,7 +7064,7 @@ void Player::RewardReputation(Unit* victim, float rate)
         FactionEntry const* factionEntry1 = sFactionStore.LookupEntry(Rep->RepFaction1);
         uint32 current_reputation_rank1 = GetReputationMgr().GetRank(factionEntry1);
         if (factionEntry1 && current_reputation_rank1 <= Rep->ReputationMaxCap1)
-            GetReputationMgr().ModifyReputation(factionEntry1, donerep1);
+            GetReputationMgr().ModifyReputation(factionEntry1, int32(donerep1));
     }
 
     if (Rep->RepFaction2 && (!Rep->TeamDependent || team == HORDE))
@@ -7076,7 +7075,7 @@ void Player::RewardReputation(Unit* victim, float rate)
         FactionEntry const* factionEntry2 = sFactionStore.LookupEntry(Rep->RepFaction2);
         uint32 current_reputation_rank2 = GetReputationMgr().GetRank(factionEntry2);
         if (factionEntry2 && current_reputation_rank2 <= Rep->ReputationMaxCap2)
-            GetReputationMgr().ModifyReputation(factionEntry2, donerep2);
+            GetReputationMgr().ModifyReputation(factionEntry2, int32(donerep2));
     }
 }
 
@@ -7124,7 +7123,7 @@ void Player::RewardReputation(Quest const* quest)
         else
             rep = CalculateReputationGain(REPUTATION_SOURCE_QUEST, GetQuestLevel(quest), rep, quest->RewardFactionId[i], noQuestBonus);
 
-        GetReputationMgr().ModifyReputation(factionEntry, rep);
+        GetReputationMgr().ModifyReputation(factionEntry, int32(rep));
     }
 }
 
@@ -7163,7 +7162,7 @@ void Player::RewardReputationOnChampioning(Unit* victim)
     if (auto factionEntry = sFactionStore.LookupEntry(championingFaction))
     {
         float donerep = CalculateReputationGain(REPUTATION_SOURCE_KILL, victim->GetLevel(), rep, championingFaction);
-        GetReputationMgr().ModifyReputation(factionEntry, donerep);
+        GetReputationMgr().ModifyReputation(factionEntry, int32(donerep));
     }
 }
 
@@ -19084,8 +19083,6 @@ bool Player::LoadFromDB(ObjectGuid guid, CharacterDatabaseQueryHolder const& hol
     SetOwnerGUID(ObjectGuid::Empty);
     SetUInt64Value(UNIT_FIELD_CHARMED_BY, 0);
     SetUInt64Value(UNIT_FIELD_CHARM, 0);
-    m_charmer = nullptr;
-    m_charmed = nullptr;
     SetUInt64Value(UNIT_FIELD_SUMMON, 0);
     SetUInt64Value(PLAYER_FIELD_FARSIGHT_OBJECT, 0);
     SetCreatorGUID(ObjectGuid::Empty);
@@ -22494,7 +22491,7 @@ void Player::RemovePet(PetRemoveMode mode, int32 flags)
 
 void Player::StopCastingCharm()
 {
-    Unit* charm = GetCharmed();
+    Unit* charm = GetCharm();
     if (!charm)
         return;
 
@@ -22754,7 +22751,7 @@ void Player::PetSpellInitialize()
 
 void Player::PossessSpellInitialize()
 {
-    Unit* charm = GetCharmed();
+    Unit* charm = GetCharm();
     if (!charm)
         return;
 

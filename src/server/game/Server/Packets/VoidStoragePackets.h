@@ -71,6 +71,63 @@ namespace WorldPackets
             ObjectGuid NpcGuid;
             ObjectGuid ItemId;
         };
+
+        struct VoidItem
+        {
+            ObjectGuid Guid;
+            ObjectGuid Creator;
+            uint32 Slot = 0;
+            uint32 ItemEntry = 0;
+            uint32 ItemRandomPropertyId = 0;
+            uint32 ItemSuffixFactor = 0;
+            uint32 ItemUpgradeId = 0;
+        };
+
+        class VoidTransferResult final : public ServerPacket
+        {
+        public:
+            VoidTransferResult(int32 result) : ServerPacket(SMSG_VOID_TRANSFER_RESULT, 4), Result(result) { }
+
+            WorldPacket const* Write() override;
+
+            int32 Result;
+        };
+
+        class VoidStorageContents final : public ServerPacket
+        {
+        public:
+            VoidStorageContents() : ServerPacket(SMSG_VOID_STORAGE_CONTENTS, 0) { }
+
+            WorldPacket const* Write() override;
+
+            std::vector<VoidItem> Items;
+        };
+
+        class VoidStorageTransferChanges final : public ServerPacket
+        {
+        public:
+            VoidStorageTransferChanges() : ServerPacket(SMSG_VOID_STORAGE_TRANSFER_CHANGES, 0) { }
+
+            WorldPacket const* Write() override;
+
+            std::vector<VoidItem> AddedItems;
+            std::vector<ObjectGuid> RemovedItems;
+        };
+
+        class VoidItemSwapResponse final : public ServerPacket
+        {
+        public:
+            VoidItemSwapResponse() : ServerPacket(SMSG_VOID_ITEM_SWAP_RESPONSE, 0) { }
+
+            WorldPacket const* Write() override;
+
+            ObjectGuid VoidItemA;
+            uint32 VoidItemSlotA = 0;
+            ObjectGuid VoidItemB;
+            uint32 VoidItemSlotB = 0;
+            bool UsedSrcSlot = false;
+            bool UsedDestSlot = false;
+        };
     }
 }
 
