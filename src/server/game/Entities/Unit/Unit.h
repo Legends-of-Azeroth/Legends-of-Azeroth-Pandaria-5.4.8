@@ -2324,11 +2324,11 @@ public:
 
     MotionMaster* GetMotionMaster()
     {
-        return i_motionMaster;
+        return i_motionMaster.get();
     }
     const MotionMaster* GetMotionMaster() const
     {
-        return i_motionMaster;
+        return i_motionMaster.get();
     }
 
     bool IsStopped() const { return !(HasUnitState(UNIT_STATE_MOVING)); }
@@ -2517,7 +2517,7 @@ public:
     void OnRelocated();
 
     // Movement info
-    Movement::MoveSpline* movespline;
+    std::unique_ptr<Movement::MoveSpline> movespline;
 
     // real time client control status of this unit (possess effects, vehicles and similar). For example, if this unit is a player temporarily under fear, it will return false.
     bool IsMovedByClient() const { return GetGameClientMovingMe() != nullptr; }
@@ -2660,7 +2660,7 @@ protected:
     CharmInfo* m_charmInfo;
     SharedVisionList m_sharedVision;
 
-    MotionMaster* i_motionMaster;
+    std::unique_ptr<MotionMaster> i_motionMaster;
 
     uint32 m_reactiveTimer [MAX_REACTIVE];
     uint32 m_regenTimer;

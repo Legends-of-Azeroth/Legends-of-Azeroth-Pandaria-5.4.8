@@ -192,9 +192,9 @@ uint32 ProcEventInfo::GetDamageWithoutResilience() const
 Unit::Unit(bool isWorldObject) :
 WorldObject(isWorldObject), m_movedPlayer(NULL), m_lastSanctuaryTime(0),
 IsAIEnabled(false), NeedChangeAI(false), LastCharmerGUID(),
-m_ControlledByPlayer(false), movespline(new Movement::MoveSpline()), _gameClientMovingMe(nullptr),
+m_ControlledByPlayer(false), movespline(std::make_unique<Movement::MoveSpline>()), _gameClientMovingMe(nullptr),
 i_AI(NULL), i_disabledAI(NULL), m_procDeep(0),
-m_removedAurasCount(0), i_motionMaster(new MotionMaster(this)), m_ThreatManager(this), m_CombatManager(this),
+m_removedAurasCount(0), i_motionMaster(std::make_unique<MotionMaster>(this)), m_ThreatManager(this), m_CombatManager(this),
 m_vehicle(NULL), m_vehicleKit(NULL), m_unitTypeMask(UNIT_MASK_NONE),
 _aiAnimKitId(0), _movementAnimKitId(0), _meleeAnimKitId(0)
 {
@@ -338,10 +338,13 @@ Unit::~Unit()
 
     _DeleteRemovedAuras();
 
+<<<<<<< Updated upstream
     delete i_motionMaster;
     delete m_charmInfo;
     delete movespline;
 
+=======
+>>>>>>> Stashed changes
     ASSERT(!m_duringRemoveFromWorld);
     ASSERT(!m_attacking);
     ASSERT(m_attackers.empty());

@@ -2142,7 +2142,7 @@ void LFGMgr::FinishDungeon(ObjectGuid gguid, uint32 dungeonId, Map* map)
                         if (auto factionEntry = sFactionStore.LookupEntry(bonusRepFaction))
                         {
                             float donerep = player->CalculateReputationGain(REPUTATION_SOURCE_DAILY_QUEST, quest->GetQuestLevel(), 300, bonusRepFaction);
-                            player->GetReputationMgr().ModifyReputation(factionEntry, donerep);
+                            player->GetReputationMgr().ModifyReputation(factionEntry, int32(donerep));
                         }
                     }
                 }

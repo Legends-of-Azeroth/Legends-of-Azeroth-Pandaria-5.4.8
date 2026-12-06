@@ -698,7 +698,7 @@ public:
     virtual void OnGiveXP(Player* /*player*/, uint32& /*amount*/, Unit* /*victim*/) { }
 
     // Called when a player's reputation changes (before it is actually changed)
-    virtual void OnReputationChange(Player* /*player*/, uint32 /*factionId*/, float& /*standing*/, bool /*incremental*/) { }
+    virtual void OnReputationChange(Player* /*player*/, uint32 /*factionId*/, int32& /*standing*/, bool /*incremental*/) { }
 
     // Called when a player accepts a new quest
     virtual void OnQuestAdded(Player* /*player*/, const Quest* /*quest*/) { }
@@ -1140,7 +1140,7 @@ public: /* PlayerScript */
     void OnPlayerRepop(Player* player);
     void OnMovieComplete(Player* player, uint32 movieId);
     void OnGivePlayerXP(Player* player, uint32& amount, Unit* victim);
-    void OnPlayerReputationChange(Player* player, uint32 factionID, float& standing, bool incremental);
+    void OnPlayerReputationChange(Player* player, uint32 factionID, int32& standing, bool incremental);
     void OnPlayerQuestAdded(Player* player, const Quest* quest);
     void OnPlayerQuestAbandoned(Player* player, const Quest* quest);
     void OnPlayerQuestCompleted(Player* player, const Quest* quest);
