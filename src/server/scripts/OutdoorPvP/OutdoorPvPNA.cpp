@@ -1,5 +1,5 @@
 /*
-* This file is part of the Legends of Azeroth Pandaria Project. See THANKS file for Copyright information
+* This file is part of the Pandaria 5.4.8 Project. See THANKS file for Copyright information
 *
 * This program is free software; you can redistribute it and/or modify it
 * under the terms of the GNU General Public License as published by the
@@ -25,9 +25,10 @@
 #include "Language.h"
 #include "World.h"
 
-OutdoorPvPNA::OutdoorPvPNA(Map* map) : OutdoorPvP(map)
+OutdoorPvPNA::OutdoorPvPNA()
 {
     m_TypeId = OUTDOOR_PVP_NA;
+    m_obj = NULL;
 }
 
 void OutdoorPvPNA::HandleKillImpl(Player* player, Unit* killed)
@@ -44,6 +45,10 @@ void OutdoorPvPNA::HandleKillImpl(Player* player, Unit* killed)
 
 uint32 OPvPCapturePointNA::GetAliveGuardsCount()
 {
+    // the capture point is gone while its grid is not loaded; the guards can't be looked up then
+    if (!m_capturePoint)
+        return m_GuardsAlive;
+
     uint32 cnt = 0;
     for (std::map<uint32, ObjectGuid>::iterator itr = m_Creatures.begin(); itr != m_Creatures.end(); ++itr)
     {
@@ -83,7 +88,7 @@ uint32 OPvPCapturePointNA::GetControllingFaction() const
 
 void OPvPCapturePointNA::SpawnNPCsForTeam(uint32 team)
 {
-    const creature_type * creatures = nullptr;
+    const creature_type * creatures = NULL;
     if (team == ALLIANCE)
         creatures=AllianceControlNPCs;
     else if (team == HORDE)
@@ -102,7 +107,7 @@ void OPvPCapturePointNA::DeSpawnNPCs()
 
 void OPvPCapturePointNA::SpawnGOsForTeam(uint32 team)
 {
-    const go_type * gos = nullptr;
+    const go_type * gos = NULL;
     if (team == ALLIANCE)
         gos=AllianceControlGOs;
     else if (team == HORDE)
@@ -215,14 +220,16 @@ bool OutdoorPvPNA::SetupOutdoorPvP()
     RegisterZone(NA_BUFF_ZONE);
 
     // halaa
-    AddCapturePoint(std::make_unique<OPvPCapturePointNA>(this));
+    m_obj = new OPvPCapturePointNA(this);
+
+    AddCapturePoint(m_obj);
     return true;
 }
 
 void OutdoorPvPNA::HandlePlayerEnterZone(Player* player, uint32 zone)
 {
     // add buffs
-    if (player->GetTeam() == static_cast<OPvPCapturePointNA*>(GetCapturePoint(182210))->GetControllingFaction())
+    if (player->GetTeam() == m_obj->GetControllingFaction())
         player->CastSpell(player, NA_CAPTURE_BUFF, true);
     OutdoorPvP::HandlePlayerEnterZone(player, zone);
 }
@@ -236,7 +243,7 @@ void OutdoorPvPNA::HandlePlayerLeaveZone(Player* player, uint32 zone)
 
 void OutdoorPvPNA::FillInitialWorldStates(WorldStateBuilder &builder)
 {
-    static_cast<OPvPCapturePointNA*>(GetCapturePoint(182210))->FillInitialWorldStates(builder);
+    m_obj->FillInitialWorldStates(builder);
 }
 
 void OPvPCapturePointNA::FillInitialWorldStates(WorldStateBuilder& builder)
@@ -323,9 +330,9 @@ void OutdoorPvPNA::SendRemoveWorldStates(Player* player)
     player->SendUpdateWorldState(NA_MAP_HALAA_ALLIANCE, 0);
 }
 
-void OutdoorPvPNA::Update(uint32 diff)
+bool OutdoorPvPNA::Update(uint32 diff)
 {
-    static_cast<OPvPCapturePointNA*>(GetCapturePoint(182210))->Update(diff);
+    return m_obj->Update(diff);
 }
 
 bool OPvPCapturePointNA::HandleCustomSpell(Player* player, uint32 spellId, GameObject* /*go*/)
@@ -408,7 +415,7 @@ int32 OPvPCapturePointNA::HandleOpenGo(Player* player, ObjectGuid guid)
     int32 retval = OPvPCapturePoint::HandleOpenGo(player, guid);
     if (retval >= 0)
     {
-        const go_type * gos = nullptr;
+        const go_type * gos = NULL;
         if (m_ControllingFaction == ALLIANCE)
             gos=AllianceControlGOs;
         else if (m_ControllingFaction == HORDE)
@@ -525,7 +532,7 @@ int32 OPvPCapturePointNA::HandleOpenGo(Player* player, ObjectGuid guid)
     return -1;
 }
 
-void OPvPCapturePointNA::Update(uint32 diff)
+bool OPvPCapturePointNA::Update(uint32 diff)
 {
     // let the controlling faction advance in phase
     bool capturable = false;
@@ -559,8 +566,9 @@ void OPvPCapturePointNA::Update(uint32 diff)
             m_RespawnTimer = NA_RESPAWN_TIME;
         } else m_RespawnTimer -= diff;
 
-        OPvPCapturePoint::Update(diff);
+        return OPvPCapturePoint::Update(diff);
     }
+    return false;
 }
 
 void OPvPCapturePointNA::ChangeState()
@@ -597,7 +605,7 @@ void OPvPCapturePointNA::ChangeState()
         break;
     }
 
-    if (Map* map = sMapMgr->FindBaseMap(m_capturePoint->m_mapId))
+    if (Map* map = m_capturePoint ? sMapMgr->FindBaseMap(m_capturePoint->m_mapId) : nullptr)
     {
         GameObject *flag = map->GetGameObject(m_capturePointGUID);
         if (flag)
@@ -668,9 +676,9 @@ class OutdoorPvP_nagrand : public OutdoorPvPScript
         {
         }
 
-        OutdoorPvP* GetOutdoorPvP(Map* map) const override
+        OutdoorPvP* GetOutdoorPvP() const override
         {
-            return new OutdoorPvPNA(map);
+            return new OutdoorPvPNA();
         }
 };
 

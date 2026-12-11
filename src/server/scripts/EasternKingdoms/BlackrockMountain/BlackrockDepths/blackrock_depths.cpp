@@ -1,5 +1,5 @@
 /*
-* This file is part of the Legends of Azeroth Pandaria Project. See THANKS file for Copyright information
+* This file is part of the Pandaria 5.4.8 Project. See THANKS file for Copyright information
 *
 * This program is free software; you can redistribute it and/or modify it
 * under the terms of the GNU General Public License as published by the
@@ -15,27 +15,8 @@
 * with this program. If not, see <http://www.gnu.org/licenses/>.
 */
 
-/* ScriptData
-SDName: Blackrock Depths
-SD%Complete: 100
-SDComment: Quest support: 4001, 4322, 4342, 4295, 7604
-SDCategory: Blackrock Mountain
-EndScriptData */
-
-/* ContentData
-go_shadowforge_brazier
-at_ring_of_law
-npc_grimstone
-npc_phalanx
-npc_kharan_mighthammer
-npc_lokhtos_darkbargainer
-npc_rocknot
-npc_lord_roccor
-EndContentData */
-
 #include "ScriptMgr.h"
 #include "ScriptedCreature.h"
-#include "GameObjectAI.h"
 #include "ScriptedEscortAI.h"
 #include "ScriptedGossip.h"
 #include "blackrock_depths.h"
@@ -48,55 +29,48 @@ class go_shadowforge_brazier : public GameObjectScript
 public:
     go_shadowforge_brazier() : GameObjectScript("go_shadowforge_brazier") { }
 
-    
-        struct go_shadowforge_brazierAI : public GameObjectAI
+    bool OnGossipHello(Player* /*player*/, GameObject* go) override
+    {
+        if (InstanceScript* instance = go->GetInstanceScript())
         {
-            go_shadowforge_brazierAI(GameObject* go) : GameObjectAI(go) { }
+            GameObject* northBrazier = instance->instance->GetGameObject(instance->GetGuidData(DATA_SF_BRAZIER_N));
+            GameObject* southBrazier = instance->instance->GetGameObject(instance->GetGuidData(DATA_SF_BRAZIER_S));
+            if (!northBrazier || !southBrazier)
+                return false;
 
-            bool OnGossipHello(Player* player, bool isUse) override
-            {
+            if (instance->GetData(TYPE_LYCEUM) == NOT_STARTED)
+                instance->SetData(TYPE_LYCEUM, IN_PROGRESS);
 
-            if (InstanceScript* instance = me->GetInstanceScript())
-            {
-                if (instance->GetData(TYPE_LYCEUM) == IN_PROGRESS)
-                    instance->SetData(TYPE_LYCEUM, DONE);
-                else
-                    instance->SetData(TYPE_LYCEUM, IN_PROGRESS);
-                // If used brazier open linked doors (North or South)
-                if (me->GetGUID() == instance->GetGuidData(DATA_SF_BRAZIER_N))
-                    instance->HandleGameObject(instance->GetGuidData(DATA_GOLEM_DOOR_N), true);
-                else if (me->GetGUID() == instance->GetGuidData(DATA_SF_BRAZIER_S))
-                    instance->HandleGameObject(instance->GetGuidData(DATA_GOLEM_DOOR_S), true);
-            }
-            return false;
-    
-            }
-        };
-
-        GameObjectAI* GetAI(GameObject* go) const override
-        {
-            return new go_shadowforge_brazierAI(go);
+            // the golem room doors open once the other brazier burns too
+            GameObject* other = go == northBrazier ? southBrazier : northBrazier;
+            if (other->GetGoState() == GO_STATE_ACTIVE)
+                instance->SetData(TYPE_LYCEUM, DONE);
         }
+        return false;
+    }
 };
 
 // npc_grimstone
 enum Grimstone
 {
     NPC_GRIMSTONE                                          = 10096,
-    NPC_THELDREN                                           = 16059,
-
-    //4 or 6 in total? 1+2+1 / 2+2+2 / 3+3. Depending on this, code should be changed.
-    MAX_NPC_AMOUNT                                         = 4
+    NPC_THELDREN                                           = 16059
 };
 
-uint32 RingMob[]=
+struct WaveCreature
 {
-    8925,                                                   // Dredge Worm
-    8926,                                                   // Deep Stinger
-    8927,                                                   // Dark Screecher
-    8928,                                                   // Burrowing Thundersnout
-    8933,                                                   // Cave Creeper
-    8932,                                                   // Borer Beetle
+    uint32 entry;
+    uint32 amount;
+};
+
+static WaveCreature const RingMobs[] =
+{
+    { 8925, 3 },                                            // Dredge Worm
+    { 8926, 3 },                                            // Deep Stinger
+    { 8927, 3 },                                            // Dark Screecher
+    { 8928, 2 },                                            // Burrowing Thundersnout
+    { 8933, 3 },                                            // Cave Creeper
+    { 8932, 6 },                                            // Borer Beetle
 };
 
 uint32 RingBoss[]=
@@ -121,8 +95,11 @@ public:
             if (instance->GetData(TYPE_RING_OF_LAW) == IN_PROGRESS || instance->GetData(TYPE_RING_OF_LAW) == DONE)
                 return false;
 
-            instance->SetData(TYPE_RING_OF_LAW, IN_PROGRESS);
-            player->SummonCreature(NPC_GRIMSTONE, 625.559f, -205.618f, -52.735f, 2.609f, TEMPSUMMON_DEAD_DESPAWN, 0ms);
+            // after a wipe the group gets two minutes to come back
+            if (time(nullptr) - time_t(instance->GetData(DATA_TIME_RING_FAIL)) < 2 * MINUTE)
+                return false;
+
+            instance->SetData(TYPE_RING_OF_LAW, IN_PROGRESS); // summons Grimstone
 
             return false;
         }
@@ -152,90 +129,110 @@ public:
         return new npc_grimstoneAI(creature);
     }
 
-    struct npc_grimstoneAI : public EscortAI
+    struct npc_grimstoneAI : public npc_escortAI
     {
-        npc_grimstoneAI(Creature* creature) : EscortAI(creature)
+        npc_grimstoneAI(Creature* creature) : npc_escortAI(creature), summons(me)
         {
             instance = creature->GetInstanceScript();
-            MobSpawnId = rand()%6;
+            MobSpawnId = instance ? instance->GetData(DATA_ARENA_MOBS) : urand(0, 5);
+            BossSpawnId = instance ? instance->GetData(DATA_ARENA_BOSS) : urand(0, 5);
+            EventPhase = 0;
+            Event_Timer = 1000;
+            ResetTimer = 0;
         }
 
         InstanceScript* instance;
+        SummonList summons;
 
         uint8 EventPhase;
         uint32 Event_Timer;
-
+        uint32 ResetTimer;
         uint8 MobSpawnId;
-        uint8 MobCount;
-        uint32 MobDeath_Timer;
-
-        ObjectGuid RingMobGUID[4];
-        ObjectGuid RingBossGUID;
-
-        bool CanWalk;
+        uint8 BossSpawnId;
 
         void Reset() override
         {
             me->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE);
-
-            EventPhase = 0;
-            Event_Timer = 1000;
-
-            MobCount = 0;
-            MobDeath_Timer = 0;
-
-            for (uint8 i = 0; i < MAX_NPC_AMOUNT; ++i)
-                RingMobGUID[i].Clear();
-
-            RingBossGUID.Clear();
-
-            CanWalk = false;
         }
 
-        /// @todo move them to center
-        void SummonRingMob()
+        void JustSummoned(Creature* summon) override
         {
-            if (Creature* tmp = me->SummonCreature(RingMob[MobSpawnId], 608.960f, -235.322f, -53.907f, 1.857f, TEMPSUMMON_DEAD_DESPAWN, 0ms))
-                RingMobGUID[MobCount] = tmp->GetGUID();
-
-            ++MobCount;
-
-            if (MobCount == MAX_NPC_AMOUNT)
-                MobDeath_Timer = 2500;
+            summons.Summon(summon);
+            if (Player* target = summon->SelectNearestPlayerNotGM(100.0f))
+                summon->AI()->AttackStart(target);
         }
 
-        /// @todo move them to center
+        void SummonedCreatureDies(Creature* summon, Unit* /*killer*/) override
+        {
+            summons.Despawn(summon);
+            // all of them killed: next phase
+            if (summons.empty())
+            {
+                ResetTimer = 0;
+                Event_Timer = 5000;
+            }
+        }
+
+        void SummonRingMobs()
+        {
+            for (uint32 i = 0; i < RingMobs[MobSpawnId].amount; ++i)
+                me->SummonCreature(RingMobs[MobSpawnId].entry, 608.960f + 0.4f * i, -235.322f, -53.907f, 1.857f, TEMPSUMMON_DEAD_DESPAWN, 0ms);
+
+            ResetTimer = 30000;
+        }
+
         void SummonRingBoss()
         {
-            if (Creature* tmp = me->SummonCreature(RingBoss[rand()%6], 644.300f, -175.989f, -53.739f, 3.418f, TEMPSUMMON_DEAD_DESPAWN, 0ms))
-                RingBossGUID = tmp->GetGUID();
-
-            MobDeath_Timer = 2500;
+            me->SummonCreature(RingBoss[BossSpawnId], 644.300f, -175.989f, -53.739f, 3.418f, TEMPSUMMON_DEAD_DESPAWN, 0ms);
+            ResetTimer = 30000;
         }
 
-        void WaypointReached(uint32 waypointId, uint32 pathId) override
+        // True when no living summon has had a victim for 30 seconds: the group wiped or left
+        bool UpdateReset(uint32 diff)
+        {
+            if (!ResetTimer)
+                return false;
+
+            for (ObjectGuid const& guid : summons)
+            {
+                Creature* creature = Unit::GetCreature(*me, guid);
+                if (creature && creature->IsAlive() && creature->GetVictim())
+                {
+                    ResetTimer = 30000;
+                    return false;
+                }
+            }
+
+            if (ResetTimer <= diff)
+                return true;
+
+            ResetTimer -= diff;
+            return false;
+        }
+
+        void WaypointReached(uint32 waypointId) override
         {
             switch (waypointId)
             {
                 case 0:
                     Talk(SAY_TEXT1);
-                    CanWalk = false;
+                    SetEscortPaused(true);
                     Event_Timer = 5000;
                     break;
                 case 1:
                     Talk(SAY_TEXT2);
-                    CanWalk = false;
+                    SetEscortPaused(true);
                     Event_Timer = 5000;
                     break;
                 case 2:
-                    CanWalk = false;
+                    SetEscortPaused(true);
                     break;
                 case 3:
                     Talk(SAY_TEXT3);
                     break;
                 case 4:
                     Talk(SAY_TEXT4);
-                    CanWalk = false;
+                    SetEscortPaused(true);
                     Event_Timer = 5000;
                     break;
                 case 5:
@@ -254,120 +251,90 @@ public:
             instance->HandleGameObject(instance->GetGuidData(id), open);
         }
 
-        void UpdateAI(uint32 diff) override
+        void UpdateEscortAI(uint32 diff) override
         {
             if (!instance)
                 return;
 
-            if (MobDeath_Timer)
+            if (UpdateReset(diff))
             {
-                if (MobDeath_Timer <= diff)
-                {
-                    MobDeath_Timer = 2500;
-
-                    if (RingBossGUID)
-                    {
-                        Creature* boss = Unit::GetCreature(*me, RingBossGUID);
-                        if (boss && !boss->IsAlive() && boss->isDead())
-                        {
-                            RingBossGUID.Clear();
-                            Event_Timer = 5000;
-                            MobDeath_Timer = 0;
-                            return;
-                        }
-                        return;
-                    }
-
-                    for (uint8 i = 0; i < MAX_NPC_AMOUNT; ++i)
-                    {
-                        Creature* mob = Unit::GetCreature(*me, RingMobGUID[i]);
-                        if (mob && !mob->IsAlive() && mob->isDead())
-                        {
-                            RingMobGUID[i].Clear();
-                            --MobCount;
-
-                            //seems all are gone, so set timer to continue and discontinue this
-                            if (!MobCount)
-                            {
-                                Event_Timer = 5000;
-                                MobDeath_Timer = 0;
-                            }
-                        }
-                    }
-                } else MobDeath_Timer -= diff;
+                summons.DespawnAll();
+                HandleGameObject(DATA_ARENA4, true);
+                HandleGameObject(DATA_ARENA3, false);
+                HandleGameObject(DATA_ARENA2, false);
+                HandleGameObject(DATA_ARENA1, false);
+                ResetTimer = 0;
+                Event_Timer = 0;
+                instance->SetData(TYPE_RING_OF_LAW, FAIL);
+                me->DespawnOrUnsummon();
+                return;
             }
 
-            if (Event_Timer)
+            if (!Event_Timer)
+                return;
+
+            if (Event_Timer > diff)
             {
-                if (Event_Timer <= diff)
-                {
-                    switch (EventPhase)
-                    {
-                    case 0:
-                        Talk(SAY_TEXT5);
-                        HandleGameObject(DATA_ARENA4, false);
-                        Start(false);
-                        CanWalk = true;
-                        Event_Timer = 0;
-                        break;
-                    case 1:
-                        CanWalk = true;
-                        Event_Timer = 0;
-                        break;
-                    case 2:
-                        Event_Timer = 2000;
-                        break;
-                    case 3:
-                        HandleGameObject(DATA_ARENA1, true);
-                        Event_Timer = 3000;
-                        break;
-                    case 4:
-                        CanWalk = true;
-                        me->SetVisible(false);
-                        SummonRingMob();
-                        Event_Timer = 8000;
-                        break;
-                    case 5:
-                        SummonRingMob();
-                        SummonRingMob();
-                        Event_Timer = 8000;
-                        break;
-                    case 6:
-                        SummonRingMob();
-                        Event_Timer = 0;
-                        break;
-                    case 7:
-                        me->SetVisible(true);
-                        HandleGameObject(DATA_ARENA1, false);
-                        Talk(SAY_TEXT6);
-                        CanWalk = true;
-                        Event_Timer = 0;
-                        break;
-                    case 8:
-                        HandleGameObject(DATA_ARENA2, true);
-                        Event_Timer = 5000;
-                        break;
-                    case 9:
-                        me->SetVisible(false);
-                        SummonRingBoss();
-                        Event_Timer = 0;
-                        break;
-                    case 10:
-                        //if quest, complete
-                        HandleGameObject(DATA_ARENA2, false);
-                        HandleGameObject(DATA_ARENA3, true);
-                        HandleGameObject(DATA_ARENA4, true);
-                        CanWalk = true;
-                        Event_Timer = 0;
-                        break;
-                    }
-                    ++EventPhase;
-                } else Event_Timer -= diff;
+                Event_Timer -= diff;
+                return;
             }
 
-            if (CanWalk)
-                EscortAI::UpdateAI(diff);
-           }
+            switch (EventPhase)
+            {
+                case 0:
+                    Talk(SAY_TEXT5);
+                    HandleGameObject(DATA_ARENA4, false);
+                    Start(false, false);
+                    Event_Timer = 0;
+                    break;
+                case 1:
+                    SetEscortPaused(false);
+                    Event_Timer = 0;
+                    break;
+                case 2:
+                    Event_Timer = 2000;
+                    break;
+                case 3:
+                    HandleGameObject(DATA_ARENA1, true);
+                    Event_Timer = 3000;
+                    break;
+                case 4:
+                    SetEscortPaused(false);
+                    me->SetVisible(false);
+                    SummonRingMobs(); // wave 1
+                    Event_Timer = 15000;
+                    break;
+                case 5:
+                    Event_Timer = 0;  // set by SummonedCreatureDies
+                    SummonRingMobs(); // wave 2
+                    break;
+                case 6:
+                    me->SetVisible(true);
+                    HandleGameObject(DATA_ARENA1, false);
+                    Talk(SAY_TEXT6);
+                    SetEscortPaused(false);
+                    Event_Timer = 0;
+                    break;
+                case 7:
+                    HandleGameObject(DATA_ARENA2, true);
+                    Event_Timer = 5000;
+                    break;
+                case 8:
+                    me->SetVisible(false);
+                    Event_Timer = 0;
+                    SummonRingBoss();
+                    break;
+                case 9:
+                    me->SetVisible(true);
+                    HandleGameObject(DATA_ARENA2, false);
+                    HandleGameObject(DATA_ARENA3, true);
+                    HandleGameObject(DATA_ARENA4, true);
+                    SetEscortPaused(false);
+                    Event_Timer = 0;
+                    break;
+            }
+            ++EventPhase;
+        }
     };
 };
 
@@ -462,90 +429,73 @@ class npc_kharan_mighthammer : public CreatureScript
 public:
     npc_kharan_mighthammer() : CreatureScript("npc_kharan_mighthammer") { }
 
-
-
-    
-        struct npc_kharan_mighthammerAI : public ScriptedAI
+    bool OnGossipSelect(Player* player, Creature* creature, uint32 /*sender*/, uint32 action) override
+    {
+        player->PlayerTalkClass->ClearMenus();
+        switch (action)
         {
-            npc_kharan_mighthammerAI(Creature* creature) : ScriptedAI(creature) { }
+            case GOSSIP_ACTION_INFO_DEF+1:
+                player->ADD_GOSSIP_ITEM(GOSSIP_ICON_CHAT, GOSSIP_ITEM_KHARAN_3, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF+2);
+                player->SEND_GOSSIP_MENU(2475, creature->GetGUID());
+                break;
+            case GOSSIP_ACTION_INFO_DEF+2:
+                player->ADD_GOSSIP_ITEM(GOSSIP_ICON_CHAT, GOSSIP_ITEM_KHARAN_4, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF+3);
+                player->SEND_GOSSIP_MENU(2476, creature->GetGUID());
+                break;
 
-            bool OnGossipHello(Player* player) override
-            {
-
-            if (me->IsQuestGiver())
-                player->PrepareQuestMenu(me->GetGUID());
-
-            if (player->GetQuestStatus(QUEST_4001) == QUEST_STATUS_INCOMPLETE)
-                 player->ADD_GOSSIP_ITEM(GOSSIP_ICON_CHAT, GOSSIP_ITEM_KHARAN_1, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF+1);
-
-            if (player->GetQuestStatus(4342) == QUEST_STATUS_INCOMPLETE)
-                player->ADD_GOSSIP_ITEM(GOSSIP_ICON_CHAT, GOSSIP_ITEM_KHARAN_2, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF+3);
-
-            if (player->GetTeam() == HORDE)
-                player->SEND_GOSSIP_MENU(2473, me->GetGUID());
-            else
-                player->SEND_GOSSIP_MENU(2474, me->GetGUID());
-
-            return true;
-    
-            }
-        
-            bool OnGossipSelect(Player* player, uint32 sender, uint32 action) override
-            {
-
-                    player->PlayerTalkClass->ClearMenus();
-                    switch (action)
-                    {
-                        case GOSSIP_ACTION_INFO_DEF+1:
-                            player->ADD_GOSSIP_ITEM(GOSSIP_ICON_CHAT, GOSSIP_ITEM_KHARAN_3, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF+2);
-                            player->SEND_GOSSIP_MENU(2475, me->GetGUID());
-                            break;
-                        case GOSSIP_ACTION_INFO_DEF+2:
-                            player->ADD_GOSSIP_ITEM(GOSSIP_ICON_CHAT, GOSSIP_ITEM_KHARAN_4, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF+3);
-                            player->SEND_GOSSIP_MENU(2476, me->GetGUID());
-                            break;
-
-                        case GOSSIP_ACTION_INFO_DEF+3:
-                            player->ADD_GOSSIP_ITEM(GOSSIP_ICON_CHAT, GOSSIP_ITEM_KHARAN_5, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF+4);
-                            player->SEND_GOSSIP_MENU(2477, me->GetGUID());
-                            break;
-                        case GOSSIP_ACTION_INFO_DEF+4:
-                            player->ADD_GOSSIP_ITEM(GOSSIP_ICON_CHAT, GOSSIP_ITEM_KHARAN_6, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF+5);
-                            player->SEND_GOSSIP_MENU(2478, me->GetGUID());
-                            break;
-                        case GOSSIP_ACTION_INFO_DEF+5:
-                             player->ADD_GOSSIP_ITEM(GOSSIP_ICON_CHAT, GOSSIP_ITEM_KHARAN_7, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF+6);
-                            player->SEND_GOSSIP_MENU(2479, me->GetGUID());
-                            break;
-                        case GOSSIP_ACTION_INFO_DEF+6:
-                            player->ADD_GOSSIP_ITEM(GOSSIP_ICON_CHAT, GOSSIP_ITEM_KHARAN_8, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF+7);
-                            player->SEND_GOSSIP_MENU(2480, me->GetGUID());
-                            break;
-                        case GOSSIP_ACTION_INFO_DEF+7:
-                            player->ADD_GOSSIP_ITEM(GOSSIP_ICON_CHAT, GOSSIP_ITEM_KHARAN_9, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF+8);
-                            player->SEND_GOSSIP_MENU(2481, me->GetGUID());
-                            break;
-                        case GOSSIP_ACTION_INFO_DEF+8:
-                            player->ADD_GOSSIP_ITEM(GOSSIP_ICON_CHAT, GOSSIP_ITEM_KHARAN_10, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF+9);
-                            player->SEND_GOSSIP_MENU(2482, me->GetGUID());
-                            break;
-                        case GOSSIP_ACTION_INFO_DEF+9:
-                            player->CLOSE_GOSSIP_MENU();
-                            if (player->GetTeam() == HORDE)
-                                player->AreaExploredOrEventHappens(QUEST_4001);
-                            else
-                                player->AreaExploredOrEventHappens(QUEST_4342);
-                            break;
-                    }
-                    return true;
-    
-            }
-};
-
-        CreatureAI* GetAI(Creature* creature) const override
-        {
-            return new npc_kharan_mighthammerAI(creature);
+            case GOSSIP_ACTION_INFO_DEF+3:
+                player->ADD_GOSSIP_ITEM(GOSSIP_ICON_CHAT, GOSSIP_ITEM_KHARAN_5, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF+4);
+                player->SEND_GOSSIP_MENU(2477, creature->GetGUID());
+                break;
+            case GOSSIP_ACTION_INFO_DEF+4:
+                player->ADD_GOSSIP_ITEM(GOSSIP_ICON_CHAT, GOSSIP_ITEM_KHARAN_6, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF+5);
+                player->SEND_GOSSIP_MENU(2478, creature->GetGUID());
+                break;
+            case GOSSIP_ACTION_INFO_DEF+5:
+                 player->ADD_GOSSIP_ITEM(GOSSIP_ICON_CHAT, GOSSIP_ITEM_KHARAN_7, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF+6);
+                player->SEND_GOSSIP_MENU(2479, creature->GetGUID());
+                break;
+            case GOSSIP_ACTION_INFO_DEF+6:
+                player->ADD_GOSSIP_ITEM(GOSSIP_ICON_CHAT, GOSSIP_ITEM_KHARAN_8, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF+7);
+                player->SEND_GOSSIP_MENU(2480, creature->GetGUID());
+                break;
+            case GOSSIP_ACTION_INFO_DEF+7:
+                player->ADD_GOSSIP_ITEM(GOSSIP_ICON_CHAT, GOSSIP_ITEM_KHARAN_9, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF+8);
+                player->SEND_GOSSIP_MENU(2481, creature->GetGUID());
+                break;
+            case GOSSIP_ACTION_INFO_DEF+8:
+                player->ADD_GOSSIP_ITEM(GOSSIP_ICON_CHAT, GOSSIP_ITEM_KHARAN_10, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF+9);
+                player->SEND_GOSSIP_MENU(2482, creature->GetGUID());
+                break;
+            case GOSSIP_ACTION_INFO_DEF+9:
+                player->CLOSE_GOSSIP_MENU();
+                if (player->GetTeam() == HORDE)
+                    player->AreaExploredOrEventHappens(QUEST_4001);
+                else
+                    player->AreaExploredOrEventHappens(QUEST_4342);
+                break;
         }
+        return true;
+    }
+
+    bool OnGossipHello(Player* player, Creature* creature) override
+    {
+        if (creature->IsQuestGiver())
+            player->PrepareQuestMenu(creature->GetGUID());
+
+        if (player->GetQuestStatus(QUEST_4001) == QUEST_STATUS_INCOMPLETE)
+             player->ADD_GOSSIP_ITEM(GOSSIP_ICON_CHAT, GOSSIP_ITEM_KHARAN_1, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF+1);
+
+        if (player->GetQuestStatus(4342) == QUEST_STATUS_INCOMPLETE)
+            player->ADD_GOSSIP_ITEM(GOSSIP_ICON_CHAT, GOSSIP_ITEM_KHARAN_2, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF+3);
+
+        if (player->GetTeam() == HORDE)
+            player->SEND_GOSSIP_MENU(2473, creature->GetGUID());
+        else
+            player->SEND_GOSSIP_MENU(2474, creature->GetGUID());
+
+        return true;
+    }
 };
 
 // npc_lokhtos_darkbargainer
@@ -573,59 +523,42 @@ class npc_lokhtos_darkbargainer : public CreatureScript
 public:
     npc_lokhtos_darkbargainer() : CreatureScript("npc_lokhtos_darkbargainer") { }
 
-
-
-    
-        struct npc_lokhtos_darkbargainerAI : public ScriptedAI
+    bool OnGossipSelect(Player* player, Creature* creature, uint32 /*sender*/, uint32 action) override
+    {
+        player->PlayerTalkClass->ClearMenus();
+        if (action == GOSSIP_ACTION_INFO_DEF + 1)
         {
-            npc_lokhtos_darkbargainerAI(Creature* creature) : ScriptedAI(creature) { }
-
-            bool OnGossipHello(Player* player) override
-            {
-
-            if (me->IsQuestGiver())
-                player->PrepareQuestMenu(me->GetGUID());
-
-            if (me->IsVendor() && player->GetReputationRank(59) >= REP_FRIENDLY)
-                  player->ADD_GOSSIP_ITEM(GOSSIP_ICON_VENDOR, GOSSIP_ITEM_SHOW_ACCESS, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_TRADE);
-
-            if (player->GetQuestRewardStatus(QUEST_A_BINDING_CONTRACT) != 1 &&
-                !player->HasItemCount(ITEM_THRORIUM_BROTHERHOOD_CONTRACT, 1, true) &&
-                player->HasItemCount(ITEM_SULFURON_INGOT))
-            {
-                player->ADD_GOSSIP_ITEM(GOSSIP_ICON_CHAT, GOSSIP_ITEM_GET_CONTRACT, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 1);
-            }
-
-            if (player->GetReputationRank(59) < REP_FRIENDLY)
-                player->SEND_GOSSIP_MENU(3673, me->GetGUID());
-            else
-                player->SEND_GOSSIP_MENU(3677, me->GetGUID());
-
-            return true;
-    
-            }
-        
-            bool OnGossipSelect(Player* player, uint32 sender, uint32 action) override
-            {
-
-                    player->PlayerTalkClass->ClearMenus();
-                    if (action == GOSSIP_ACTION_INFO_DEF + 1)
-                    {
-                        player->CLOSE_GOSSIP_MENU();
-                        player->CastSpell(player, SPELL_CREATE_THORIUM_BROTHERHOOD_CONTRACT_DND, false);
-                    }
-                    if (action == GOSSIP_ACTION_TRADE)
-                        player->GetSession()->SendListInventory(me->GetGUID());
-
-                    return true;
-    
-            }
-};
-
-        CreatureAI* GetAI(Creature* creature) const override
-        {
-            return new npc_lokhtos_darkbargainerAI(creature);
+            player->CLOSE_GOSSIP_MENU();
+            player->CastSpell(player, SPELL_CREATE_THORIUM_BROTHERHOOD_CONTRACT_DND, false);
         }
+        if (action == GOSSIP_ACTION_TRADE)
+            player->GetSession()->SendListInventory(creature->GetGUID());
+
+        return true;
+    }
+
+    bool OnGossipHello(Player* player, Creature* creature) override
+    {
+        if (creature->IsQuestGiver())
+            player->PrepareQuestMenu(creature->GetGUID());
+
+        if (creature->IsVendor() && player->GetReputationRank(59) >= REP_FRIENDLY)
+              player->ADD_GOSSIP_ITEM(GOSSIP_ICON_VENDOR, GOSSIP_ITEM_SHOW_ACCESS, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_TRADE);
+
+        if (player->GetQuestRewardStatus(QUEST_A_BINDING_CONTRACT) != 1 &&
+            !player->HasItemCount(ITEM_THRORIUM_BROTHERHOOD_CONTRACT, 1, true) &&
+            player->HasItemCount(ITEM_SULFURON_INGOT))
+        {
+            player->ADD_GOSSIP_ITEM(GOSSIP_ICON_CHAT, GOSSIP_ITEM_GET_CONTRACT, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 1);
+        }
+
+        if (player->GetReputationRank(59) < REP_FRIENDLY)
+            player->SEND_GOSSIP_MENU(3673, creature->GetGUID());
+        else
+            player->SEND_GOSSIP_MENU(3677, creature->GetGUID());
+
+        return true;
+    }
 };
 
 // npc_dughal_stormwing
@@ -647,22 +580,41 @@ public:
     {
         npc_dughal_stormwingAI* dughal_stormwingAI = new npc_dughal_stormwingAI(creature);
 
-        dughal_stormwingAI->AddWaypoint(0, 280.42f, -82.86f, -77.12f, 0.0f, Milliseconds(0), false);
-        dughal_stormwingAI->AddWaypoint(1, 287.64f, -87.01f, -76.79f, 0.0f, Milliseconds(0), false);
-        dughal_stormwingAI->AddWaypoint(2, 354.63f, -64.95f, -67.53f, 0.0f, Milliseconds(0), false);
+        dughal_stormwingAI->AddWaypoint(0, 280.42f, -82.86f, -77.12f, 0);
+        dughal_stormwingAI->AddWaypoint(1, 287.64f, -87.01f, -76.79f, 0);
+        dughal_stormwingAI->AddWaypoint(2, 354.63f, -64.95f, -67.53f, 0);
 
         return dughal_stormwingAI;
     }
 
-
-
-    
-
-    struct npc_dughal_stormwingAI : public EscortAI
+    bool OnGossipSelect(Player* player, Creature* creature, uint32 sender, uint32 action) override
     {
-        npc_dughal_stormwingAI(Creature* creature) : EscortAI(creature) { }
+        player->PlayerTalkClass->ClearMenus();
+        if (action == GOSSIP_ACTION_INFO_DEF + 1)
+        {
+            player->CLOSE_GOSSIP_MENU();
+            CAST_AI(npc_escort::npc_escortAI, (creature->AI()))->Start(false, true, player->GetGUID());
+            creature->RemoveFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP);
+            instance->SetData(DATA_QUEST_JAIL_BREAK, ENCOUNTER_STATE_IN_PROGRESS);
+        }
+        return true;
+    }
 
-        void WaypointReached(uint32 waypointId, uint32 pathId) override
+    bool OnGossipHello(Player* player, Creature* creature) override
+    {
+        if (player->GetQuestStatus(QUEST_JAIL_BREAK) == QUEST_STATUS_INCOMPLETE && instance->GetData(DATA_QUEST_JAIL_BREAK) == ENCOUNTER_STATE_IN_PROGRESS)
+        {
+            player->ADD_GOSSIP_ITEM(GOSSIP_ICON_CHAT, GOSSIP_DUGHAL, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 1);
+            player->SEND_GOSSIP_MENU(2846, creature->GetGUID());
+        }
+        return true;
+    }
+
+    struct npc_dughal_stormwingAI : public npc_escortAI
+    {
+        npc_dughal_stormwingAI(Creature* creature) : npc_escortAI(creature) { }
+
+        void WaypointReached(uint32 waypointId) override
         {
             switch (waypointId)
             {
@@ -710,35 +662,9 @@ public:
                 me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE);
                 me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE);
             }
-            EscortAI::UpdateAI(diff);
+            npc_escortAI::UpdateAI(diff);
         }
-                bool OnGossipHello(Player* player) override
-            {
-
-            if (player->GetQuestStatus(QUEST_JAIL_BREAK) == QUEST_STATUS_INCOMPLETE && instance->GetData(DATA_QUEST_JAIL_BREAK) == ENCOUNTER_STATE_IN_PROGRESS)
-            {
-                player->ADD_GOSSIP_ITEM(GOSSIP_ICON_CHAT, GOSSIP_DUGHAL, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 1);
-                player->SEND_GOSSIP_MENU(2846, me->GetGUID());
-            }
-            return true;
-    
-            }
-        
-            bool OnGossipSelect(Player* player, uint32 sender, uint32 action) override
-            {
-
-                    player->PlayerTalkClass->ClearMenus();
-                    if (action == GOSSIP_ACTION_INFO_DEF + 1)
-                    {
-                        player->CLOSE_GOSSIP_MENU();
-                        CAST_AI(npc_escort::EscortAI, (me->AI()))->SetRun(true); CAST_AI(npc_escort::EscortAI, (me->AI()))->Start(false, player->GetGUID());
-                        me->RemoveFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP);
-                        instance->SetData(DATA_QUEST_JAIL_BREAK, ENCOUNTER_STATE_IN_PROGRESS);
-                    }
-                    return true;
-    
-            }
-};
+    };
 };
 
  */
@@ -770,40 +696,53 @@ public:
     {
         npc_marshal_windsorAI* marshal_windsorAI = new npc_marshal_windsorAI(creature);
 
-        marshal_windsorAI->AddWaypoint(0, 316.336f, -225.528f, -77.7258f, 0.0f, Milliseconds(7000), false);
-        marshal_windsorAI->AddWaypoint(1, 316.336f, -225.528f, -77.7258f, 0.0f, Milliseconds(2000), false);
-        marshal_windsorAI->AddWaypoint(2, 322.96f, -207.13f, -77.87f, 0.0f, Milliseconds(0), false);
-        marshal_windsorAI->AddWaypoint(3, 281.05f, -172.16f, -75.12f, 0.0f, Milliseconds(0), false);
-        marshal_windsorAI->AddWaypoint(4, 272.19f, -139.14f, -70.61f, 0.0f, Milliseconds(0), false);
-        marshal_windsorAI->AddWaypoint(5, 283.62f, -116.09f, -70.21f, 0.0f, Milliseconds(0), false);
-        marshal_windsorAI->AddWaypoint(6, 296.18f, -94.30f, -74.08f, 0.0f, Milliseconds(0), false);
-        marshal_windsorAI->AddWaypoint(7, 294.57f, -93.11f, -74.08f, 0.0f, Milliseconds(0), false);
-        marshal_windsorAI->AddWaypoint(8, 314.31f, -74.31f, -76.09f, 0.0f, Milliseconds(0), false);
-        marshal_windsorAI->AddWaypoint(9, 360.22f, -62.93f, -66.77f, 0.0f, Milliseconds(0), false);
-        marshal_windsorAI->AddWaypoint(10, 383.38f, -69.40f, -63.25f, 0.0f, Milliseconds(0), false);
-        marshal_windsorAI->AddWaypoint(11, 389.99f, -67.86f, -62.57f, 0.0f, Milliseconds(0), false);
-        marshal_windsorAI->AddWaypoint(12, 400.98f, -72.01f, -62.31f, 0.0f, Milliseconds(0), false);
-        marshal_windsorAI->AddWaypoint(13, 404.22f, -62.30f, -63.50f, 0.0f, Milliseconds(2300), false);
-        marshal_windsorAI->AddWaypoint(14, 404.22f, -62.30f, -63.50f, 0.0f, Milliseconds(1500), false);
-        marshal_windsorAI->AddWaypoint(15, 407.65f, -51.86f, -63.96f, 0.0f, Milliseconds(0), false);
-        marshal_windsorAI->AddWaypoint(16, 403.61f, -51.71f, -63.92f, 0.0f, Milliseconds(1000), false);
-        marshal_windsorAI->AddWaypoint(17, 403.61f, -51.71f, -63.92f, 0.0f, Milliseconds(2000), false);
-        marshal_windsorAI->AddWaypoint(18, 403.61f, -51.71f, -63.92f, 0.0f, Milliseconds(1000), false);
-        marshal_windsorAI->AddWaypoint(19, 403.61f, -51.71f, -63.92f, 0.0f, Milliseconds(0), false);
+        marshal_windsorAI->AddWaypoint(0, 316.336f, -225.528f, -77.7258f, 7000);
+        marshal_windsorAI->AddWaypoint(1, 316.336f, -225.528f, -77.7258f, 2000);
+        marshal_windsorAI->AddWaypoint(2, 322.96f, -207.13f, -77.87f, 0);
+        marshal_windsorAI->AddWaypoint(3, 281.05f, -172.16f, -75.12f, 0);
+        marshal_windsorAI->AddWaypoint(4, 272.19f, -139.14f, -70.61f, 0);
+        marshal_windsorAI->AddWaypoint(5, 283.62f, -116.09f, -70.21f, 0);
+        marshal_windsorAI->AddWaypoint(6, 296.18f, -94.30f, -74.08f, 0);
+        marshal_windsorAI->AddWaypoint(7, 294.57f, -93.11f, -74.08f, 0);
+        marshal_windsorAI->AddWaypoint(8, 314.31f, -74.31f, -76.09f, 0);
+        marshal_windsorAI->AddWaypoint(9, 360.22f, -62.93f, -66.77f, 0);
+        marshal_windsorAI->AddWaypoint(10, 383.38f, -69.40f, -63.25f, 0);
+        marshal_windsorAI->AddWaypoint(11, 389.99f, -67.86f, -62.57f, 0);
+        marshal_windsorAI->AddWaypoint(12, 400.98f, -72.01f, -62.31f, 0);
+        marshal_windsorAI->AddWaypoint(13, 404.22f, -62.30f, -63.50f, 2300);
+        marshal_windsorAI->AddWaypoint(14, 404.22f, -62.30f, -63.50f, 1500);
+        marshal_windsorAI->AddWaypoint(15, 407.65f, -51.86f, -63.96f, 0);
+        marshal_windsorAI->AddWaypoint(16, 403.61f, -51.71f, -63.92f, 1000);
+        marshal_windsorAI->AddWaypoint(17, 403.61f, -51.71f, -63.92f, 2000);
+        marshal_windsorAI->AddWaypoint(18, 403.61f, -51.71f, -63.92f, 1000);
+        marshal_windsorAI->AddWaypoint(19, 403.61f, -51.71f, -63.92f, 0);
 
         return marshal_windsorAI;
     }
 
-    
-
-    struct npc_marshal_windsorAI : public EscortAI
+    bool OnQuestAccept(Player* player, Creature* creature, Quest const* quest) override
     {
-        npc_marshal_windsorAI(Creature* creature) : EscortAI(creature)
+        if (quest->GetQuestId() == 4322)
+        {
+            PlayerStart = player;
+            if (instance->GetData(DATA_QUEST_JAIL_BREAK) == ENCOUNTER_STATE_NOT_STARTED)
+            {
+                CAST_AI(npc_escort::npc_escortAI, (creature->AI()))->Start(true, false, player->GetGUID());
+                instance->SetData(DATA_QUEST_JAIL_BREAK, ENCOUNTER_STATE_IN_PROGRESS);
+                creature->setFaction(11);
+            }
+        }
+        return false;
+    }
+
+    struct npc_marshal_windsorAI : public npc_escortAI
+    {
+        npc_marshal_windsorAI(Creature* creature) : npc_escortAI(creature)
         {
             instance = creature->GetInstanceScript();
         }
 
-        void WaypointReached(uint32 waypointId, uint32 pathId) override
+        void WaypointReached(uint32 waypointId) override
         {
             switch (waypointId)
             {
@@ -901,25 +840,9 @@ public:
                 me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE);
                 me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE);
             }
-            EscortAI::UpdateAI(diff);
+            npc_escortAI::UpdateAI(diff);
         }
-                void OnQuestAccept(Player* player, Quest const* quest) override
-            {
-
-            if (quest->GetQuestId() == 4322)
-            {
-                PlayerStart = player;
-                if (instance->GetData(DATA_QUEST_JAIL_BREAK) == ENCOUNTER_STATE_NOT_STARTED)
-                {
-                    this->Start(true, player->GetGUID());
-                    instance->SetData(DATA_QUEST_JAIL_BREAK, ENCOUNTER_STATE_IN_PROGRESS);
-                    me->setFaction(11);
-                }
-            }
-            return;
-    
-            }
-        };
+    };
 };
 
   */
@@ -957,52 +880,52 @@ public:
     {
         npc_marshal_reginald_windsorAI* marshal_reginald_windsorAI = new npc_marshal_reginald_windsorAI(creature);
 
-        marshal_reginald_windsorAI->AddWaypoint(0, 403.61f, -52.71f, -63.92f, 0.0f, Milliseconds(4000), false);
-        marshal_reginald_windsorAI->AddWaypoint(1, 403.61f, -52.71f, -63.92f, 0.0f, Milliseconds(4000), false);
-        marshal_reginald_windsorAI->AddWaypoint(2, 406.33f, -54.87f, -63.95f, 0.0f, Milliseconds(0), false);
-        marshal_reginald_windsorAI->AddWaypoint(3, 407.99f, -73.91f, -62.26f, 0.0f, Milliseconds(0), false);
-        marshal_reginald_windsorAI->AddWaypoint(4, 557.03f, -119.71f, -61.83f, 0.0f, Milliseconds(0), false);
-        marshal_reginald_windsorAI->AddWaypoint(5, 573.40f, -124.39f, -65.07f, 0.0f, Milliseconds(0), false);
-        marshal_reginald_windsorAI->AddWaypoint(6, 593.91f, -130.29f, -69.25f, 0.0f, Milliseconds(0), false);
-        marshal_reginald_windsorAI->AddWaypoint(7, 593.21f, -132.16f, -69.25f, 0.0f, Milliseconds(0), false);
-        marshal_reginald_windsorAI->AddWaypoint(8, 593.21f, -132.16f, -69.25f, 0.0f, Milliseconds(3000), false);
-        marshal_reginald_windsorAI->AddWaypoint(9, 622.81f, -135.55f, -71.92f, 0.0f, Milliseconds(0), false);
-        marshal_reginald_windsorAI->AddWaypoint(10, 634.68f, -151.29f, -70.32f, 0.0f, Milliseconds(0), false);
-        marshal_reginald_windsorAI->AddWaypoint(11, 635.06f, -153.25f, -70.32f, 0.0f, Milliseconds(0), false);
-        marshal_reginald_windsorAI->AddWaypoint(12, 635.06f, -153.25f, -70.32f, 0.0f, Milliseconds(3000), false);
-        marshal_reginald_windsorAI->AddWaypoint(13, 635.06f, -153.25f, -70.32f, 0.0f, Milliseconds(1500), false);
-        marshal_reginald_windsorAI->AddWaypoint(14, 655.25f, -172.39f, -73.72f, 0.0f, Milliseconds(0), false);
-        marshal_reginald_windsorAI->AddWaypoint(15, 654.79f, -226.30f, -83.06f, 0.0f, Milliseconds(0), false);
-        marshal_reginald_windsorAI->AddWaypoint(16, 622.85f, -268.85f, -83.96f, 0.0f, Milliseconds(0), false);
-        marshal_reginald_windsorAI->AddWaypoint(17, 579.45f, -275.56f, -80.44f, 0.0f, Milliseconds(0), false);
-        marshal_reginald_windsorAI->AddWaypoint(18, 561.19f, -266.85f, -75.59f, 0.0f, Milliseconds(0), false);
-        marshal_reginald_windsorAI->AddWaypoint(19, 547.91f, -253.92f, -70.34f, 0.0f, Milliseconds(0), false);
-        marshal_reginald_windsorAI->AddWaypoint(20, 549.20f, -252.40f, -70.34f, 0.0f, Milliseconds(0), false);
-        marshal_reginald_windsorAI->AddWaypoint(21, 549.20f, -252.40f, -70.34f, 0.0f, Milliseconds(4000), false);
-        marshal_reginald_windsorAI->AddWaypoint(22, 555.33f, -269.16f, -74.40f, 0.0f, Milliseconds(0), false);
-        marshal_reginald_windsorAI->AddWaypoint(23, 554.31f, -270.88f, -74.40f, 0.0f, Milliseconds(0), false);
-        marshal_reginald_windsorAI->AddWaypoint(24, 554.31f, -270.88f, -74.40f, 0.0f, Milliseconds(4000), false);
-        marshal_reginald_windsorAI->AddWaypoint(25, 536.10f, -249.60f, -67.47f, 0.0f, Milliseconds(0), false);
-        marshal_reginald_windsorAI->AddWaypoint(26, 520.94f, -216.65f, -59.28f, 0.0f, Milliseconds(0), false);
-        marshal_reginald_windsorAI->AddWaypoint(27, 505.99f, -148.74f, -62.17f, 0.0f, Milliseconds(0), false);
-        marshal_reginald_windsorAI->AddWaypoint(28, 484.21f, -56.24f, -62.43f, 0.0f, Milliseconds(0), false);
-        marshal_reginald_windsorAI->AddWaypoint(29, 470.39f, -6.01f, -70.10f, 0.0f, Milliseconds(0), false);
-        marshal_reginald_windsorAI->AddWaypoint(30, 451.27f, 30.85f, -70.07f, 0.0f, Milliseconds(0), false);
-        marshal_reginald_windsorAI->AddWaypoint(31, 452.45f, 29.85f, -70.37f, 0.0f, Milliseconds(1500), false);
-        marshal_reginald_windsorAI->AddWaypoint(32, 452.45f, 29.85f, -70.37f, 0.0f, Milliseconds(7000), false);
-        marshal_reginald_windsorAI->AddWaypoint(33, 452.45f, 29.85f, -70.37f, 0.0f, Milliseconds(10000), false);
-        marshal_reginald_windsorAI->AddWaypoint(34, 451.27f, 31.85f, -70.07f, 0.0f, Milliseconds(0), false);
+        marshal_reginald_windsorAI->AddWaypoint(0, 403.61f, -52.71f, -63.92f, 4000);
+        marshal_reginald_windsorAI->AddWaypoint(1, 403.61f, -52.71f, -63.92f, 4000);
+        marshal_reginald_windsorAI->AddWaypoint(2, 406.33f, -54.87f, -63.95f, 0);
+        marshal_reginald_windsorAI->AddWaypoint(3, 407.99f, -73.91f, -62.26f, 0);
+        marshal_reginald_windsorAI->AddWaypoint(4, 557.03f, -119.71f, -61.83f, 0);
+        marshal_reginald_windsorAI->AddWaypoint(5, 573.40f, -124.39f, -65.07f, 0);
+        marshal_reginald_windsorAI->AddWaypoint(6, 593.91f, -130.29f, -69.25f, 0);
+        marshal_reginald_windsorAI->AddWaypoint(7, 593.21f, -132.16f, -69.25f, 0);
+        marshal_reginald_windsorAI->AddWaypoint(8, 593.21f, -132.16f, -69.25f, 3000);
+        marshal_reginald_windsorAI->AddWaypoint(9, 622.81f, -135.55f, -71.92f, 0);
+        marshal_reginald_windsorAI->AddWaypoint(10, 634.68f, -151.29f, -70.32f, 0);
+        marshal_reginald_windsorAI->AddWaypoint(11, 635.06f, -153.25f, -70.32f, 0);
+        marshal_reginald_windsorAI->AddWaypoint(12, 635.06f, -153.25f, -70.32f, 3000);
+        marshal_reginald_windsorAI->AddWaypoint(13, 635.06f, -153.25f, -70.32f, 1500);
+        marshal_reginald_windsorAI->AddWaypoint(14, 655.25f, -172.39f, -73.72f, 0);
+        marshal_reginald_windsorAI->AddWaypoint(15, 654.79f, -226.30f, -83.06f, 0);
+        marshal_reginald_windsorAI->AddWaypoint(16, 622.85f, -268.85f, -83.96f, 0);
+        marshal_reginald_windsorAI->AddWaypoint(17, 579.45f, -275.56f, -80.44f, 0);
+        marshal_reginald_windsorAI->AddWaypoint(18, 561.19f, -266.85f, -75.59f, 0);
+        marshal_reginald_windsorAI->AddWaypoint(19, 547.91f, -253.92f, -70.34f, 0);
+        marshal_reginald_windsorAI->AddWaypoint(20, 549.20f, -252.40f, -70.34f, 0);
+        marshal_reginald_windsorAI->AddWaypoint(21, 549.20f, -252.40f, -70.34f, 4000);
+        marshal_reginald_windsorAI->AddWaypoint(22, 555.33f, -269.16f, -74.40f, 0);
+        marshal_reginald_windsorAI->AddWaypoint(23, 554.31f, -270.88f, -74.40f, 0);
+        marshal_reginald_windsorAI->AddWaypoint(24, 554.31f, -270.88f, -74.40f, 4000);
+        marshal_reginald_windsorAI->AddWaypoint(25, 536.10f, -249.60f, -67.47f, 0);
+        marshal_reginald_windsorAI->AddWaypoint(26, 520.94f, -216.65f, -59.28f, 0);
+        marshal_reginald_windsorAI->AddWaypoint(27, 505.99f, -148.74f, -62.17f, 0);
+        marshal_reginald_windsorAI->AddWaypoint(28, 484.21f, -56.24f, -62.43f, 0);
+        marshal_reginald_windsorAI->AddWaypoint(29, 470.39f, -6.01f, -70.10f, 0);
+        marshal_reginald_windsorAI->AddWaypoint(30, 451.27f, 30.85f, -70.07f, 0);
+        marshal_reginald_windsorAI->AddWaypoint(31, 452.45f, 29.85f, -70.37f, 1500);
+        marshal_reginald_windsorAI->AddWaypoint(32, 452.45f, 29.85f, -70.37f, 7000);
+        marshal_reginald_windsorAI->AddWaypoint(33, 452.45f, 29.85f, -70.37f, 10000);
+        marshal_reginald_windsorAI->AddWaypoint(34, 451.27f, 31.85f, -70.07f, 0);
 
         return marshal_reginald_windsorAI;
     }
 
-    struct npc_marshal_reginald_windsorAI : public EscortAI
+    struct npc_marshal_reginald_windsorAI : public npc_escortAI
     {
-        npc_marshal_reginald_windsorAI(Creature* creature) : EscortAI(creature)
+        npc_marshal_reginald_windsorAI(Creature* creature) : npc_escortAI(creature)
         {
         }
 
-        void WaypointReached(uint32 waypointId, uint32 pathId) override
+        void WaypointReached(uint32 waypointId) override
         {
             wp = waypointId;
             switch (waypointId)
@@ -1074,7 +997,7 @@ public:
                     if (me->IsWithinDistInMap(who, Radius))
                     {
                         SetEscortPaused(false);
-                        Start(true, who->GetGUID());
+                        Start(true, false, who->GetGUID());
                     }
                 }
             }
@@ -1148,7 +1071,7 @@ public:
                 }
             }
             if (instance->GetData(DATA_TOBIAS) == ENCOUNTER_STATE_OBJECTIVE_COMPLETED) SetEscortPaused(false);
-            EscortAI::UpdateAI(diff);
+            npc_escortAI::UpdateAI(diff);
         }
     };
 };
@@ -1176,13 +1099,32 @@ public:
         return tobias_seecherAI;
     }
 
-
-
-    
-
-    struct npc_tobias_seecherAI : public EscortAI
+    bool OnGossipSelect(Player* player, Creature* creature, uint32 sender, uint32 action) override
     {
-        npc_tobias_seecherAI(Creature* creature) : EscortAI(creature) { }
+        player->PlayerTalkClass->ClearMenus();
+        if (action == GOSSIP_ACTION_INFO_DEF + 1)
+        {
+            player->CLOSE_GOSSIP_MENU();
+            CAST_AI(npc_escort::npc_escortAI, (creature->AI()))->Start(false, true, player->GetGUID());
+            creature->RemoveFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP);
+            instance->SetData(DATA_TOBIAS, ENCOUNTER_STATE_IN_PROGRESS);
+        }
+        return true;
+    }
+
+    bool OnGossipHello(Player* player, Creature* creature) override
+    {
+        if (player->GetQuestStatus(QUEST_JAIL_BREAK) == QUEST_STATUS_INCOMPLETE && instance->GetData(DATA_QUEST_JAIL_BREAK) == ENCOUNTER_STATE_IN_PROGRESS)
+        {
+            player->ADD_GOSSIP_ITEM(GOSSIP_ICON_CHAT, "Get out of here, Tobias, you're free!", GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 1);
+            player->SEND_GOSSIP_MENU(2847, creature->GetGUID());
+        }
+        return true;
+    }
+
+    struct npc_tobias_seecherAI : public npc_escortAI
+    {
+        npc_tobias_seecherAI(Creature* creature) : npc_escortAI(creature) { }
 
         void JustEngagedWith(Unit* who) override { }
         void Reset() override { }
@@ -1198,7 +1140,7 @@ public:
             }
         }
 
-        void WaypointReached(uint32 waypointId, uint32 pathId) override
+        void WaypointReached(uint32 waypointId) override
         {
             switch (waypointId)
             {
@@ -1234,35 +1176,9 @@ public:
                 me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE);
                 me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE);
             }
-            EscortAI::UpdateAI(diff);
+            npc_escortAI::UpdateAI(diff);
         }
-                bool OnGossipHello(Player* player) override
-            {
-
-            if (player->GetQuestStatus(QUEST_JAIL_BREAK) == QUEST_STATUS_INCOMPLETE && instance->GetData(DATA_QUEST_JAIL_BREAK) == ENCOUNTER_STATE_IN_PROGRESS)
-            {
-                player->ADD_GOSSIP_ITEM(GOSSIP_ICON_CHAT, "Get out of here, Tobias, you're free!", GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 1);
-                player->SEND_GOSSIP_MENU(2847, me->GetGUID());
-            }
-            return true;
-    
-            }
-        
-            bool OnGossipSelect(Player* player, uint32 sender, uint32 action) override
-            {
-
-                    player->PlayerTalkClass->ClearMenus();
-                    if (action == GOSSIP_ACTION_INFO_DEF + 1)
-                    {
-                        player->CLOSE_GOSSIP_MENU();
-                        CAST_AI(npc_escort::EscortAI, (me->AI()))->SetRun(true); CAST_AI(npc_escort::EscortAI, (me->AI()))->Start(false, player->GetGUID());
-                        me->RemoveFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP);
-                        instance->SetData(DATA_TOBIAS, ENCOUNTER_STATE_IN_PROGRESS);
-                    }
-                    return true;
-    
-            }
-};
+    };
 };
 
 */
@@ -1288,44 +1204,49 @@ class npc_rocknot : public CreatureScript
 public:
     npc_rocknot() : CreatureScript("npc_rocknot") { }
 
+    bool OnQuestReward(Player* /*player*/, Creature* creature, Quest const* quest, uint32 /*item*/) override
+    {
+        InstanceScript* instance = creature->GetInstanceScript();
+        if (!instance)
+            return true;
+
+        if (instance->GetData(TYPE_BAR) == DONE || instance->GetData(TYPE_BAR) == SPECIAL)
+            return true;
+
+        if (quest->GetQuestId() == QUEST_ALE)
+        {
+            if (instance->GetData(TYPE_BAR) != IN_PROGRESS)
+                instance->SetData(TYPE_BAR, IN_PROGRESS);
+
+            instance->SetData(TYPE_BAR, SPECIAL);
+
+            //keep track of amount in instance script, returns SPECIAL if amount ok and event in progress
+            if (instance->GetData(TYPE_BAR) == SPECIAL)
+            {
+                creature->AI()->Talk(SAY_GOT_BEER);
+                creature->CastSpell(creature, SPELL_DRUNKEN_RAGE, false);
+
+                if (npc_escortAI* escortAI = CAST_AI(npc_rocknot::npc_rocknotAI, creature->AI()))
+                    escortAI->Start(false, false);
+            }
+        }
+
+        return true;
+    }
+
     CreatureAI* GetAI(Creature* creature) const override
     {
         return new npc_rocknotAI(creature);
     }
 
-    struct npc_rocknotAI : public EscortAI
+    struct npc_rocknotAI : public npc_escortAI
     {
-        npc_rocknotAI(Creature* creature) : EscortAI(creature)
+        npc_rocknotAI(Creature* creature) : npc_escortAI(creature)
         {
             instance = creature->GetInstanceScript();
         }
 
         InstanceScript* instance;
-
-        void OnQuestReward(Player* /*player*/, Quest const* quest, uint32 /*opt*/) override
-        {
-            if (!instance)
-                return;
-
-            if (instance->GetData(TYPE_BAR) == DONE || instance->GetData(TYPE_BAR) == SPECIAL)
-                return;
-
-            if (quest->GetQuestId() == QUEST_ALE)
-            {
-                if (instance->GetData(TYPE_BAR) != IN_PROGRESS)
-                    instance->SetData(TYPE_BAR, IN_PROGRESS);
-
-                instance->SetData(TYPE_BAR, SPECIAL);
-
-                //keep track of amount in instance script, returns SPECIAL if amount ok and event in progress
-                if (instance->GetData(TYPE_BAR) == SPECIAL)
-                {
-                    Talk(SAY_GOT_BEER);
-                    me->CastSpell(me, SPELL_DRUNKEN_RAGE, false);
-                    Start(false);
-                }
-            }
-        }
 
         uint32 BreakKeg_Timer;
         uint32 BreakDoor_Timer;
@@ -1345,7 +1266,7 @@ public:
                 go->SetGoState((GOState)state);
         }
 
-        void WaypointReached(uint32 waypointId, uint32 pathId) override
+        void WaypointReached(uint32 waypointId) override
         {
             if (!instance)
                 return;
@@ -1405,7 +1326,7 @@ public:
                 } else BreakDoor_Timer -= diff;
             }
 
-            EscortAI::UpdateAI(diff);
+            npc_escortAI::UpdateAI(diff);
         }
     };
 };

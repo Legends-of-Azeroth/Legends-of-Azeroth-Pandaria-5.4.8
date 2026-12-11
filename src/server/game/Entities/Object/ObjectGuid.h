@@ -19,7 +19,6 @@
 #define ObjectGuid_h__
 
 #include "Define.h"
-#include "StringFormatFwd.h"
 #include <array>
 #include <deque>
 #include <atomic>
@@ -338,6 +337,8 @@ class TC_GAME_API ObjectGuidGeneratorBase
     protected:
         static void HandleCounterOverflow(HighGuid high);
         static void CheckGuidTrigger(ObjectGuid::LowType guid);
+        // LoA upstream #439 (201ba3d): global generators (items, ...) are used by several map-update threads
+        // at once with MapUpdate.Threads > 1; atomic so two threads never hand out the same guid.
         std::atomic<ObjectGuid::LowType> _nextGuid;
 };
 
@@ -379,12 +380,5 @@ namespace std
             }
     };
 }
-
-template <>
-struct fmt::formatter<ObjectGuid, char, void> : Trinity::NoArgFormatterBase
-{
-    template <typename FormatContext>
-    auto format(ObjectGuid const& guid, FormatContext& ctx) const -> decltype(ctx.out());
-};
 
 #endif // ObjectGuid_h__

@@ -31,20 +31,37 @@
 #include "Battleground.h"
 #include "ScriptMgr.h"
 #include "GameObjectAI.h"
-#ifdef ELUNA
-#include "HookMgr.h"
-#endif
 #include "PoolMgr.h"
 #include "QuestPackets.h"
 
-void WorldSession::HandleQuestgiverStatusQueryOpcode(WorldPackets::Quest::QuestGiverStatusQuery& packet)
+void WorldSession::HandleQuestgiverStatusQueryOpcode(WorldPacket& recvData)
 {
+    ObjectGuid guid;
+
+    guid[4] = recvData.ReadBit();
+    guid[3] = recvData.ReadBit();
+    guid[2] = recvData.ReadBit();
+    guid[1] = recvData.ReadBit();
+    guid[0] = recvData.ReadBit();
+    guid[5] = recvData.ReadBit();
+    guid[7] = recvData.ReadBit();
+    guid[6] = recvData.ReadBit();
+
+    recvData.ReadByteSeq(guid[5]);
+    recvData.ReadByteSeq(guid[7]);
+    recvData.ReadByteSeq(guid[4]);
+    recvData.ReadByteSeq(guid[0]);
+    recvData.ReadByteSeq(guid[2]);
+    recvData.ReadByteSeq(guid[1]);
+    recvData.ReadByteSeq(guid[6]);
+    recvData.ReadByteSeq(guid[3]);
+
     QuestGiverStatus questStatus = QuestGiverStatus::None;
 
-    Object* questgiver = ObjectAccessor::GetObjectByTypeMask(*_player, packet.Guid, TYPEMASK_UNIT|TYPEMASK_GAMEOBJECT);
+    Object* questgiver = ObjectAccessor::GetObjectByTypeMask(*_player, guid, TYPEMASK_UNIT|TYPEMASK_GAMEOBJECT);
     if (!questgiver)
     {
-        TC_LOG_INFO("network", "Error in CMSG_QUESTGIVER_STATUS_QUERY, called for non-existing questgiver (Typeid: {} GUID: {})", packet.Guid.GetTypeId(), packet.Guid.GetCounter());
+        TC_LOG_INFO("network", "Error in CMSG_QUESTGIVER_STATUS_QUERY, called for non-existing questgiver (Typeid: %u GUID: %u)", guid.GetTypeId(), guid.GetCounter());
         return;
     }
 
@@ -52,17 +69,12 @@ void WorldSession::HandleQuestgiverStatusQueryOpcode(WorldPackets::Quest::QuestG
     {
     case TYPEID_UNIT:
         {
-            TC_LOG_DEBUG("network", "WORLD: Received CMSG_QUESTGIVER_STATUS_QUERY for npc, guid = {}", packet.Guid.GetCounter());
+            TC_LOG_DEBUG("network", "WORLD: Received CMSG_QUESTGIVER_STATUS_QUERY for npc, guid = %u", guid.GetCounter());
             Creature* cr_questgiver=questgiver->ToCreature();
             if (!cr_questgiver->IsHostileTo(_player))       // do not show quest status to enemies
             {
-#ifdef ELUNA
-                if (Optional<QuestGiverStatus> scriptStatus = sHookMgr->GetDialogStatus(_player, cr_questgiver))
+                if (Optional<QuestGiverStatus> scriptStatus = sScriptMgr->GetDialogStatus(_player, cr_questgiver))
                     questStatus = *scriptStatus;
-                else
-#endif
-                if (Optional<QuestGiverStatus> aiStatus = cr_questgiver->AI()->GetDialogStatus(_player))
-                    questStatus = *aiStatus;
                 else
                     questStatus = _player->GetQuestDialogStatus(cr_questgiver);
             }
@@ -70,37 +82,52 @@ void WorldSession::HandleQuestgiverStatusQueryOpcode(WorldPackets::Quest::QuestG
         }
     case TYPEID_GAMEOBJECT:
         {
-            TC_LOG_DEBUG("network", "WORLD: Received CMSG_QUESTGIVER_STATUS_QUERY for GameObject guid = {}", packet.Guid.GetCounter());
+            TC_LOG_DEBUG("network", "WORLD: Received CMSG_QUESTGIVER_STATUS_QUERY for GameObject guid = %u", guid.GetCounter());
             auto go_questgiver=(GameObject*)questgiver;
-#ifdef ELUNA
-            if (Optional<QuestGiverStatus> scriptStatus = sHookMgr->GetDialogStatus(_player, go_questgiver))
+            if (Optional<QuestGiverStatus> scriptStatus = sScriptMgr->GetDialogStatus(_player, go_questgiver))
                 questStatus = *scriptStatus;
-            else
-#endif
-            if (Optional<QuestGiverStatus> aiStatus = go_questgiver->AI()->GetDialogStatus(_player))
-                questStatus = *aiStatus;
             else
                 questStatus = _player->GetQuestDialogStatus(go_questgiver);
             break;
         }
     default:
-        TC_LOG_ERROR("network", "QuestGiver called for unexpected type {}", questgiver->GetTypeId());
+        TC_LOG_ERROR("network", "QuestGiver called for unexpected type %u", questgiver->GetTypeId());
         break;
     }
 
     //inform client about status of quest
-    _player->PlayerTalkClass->SendQuestGiverStatus(questStatus, packet.Guid);
+    _player->PlayerTalkClass->SendQuestGiverStatus(questStatus, guid);
 }
 
-void WorldSession::HandleQuestgiverHelloOpcode(WorldPackets::Quest::QuestGiverHello& packet)
+void WorldSession::HandleQuestgiverHelloOpcode(WorldPacket& recvData)
 {
-    TC_LOG_DEBUG("network", "WORLD: Received CMSG_QUESTGIVER_HELLO npc = {}", packet.Guid.GetCounter());
+    ObjectGuid guid;
 
-    Creature* creature = GetPlayer()->GetNPCIfCanInteractWith(packet.Guid, UNIT_NPC_FLAG_NONE);
+    guid[5] = recvData.ReadBit();
+    guid[6] = recvData.ReadBit();
+    guid[7] = recvData.ReadBit();
+    guid[3] = recvData.ReadBit();
+    guid[4] = recvData.ReadBit();
+    guid[2] = recvData.ReadBit();
+    guid[1] = recvData.ReadBit();
+    guid[0] = recvData.ReadBit();
+
+    recvData.ReadByteSeq(guid[4]);
+    recvData.ReadByteSeq(guid[1]);
+    recvData.ReadByteSeq(guid[7]);
+    recvData.ReadByteSeq(guid[3]);
+    recvData.ReadByteSeq(guid[6]);
+    recvData.ReadByteSeq(guid[0]);
+    recvData.ReadByteSeq(guid[5]);
+    recvData.ReadByteSeq(guid[2]);
+
+    TC_LOG_DEBUG("network", "WORLD: Received CMSG_QUESTGIVER_HELLO npc = %u", guid.GetCounter());
+
+    Creature* creature = GetPlayer()->GetNPCIfCanInteractWith(guid, UNIT_NPC_FLAG_NONE);
     if (!creature)
     {
-        TC_LOG_DEBUG("network", "WORLD: HandleQuestgiverHelloOpcode - Unit (GUID: {}) not found or you can't interact with him.",
-            packet.Guid.GetCounter());
+        TC_LOG_DEBUG("network", "WORLD: HandleQuestgiverHelloOpcode - Unit (GUID: %u) not found or you can't interact with him.",
+            guid.GetCounter());
         return;
     }
 
@@ -110,32 +137,54 @@ void WorldSession::HandleQuestgiverHelloOpcode(WorldPackets::Quest::QuestGiverHe
     // Stop the npc if moving
     creature->StopMoving();
 
-    _player->PlayerTalkClass->ClearMenus();
-#ifdef ELUNA
-    if (sHookMgr->OnGossipHello(_player, creature))
-        return;
-#endif
-    if (creature->AI()->OnGossipHello(_player))
+    if (sScriptMgr->OnGossipHello(_player, creature))
         return;
 
     _player->PrepareGossipMenu(creature, creature->GetGossipMenuId(), true);
     _player->SendPreparedGossip(creature);
+
+    creature->AI()->OnGossipHello(_player);
 }
 
-void WorldSession::HandleQuestgiverAcceptQuestOpcode(WorldPackets::Quest::QuestGiverAcceptQuest& packet)
+void WorldSession::HandleQuestgiverAcceptQuestOpcode(WorldPacket& recvData)
 {
-    TC_LOG_DEBUG("network", "WORLD: Received CMSG_QUESTGIVER_ACCEPT_QUEST npc = {}, quest = {}, startCheat = {}", packet.Guid.GetCounter(), packet.QuestId, packet.StartCheat);
+    ObjectGuid guid;
 
-    Quest const* quest = sObjectMgr->GetQuestTemplate(packet.QuestId);
-    Quest const* prevQuestInChain = sObjectMgr->GetQuestTemplate(quest->GetPrevQuestId());
+    uint32 questId = recvData.read<uint32>();
+    guid[6] = recvData.ReadBit();
+    guid[0] = recvData.ReadBit();
+    bool startCheat = recvData.ReadBit();
+    guid[2] = recvData.ReadBit();
+    guid[7] = recvData.ReadBit();
+    guid[5] = recvData.ReadBit();
+    guid[4] = recvData.ReadBit();
+    guid[3] = recvData.ReadBit();
+    guid[1] = recvData.ReadBit();
+    recvData.ReadByteSeq(guid[5]);
+    recvData.ReadByteSeq(guid[4]);
+    recvData.ReadByteSeq(guid[0]);
+    recvData.ReadByteSeq(guid[1]);
+    recvData.ReadByteSeq(guid[6]);
+    recvData.ReadByteSeq(guid[2]);
+    recvData.ReadByteSeq(guid[3]);
+    recvData.ReadByteSeq(guid[7]);
+
+    TC_LOG_DEBUG("network", "WORLD: Received CMSG_QUESTGIVER_ACCEPT_QUEST npc = %u, quest = %u, startCheat = %u", guid.GetCounter(), questId, startCheat);
+
+    Quest const* quest = sObjectMgr->GetQuestTemplate(questId);
+    // #324: the null check MUST come first. `quest` was dereferenced on the line below BEFORE the guard, so
+    // any questId with no template - trivially reachable from a harness-injected or malformed client packet
+    // - dereferenced null and killed the worldserver (measured: `quest-accept 999999999` crashes it).
     if (!quest)
         return;
 
+    Quest const* prevQuestInChain = sObjectMgr->GetQuestTemplate(quest->GetPrevQuestId());
+
     Object* object;
-    if (!packet.Guid.IsPlayer())
-        object = ObjectAccessor::GetObjectByTypeMask(*_player, packet.Guid, TYPEMASK_UNIT | TYPEMASK_GAMEOBJECT | TYPEMASK_ITEM);
+    if (!guid.IsPlayer())
+        object = ObjectAccessor::GetObjectByTypeMask(*_player, guid, TYPEMASK_UNIT | TYPEMASK_GAMEOBJECT | TYPEMASK_ITEM);
     else
-        object = ObjectAccessor::FindConnectedPlayer(packet.Guid);
+        object = ObjectAccessor::FindConnectedPlayer(guid);
 
     if (prevQuestInChain)
     {
@@ -163,8 +212,8 @@ void WorldSession::HandleQuestgiverAcceptQuestOpcode(WorldPackets::Quest::QuestG
 
     if (Player* playerQuestObject = object->ToPlayer())
     {
-        if ((_player->GetDivider() && _player->GetDivider() != packet.Guid) ||
-            ((object != _player && !playerQuestObject->CanShareQuest(packet.QuestId))))
+        if ((_player->GetDivider() && _player->GetDivider() != guid) ||
+            ((object != _player && !playerQuestObject->CanShareQuest(questId))))
         {
             CLOSE_GOSSIP_CLEAR_DIVIDER();
             return;
@@ -177,7 +226,7 @@ void WorldSession::HandleQuestgiverAcceptQuestOpcode(WorldPackets::Quest::QuestG
     }
     else
     {
-        if (!object->hasQuest(packet.QuestId))
+        if (!object->hasQuest(questId))
         {
             CLOSE_GOSSIP_CLEAR_DIVIDER();
             return;
@@ -238,27 +287,23 @@ void WorldSession::HandleQuestgiverAcceptQuestOpcode(WorldPackets::Quest::QuestG
                 }
             }
 
-            bool brokenQuest = sObjectMgr->IsBrokenQuest(packet.QuestId);
+            bool brokenQuest = sObjectMgr->IsBrokenQuest(questId);
 
-            if (_player->CanCompleteQuest(packet.QuestId) || brokenQuest)
-                _player->CompleteQuest(packet.QuestId, brokenQuest, false);
+            if (_player->CanCompleteQuest(questId) || brokenQuest)
+                _player->CompleteQuest(questId, brokenQuest, false);
 
             switch (object->GetTypeId())
             {
                 case TYPEID_UNIT:
-                    // the hook of the script class as well, as Player::AddQuestAndCheckCompletion does:
-                    // without it the accept scripts of the old kind (escorts, start zone events) never ran for a real player
-#ifdef ELUNA
-                    if (sHookMgr->OnQuestAccept(_player, object->ToCreature(), quest))
-                        return;
-#endif
+                    // #998: no sScriptMgr->OnQuestAccept here. Player::AddQuest above already runs the script-class hook for the
+                    // giver (Player.cpp "script managment for every quest"); the PR 15 port of upstream 50f8de47 (#474) called
+                    // it a second time, so every old-style accept script ran twice (two horses for 14293). AC calls it once.
                     object->ToCreature()->AI()->OnQuestAccept(_player, quest);
                     break;
                 case TYPEID_ITEM:
                 case TYPEID_CONTAINER:
                 {
-                    Item* item = (Item*)object;
-                    sScriptMgr->OnQuestAccept(_player, item, quest);
+                    Item* item = (Item*)object;   // its script hook already ran in Player::AddQuest (#998)
 
                     // destroy not required for quest finish quest starting item
                     bool destroyItem = true;
@@ -298,11 +343,7 @@ void WorldSession::HandleQuestgiverAcceptQuestOpcode(WorldPackets::Quest::QuestG
                     }
                     break;
                 }
-                case TYPEID_GAMEOBJECT:
-#ifdef ELUNA
-                    if (sHookMgr->OnQuestAccept(_player, object->ToGameObject(), quest))
-                        return;
-#endif
+                case TYPEID_GAMEOBJECT:   // script hook: Player::AddQuest (#998)
                     object->ToGameObject()->AI()->OnQuestAccept(_player, quest);
                     break;
                 default:
@@ -321,26 +362,47 @@ void WorldSession::HandleQuestgiverAcceptQuestOpcode(WorldPackets::Quest::QuestG
 #undef CLOSE_GOSSIP_CLEAR_DIVIDER
 }
 
-void WorldSession::HandleQuestgiverQueryQuestOpcode(WorldPackets::Quest::QuestGiverQueryQuest& packet)
+void WorldSession::HandleQuestgiverQueryQuestOpcode(WorldPacket& recvData)
 {
-    TC_LOG_DEBUG("network", "WORLD: Received CMSG_QUESTGIVER_QUERY_QUEST npc = {}, quest = {}", packet.Guid.GetCounter(), packet.QuestId);
+    ObjectGuid guid;
+    uint32 questId;
+
+    recvData >> questId;
+    guid[2] = recvData.ReadBit();
+    guid[6] = recvData.ReadBit();
+    guid[5] = recvData.ReadBit();
+    guid[0] = recvData.ReadBit();
+    guid[4] = recvData.ReadBit();
+    guid[3] = recvData.ReadBit();
+    guid[1] = recvData.ReadBit();
+    guid[7] = recvData.ReadBit();
+    recvData.ReadBit();
+
+    recvData.ReadByteSeq(guid[2]);
+    recvData.ReadByteSeq(guid[0]);
+    recvData.ReadByteSeq(guid[4]);
+    recvData.ReadByteSeq(guid[7]);
+    recvData.ReadByteSeq(guid[5]);
+    recvData.ReadByteSeq(guid[1]);
+    recvData.ReadByteSeq(guid[3]);
+    recvData.ReadByteSeq(guid[6]);
+
+    TC_LOG_DEBUG("network", "WORLD: Received CMSG_QUESTGIVER_QUERY_QUEST npc = %u, quest = %u", guid.GetCounter(), questId);
 
     // Verify that the guid is valid and is a questgiver or involved in the requested quest
-    Object* object = ObjectAccessor::GetObjectByTypeMask(*_player, packet.Guid, TYPEMASK_UNIT | TYPEMASK_GAMEOBJECT | TYPEMASK_ITEM);
+    Object* object = ObjectAccessor::GetObjectByTypeMask(*_player, guid, TYPEMASK_UNIT | TYPEMASK_GAMEOBJECT | TYPEMASK_ITEM);
     if (!object)
     {
         _player->PlayerTalkClass->SendCloseGossip();
         return;
     }
 
-    if (Quest const* quest = sObjectMgr->GetQuestTemplate(packet.QuestId))
+    if (Quest const* quest = sObjectMgr->GetQuestTemplate(questId))
     {
-#ifdef ELUNA
-        if (object->GetTypeId() == TYPEID_UNIT && sHookMgr->OnQuestSelect(_player, object->ToCreature(), quest))
+        if (object->GetTypeId() == TYPEID_UNIT && sScriptMgr->OnQuestSelect(_player, object->ToCreature(), quest))
             return;
-#endif
 
-        if (!object->hasQuest(packet.QuestId) && !object->hasInvolvedQuest(packet.QuestId))
+        if (!object->hasQuest(questId) && !object->hasInvolvedQuest(questId))
         {
             _player->PlayerTalkClass->SendCloseGossip();
             return;
@@ -362,30 +424,77 @@ void WorldSession::HandleQuestgiverQueryQuestOpcode(WorldPackets::Quest::QuestGi
     }
 }
 
-void WorldSession::HandleQuestQueryOpcode(WorldPackets::Quest::QueryQuestInfo& packet)
+void WorldSession::HandleQuestQueryOpcode(WorldPacket& recvData)
 {
     if (!_player)
         return;
 
-    TC_LOG_DEBUG("network", "WORLD: Received CMSG_QUEST_QUERY quest = {}", packet.QuestId);
+    ObjectGuid guid;
+    uint32 questId;
 
-    if (Quest const* quest = sObjectMgr->GetQuestTemplate(packet.QuestId))
+    recvData >> questId;
+
+    guid[0] = recvData.ReadBit();
+    guid[5] = recvData.ReadBit();
+    guid[2] = recvData.ReadBit();
+    guid[7] = recvData.ReadBit();
+    guid[6] = recvData.ReadBit();
+    guid[4] = recvData.ReadBit();
+    guid[1] = recvData.ReadBit();
+    guid[3] = recvData.ReadBit();
+
+    recvData.ReadByteSeq(guid[4]);
+    recvData.ReadByteSeq(guid[1]);
+    recvData.ReadByteSeq(guid[7]);
+    recvData.ReadByteSeq(guid[5]);
+    recvData.ReadByteSeq(guid[2]);
+    recvData.ReadByteSeq(guid[3]);
+    recvData.ReadByteSeq(guid[6]);
+    recvData.ReadByteSeq(guid[0]);
+
+    TC_LOG_DEBUG("network", "WORLD: Received CMSG_QUEST_QUERY quest = %u", questId);
+
+    if (Quest const* quest = sObjectMgr->GetQuestTemplate(questId))
         _player->PlayerTalkClass->SendQuestQueryResponse(quest);
 }
 
-void WorldSession::HandleQuestgiverChooseRewardOpcode(WorldPackets::Quest::QuestGiverChooseReward& packet)
+void WorldSession::HandleQuestgiverChooseRewardOpcode(WorldPacket& recvData)
 {
-    TC_LOG_DEBUG("network", "WORLD: Received CMSG_QUESTGIVER_CHOOSE_REWARD npc = {}, quest = {}, reward = {}", packet.Guid.GetCounter(), packet.QuestId, packet.Reward);
+    uint32 questId, reward;
+    ObjectGuid guid;
 
-    Quest const* quest = sObjectMgr->GetQuestTemplate(packet.QuestId);
+    recvData >> reward;     // 5.x - reward value is now an item ID and not slot ID
+    recvData >> questId;
+
+    guid[2] = recvData.ReadBit();
+    guid[6] = recvData.ReadBit();
+    guid[0] = recvData.ReadBit();
+    guid[5] = recvData.ReadBit();
+    guid[1] = recvData.ReadBit();
+    guid[3] = recvData.ReadBit();
+    guid[7] = recvData.ReadBit();
+    guid[4] = recvData.ReadBit();
+
+    recvData.ReadByteSeq(guid[1]);
+    recvData.ReadByteSeq(guid[2]);
+    recvData.ReadByteSeq(guid[5]);
+    recvData.ReadByteSeq(guid[7]);
+    recvData.ReadByteSeq(guid[0]);
+    recvData.ReadByteSeq(guid[3]);
+    recvData.ReadByteSeq(guid[6]);
+    recvData.ReadByteSeq(guid[4]);
+
+    TC_LOG_DEBUG("network", "WORLD: Received CMSG_QUESTGIVER_CHOOSE_REWARD npc = %u, quest = %u, reward = %u", guid.GetCounter(), questId, reward);
+
+    Quest const* quest = sObjectMgr->GetQuestTemplate(questId);
     if (!quest)
         return;
 
     Object* object = _player;
     if (!quest->HasFlag(QUEST_FLAGS_AUTO_COMPLETE))
     {
-        object = ObjectAccessor::GetObjectByTypeMask(*_player, packet.Guid, TYPEMASK_PLAYER | TYPEMASK_UNIT | TYPEMASK_GAMEOBJECT);
-        if (!object || !object->hasInvolvedQuest(packet.QuestId))
+        object = ObjectAccessor::GetObjectByTypeMask(*_player, guid, TYPEMASK_PLAYER | TYPEMASK_UNIT | TYPEMASK_GAMEOBJECT);
+        if (!object || !object->hasInvolvedQuest(questId))
             return;
 
         // some kind of WPE protection
@@ -393,54 +502,59 @@ void WorldSession::HandleQuestgiverChooseRewardOpcode(WorldPackets::Quest::Quest
             return;
     }
 
-    if ((!_player->CanSeeStartQuest(quest) &&  _player->GetQuestStatus(packet.QuestId) == QUEST_STATUS_NONE) ||
-        (_player->GetQuestStatus(packet.QuestId) != QUEST_STATUS_COMPLETE && !quest->IsTurnIn()))
+    if ((!_player->CanSeeStartQuest(quest) &&  _player->GetQuestStatus(questId) == QUEST_STATUS_NONE) ||
+        (_player->GetQuestStatus(questId) != QUEST_STATUS_COMPLETE && !quest->IsTurnIn()))
     {
-        TC_LOG_ERROR("network", "Error in QUEST_STATUS_COMPLETE: player {} (guid {}) tried to complete quest {}, but is not allowed to do so (possible packet-hacking or high latency)",
-            _player->GetName().c_str(), _player->GetGUID().GetCounter(), packet.QuestId);
+        TC_LOG_ERROR("network", "Error in QUEST_STATUS_COMPLETE: player %s (guid %u) tried to complete quest %u, but is not allowed to do so (possible packet-hacking or high latency)",
+            _player->GetName().c_str(), _player->GetGUID().GetCounter(), questId);
         return;
     }
 
-    if (_player->CanRewardQuest(quest, packet.Reward, true))
+    if (_player->CanRewardQuest(quest, reward, true))
     {
-        _player->RewardQuest(quest, packet.Reward, object);
-
-        switch (object->GetTypeId())
-        {
-            case TYPEID_UNIT:
-                object->ToCreature()->AI()->OnQuestReward(_player, quest, packet.Reward);
-#ifdef ELUNA
-                sHookMgr->OnQuestReward(_player, object->ToCreature(), quest);
-#endif
-                break;
-            case TYPEID_GAMEOBJECT:
-                object->ToGameObject()->AI()->OnQuestReward(_player, quest, packet.Reward);
-#ifdef ELUNA
-                sHookMgr->OnQuestReward(_player, object->ToGameObject(), quest);
-#endif
-                break;
-            default:
-                break;
-        }
+        _player->RewardQuest(quest, reward, object);
     }
     else
-        _player->PlayerTalkClass->SendQuestGiverOfferReward(quest, packet.Guid, true);
+        _player->PlayerTalkClass->SendQuestGiverOfferReward(quest, guid, true);
 }
 
-void WorldSession::HandleQuestgiverRequestRewardOpcode(WorldPackets::Quest::QuestGiverRequestReward& packet)
+void WorldSession::HandleQuestgiverRequestRewardOpcode(WorldPacket& recvData)
 {
-    TC_LOG_DEBUG("network", "WORLD: Received CMSG_QUESTGIVER_REQUEST_REWARD npc = {}, quest = {}", packet.Guid.GetCounter(), packet.QuestId);
+    uint32 questId;
+    ObjectGuid guid;
 
-    Quest const* quest = sObjectMgr->GetQuestTemplate(packet.QuestId);
+    recvData >> questId;
+
+    guid[6] = recvData.ReadBit();
+    guid[3] = recvData.ReadBit();
+    guid[1] = recvData.ReadBit();
+    guid[2] = recvData.ReadBit();
+    guid[4] = recvData.ReadBit();
+    guid[0] = recvData.ReadBit();
+    guid[5] = recvData.ReadBit();
+    guid[7] = recvData.ReadBit();
+
+    recvData.ReadByteSeq(guid[3]);
+    recvData.ReadByteSeq(guid[0]);
+    recvData.ReadByteSeq(guid[7]);
+    recvData.ReadByteSeq(guid[6]);
+    recvData.ReadByteSeq(guid[2]);
+    recvData.ReadByteSeq(guid[1]);
+    recvData.ReadByteSeq(guid[5]);
+    recvData.ReadByteSeq(guid[4]);
+
+    TC_LOG_DEBUG("network", "WORLD: Received CMSG_QUESTGIVER_REQUEST_REWARD npc = %u, quest = %u", guid.GetCounter(), questId);
+
+    Quest const* quest = sObjectMgr->GetQuestTemplate(questId);
 
     if (!quest)
         return;
 
-    Object* object = ObjectAccessor::GetObjectByTypeMask(*_player, packet.Guid, TYPEMASK_PLAYER | TYPEMASK_UNIT | TYPEMASK_GAMEOBJECT);
+    Object* object = ObjectAccessor::GetObjectByTypeMask(*_player, guid, TYPEMASK_PLAYER | TYPEMASK_UNIT | TYPEMASK_GAMEOBJECT);
 
     if (!quest->HasFlag(QUEST_FLAGS_AUTO_COMPLETE))
     {
-        if (!object || !object->hasInvolvedQuest(packet.QuestId))
+        if (!object || !object->hasInvolvedQuest(questId))
             return;
 
         // some kind of WPE protection
@@ -448,16 +562,16 @@ void WorldSession::HandleQuestgiverRequestRewardOpcode(WorldPackets::Quest::Ques
             return;
     }
 
-    bool brokenQuest = sObjectMgr->IsBrokenQuest(packet.QuestId);
+    bool brokenQuest = sObjectMgr->IsBrokenQuest(questId);
 
-    if (_player->CanCompleteQuest(packet.QuestId) || brokenQuest)
-        _player->CompleteQuest(packet.QuestId, brokenQuest, false);
+    if (_player->CanCompleteQuest(questId) || brokenQuest)
+        _player->CompleteQuest(questId, brokenQuest, false);
 
-    if (_player->GetQuestStatus(packet.QuestId) != QUEST_STATUS_COMPLETE)
+    if (_player->GetQuestStatus(questId) != QUEST_STATUS_COMPLETE)
         return;
 
-    if (Quest const* quest = sObjectMgr->GetQuestTemplate(packet.QuestId))
-        _player->PlayerTalkClass->SendQuestGiverOfferReward(quest, packet.Guid, true);
+    if (Quest const* quest = sObjectMgr->GetQuestTemplate(questId))
+        _player->PlayerTalkClass->SendQuestGiverOfferReward(quest, guid, true);
 }
 
 void WorldSession::HandleQuestgiverCancel(WorldPacket& /*recvData*/)
@@ -475,18 +589,21 @@ void WorldSession::HandleQuestLogSwapQuest(WorldPacket& recvData)
     if (slot1 == slot2 || slot1 >= MAX_QUEST_LOG_SIZE || slot2 >= MAX_QUEST_LOG_SIZE)
         return;
 
-    TC_LOG_DEBUG("network", "WORLD: Received CMSG_QUESTLOG_SWAP_QUEST slot 1 = {}, slot 2 = {}", slot1, slot2);
+    TC_LOG_DEBUG("network", "WORLD: Received CMSG_QUESTLOG_SWAP_QUEST slot 1 = %u, slot 2 = %u", slot1, slot2);
 
     GetPlayer()->SwapQuestSlot(slot1, slot2);
 }
 
-void WorldSession::HandleQuestLogRemoveQuest(WorldPackets::Quest::QuestLogRemoveQuest& packet)
+void WorldSession::HandleQuestLogRemoveQuest(WorldPacket& recvData)
 {
-    TC_LOG_DEBUG("network", "WORLD: Received CMSG_QUESTLOG_REMOVE_QUEST slot = {}", packet.Slot);
+    uint8 slot;
+    recvData >> slot;
 
-    if (packet.Slot < MAX_QUEST_LOG_SIZE)
+    TC_LOG_DEBUG("network", "WORLD: Received CMSG_QUESTLOG_REMOVE_QUEST slot = %u", slot);
+
+    if (slot < MAX_QUEST_LOG_SIZE)
     {
-        if (uint32 questId = _player->GetQuestSlotQuestId(packet.Slot))
+        if (uint32 questId = _player->GetQuestSlotQuestId(slot))
         {
             Quest const* quest = sObjectMgr->GetQuestTemplate(questId);
             QuestStatus oldStatus = _player->GetQuestStatus(questId);
@@ -507,24 +624,26 @@ void WorldSession::HandleQuestLogRemoveQuest(WorldPackets::Quest::QuestLogRemove
             _player->RemoveActiveQuest(questId);
             _player->RemoveTimedAchievement(CRITERIA_START_TYPE_QUEST, questId);
 
-            TC_LOG_INFO("network", "Player {} abandoned quest {}", _player->GetGUID().GetCounter(), questId);
+            TC_LOG_INFO("network", "Player %u abandoned quest %u", _player->GetGUID().GetCounter(), questId);
 
             if (quest)
                 sScriptMgr->OnQuestStatusChange(_player, quest, oldStatus, QUEST_STATUS_NONE);
-            sScriptMgr->OnQuestStatusChange(_player, questId);
         }
 
-        _player->SetQuestSlot(packet.Slot, 0);
+        _player->SetQuestSlot(slot, 0);
 
         _player->UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_QUEST_ABANDONED, 1);
     }
 }
 
-void WorldSession::HandleQuestConfirmAccept(WorldPackets::Quest::QuestConfirmAccept& packet)
+void WorldSession::HandleQuestConfirmAccept(WorldPacket& recvData)
 {
-    TC_LOG_DEBUG("network", "WORLD: Received CMSG_QUEST_CONFIRM_ACCEPT questId = {}", packet.QuestId);
+    uint32 questId;
+    recvData >> questId;
 
-    if (const Quest* quest = sObjectMgr->GetQuestTemplate(packet.QuestId))
+    TC_LOG_DEBUG("network", "WORLD: Received CMSG_QUEST_CONFIRM_ACCEPT questId = %u", questId);
+
+    if (const Quest* quest = sObjectMgr->GetQuestTemplate(questId))
     {
         if (!quest->HasFlag(QUEST_FLAGS_PARTY_ACCEPT))
             return;
@@ -536,7 +655,7 @@ void WorldSession::HandleQuestConfirmAccept(WorldPackets::Quest::QuestConfirmAcc
         if (!_player->IsInSameRaidWith(originalPlayer))
             return;
 
-        if (!originalPlayer->IsActiveQuest(packet.QuestId))
+        if (!originalPlayer->IsActiveQuest(questId))
             return;
 
         if (!_player->CanTakeQuest(quest, true))
@@ -554,14 +673,39 @@ void WorldSession::HandleQuestConfirmAccept(WorldPackets::Quest::QuestConfirmAcc
     _player->SetDivider(ObjectGuid::Empty);
 }
 
-void WorldSession::HandleQuestgiverCompleteQuest(WorldPackets::Quest::QuestGiverCompleteQuest& packet)
+void WorldSession::HandleQuestgiverCompleteQuest(WorldPacket& recvData)
 {
-    TC_LOG_DEBUG("network", "WORLD: Received CMSG_QUESTGIVER_COMPLETE_QUEST npc = {}, questId = {}", packet.PlayerGuid.GetCounter(), packet.QuestId);
+    uint32 questId;
+    ObjectGuid playerGuid;
+    bool autoCompleteMode;      // 0 - standard complete quest mode with npc, 1 - auto-complete mode
 
-    Object* object = ObjectAccessor::GetObjectByTypeMask(*_player, packet.PlayerGuid, TYPEMASK_PLAYER | TYPEMASK_UNIT | TYPEMASK_GAMEOBJECT);
-    if (packet.AutoCompleteMode == 0)
+    recvData >> questId;
+
+    playerGuid[4] = recvData.ReadBit();
+    playerGuid[2] = recvData.ReadBit();
+    playerGuid[1] = recvData.ReadBit();
+    playerGuid[5] = recvData.ReadBit();
+    playerGuid[6] = recvData.ReadBit();
+    playerGuid[7] = recvData.ReadBit();
+    playerGuid[3] = recvData.ReadBit();
+    autoCompleteMode = recvData.ReadBit();
+    playerGuid[0] = recvData.ReadBit();
+
+    recvData.ReadByteSeq(playerGuid[0]);
+    recvData.ReadByteSeq(playerGuid[2]);
+    recvData.ReadByteSeq(playerGuid[1]);
+    recvData.ReadByteSeq(playerGuid[4]);
+    recvData.ReadByteSeq(playerGuid[3]);
+    recvData.ReadByteSeq(playerGuid[6]);
+    recvData.ReadByteSeq(playerGuid[7]);
+    recvData.ReadByteSeq(playerGuid[5]);
+
+    TC_LOG_DEBUG("network", "WORLD: Received CMSG_QUESTGIVER_COMPLETE_QUEST npc = %u, questId = %u", playerGuid.GetCounter(), questId);
+
+    Object* object = ObjectAccessor::GetObjectByTypeMask(*_player, playerGuid, TYPEMASK_PLAYER | TYPEMASK_UNIT | TYPEMASK_GAMEOBJECT);
+    if (autoCompleteMode == 0)
     {
-        if (!object || !object->hasInvolvedQuest(packet.QuestId))
+        if (!object || !object->hasInvolvedQuest(questId))
             return;
 
         // some kind of WPE protection
@@ -569,49 +713,48 @@ void WorldSession::HandleQuestgiverCompleteQuest(WorldPackets::Quest::QuestGiver
             return;
     }
 
-    if (Quest const* quest = sObjectMgr->GetQuestTemplate(packet.QuestId))
+    if (Quest const* quest = sObjectMgr->GetQuestTemplate(questId))
     {
-        if (packet.AutoCompleteMode && !quest->HasFlag(QUEST_FLAGS_AUTO_SUBMIT) && !quest->HasFlag(QUEST_FLAGS_AUTO_COMPLETE))
+        if (autoCompleteMode && !quest->HasFlag(QUEST_FLAGS_AUTO_SUBMIT) && !quest->HasFlag(QUEST_FLAGS_AUTO_COMPLETE))
         {
-            TC_LOG_ERROR("network", "Possible hacking attempt: Player {} [playerGuid: {}] tried to complete questId [entry: {}] by auto-submit flag for quest witch not suport it.",
-                _player->GetName().c_str(), _player->GetGUID().GetCounter(), packet.QuestId);
+            TC_LOG_ERROR("network", "Possible hacking attempt: Player %s [playerGuid: %u] tried to complete questId [entry: %u] by auto-submit flag for quest witch not suport it.",
+                _player->GetName().c_str(), _player->GetGUID().GetCounter(), questId);
             return;
         }
 
-        if (!_player->CanSeeStartQuest(quest) && _player->GetQuestStatus(packet.QuestId) == QUEST_STATUS_NONE)
+        if (!_player->CanSeeStartQuest(quest) && _player->GetQuestStatus(questId) == QUEST_STATUS_NONE)
         {
-            TC_LOG_ERROR("network", "Possible hacking attempt: Player {} [guid: {}] tried to complete quest [entry: {}] without being in possession of the quest!",
-                _player->GetName().c_str(), _player->GetGUID().GetCounter(), packet.QuestId);
+            TC_LOG_ERROR("network", "Possible hacking attempt: Player %s [guid: %u] tried to complete quest [entry: %u] without being in possession of the quest!",
+                _player->GetName().c_str(), _player->GetGUID().GetCounter(), questId);
             return;
         }
 
         if (Battleground* bg = _player->GetBattleground())
-            bg->HandleQuestComplete(packet.QuestId, _player);
+            bg->HandleQuestComplete(questId, _player);
 
-        bool brokenQuest = sObjectMgr->IsBrokenQuest(packet.QuestId);
+        bool brokenQuest = sObjectMgr->IsBrokenQuest(questId);
 
-        if (_player->CanCompleteQuest(packet.QuestId) || brokenQuest)
-            _player->CompleteQuest(packet.QuestId, brokenQuest, false);
+        if (_player->CanCompleteQuest(questId) || brokenQuest)
+            _player->CompleteQuest(questId, brokenQuest, false);
 
-        if (_player->GetQuestStatus(packet.QuestId) != QUEST_STATUS_COMPLETE)
+        if (_player->GetQuestStatus(questId) != QUEST_STATUS_COMPLETE)
         {
             if (quest->IsRepeatable())
-                _player->PlayerTalkClass->SendQuestGiverRequestItems(quest, packet.PlayerGuid, _player->CanCompleteRepeatableQuest(quest), false);
+                _player->PlayerTalkClass->SendQuestGiverRequestItems(quest, playerGuid, _player->CanCompleteRepeatableQuest(quest), false);
             else
-                _player->PlayerTalkClass->SendQuestGiverRequestItems(quest, packet.PlayerGuid, _player->CanRewardQuest(quest, false), false);
+                _player->PlayerTalkClass->SendQuestGiverRequestItems(quest, playerGuid, _player->CanRewardQuest(quest, false), false);
         }
         else
         {
             if (quest->HasQuestObjectiveType(QUEST_OBJECTIVE_ITEM))
-                _player->PlayerTalkClass->SendQuestGiverRequestItems(quest, packet.PlayerGuid, _player->CanRewardQuest(quest, false), false);
+                _player->PlayerTalkClass->SendQuestGiverRequestItems(quest, playerGuid, _player->CanRewardQuest(quest, false), false);
             else
-                _player->PlayerTalkClass->SendQuestGiverOfferReward(quest, packet.PlayerGuid, true);
+                _player->PlayerTalkClass->SendQuestGiverOfferReward(quest, playerGuid, true);
         }
 
-#ifdef ELUNA
-        if (Creature* creature = object->ToCreature())
-            sHookMgr->OnQuestComplete(_player, creature, quest);
-#endif
+        // object is null when a quest handed in from the log names no giver in reach
+        if (Creature* creature = object ? object->ToCreature() : nullptr)
+            sScriptMgr->OnQuestComplete(_player, creature, quest);
     }
 }
 
@@ -620,21 +763,23 @@ void WorldSession::HandleQuestgiverQuestAutoLaunch(WorldPacket& /*recvPacket*/)
     TC_LOG_DEBUG("network", "WORLD: Received CMSG_QUESTGIVER_QUEST_AUTOLAUNCH");
 }
 
-void WorldSession::HandlePushQuestToParty(WorldPackets::Quest::PushQuestToParty& packet)
+void WorldSession::HandlePushQuestToParty(WorldPacket& recvPacket)
 {
-    if (!_player->CanShareQuest(packet.QuestId))
+    uint32 questId = recvPacket.read<uint32>();
+
+    if (!_player->CanShareQuest(questId))
         return;
 
-    TC_LOG_DEBUG("network", "WORLD: Received CMSG_PUSHQUESTTOPARTY questId = {}", packet.QuestId);
+    TC_LOG_DEBUG("network", "WORLD: Received CMSG_PUSHQUESTTOPARTY questId = %u", questId);
 
-    Quest const* quest = sObjectMgr->GetQuestTemplate(packet.QuestId);
+    Quest const* quest = sObjectMgr->GetQuestTemplate(questId);
     if (!quest)
         return;
 
     Player* const sender = GetPlayer();
 
     // in pool and not currently available (wintergrasp weekly, dalaran weekly) - can't share
-    if (!sQuestPoolMgr->IsQuestActive(packet.QuestId))
+    if (!sQuestPoolMgr->IsQuestActive(questId))
     {
         sender->SendPushToPartyResponse(sender, QUEST_PARTY_MSG_CANT_BE_SHARED_TODAY);
         return;
@@ -657,7 +802,7 @@ void WorldSession::HandlePushQuestToParty(WorldPackets::Quest::PushQuestToParty&
             continue;
         }
 
-        if (receiver->GetQuestStatus(packet.QuestId) == QUEST_STATUS_COMPLETE)
+        if (receiver->GetQuestStatus(questId) == QUEST_STATUS_COMPLETE)
         {
             sender->SendPushToPartyResponse(receiver, QUEST_PARTY_MSG_FINISH_QUEST);
             continue;
@@ -686,7 +831,8 @@ void WorldSession::HandlePushQuestToParty(WorldPackets::Quest::PushQuestToParty&
         if (quest->IsAutoAccept() && receiver->CanAddQuest(quest, true) && receiver->CanTakeQuest(quest, true))
             receiver->AddQuestAndCheckCompletion(quest, sender);
 
-        if ((quest->IsTurnIn() && quest->IsRepeatable() && !quest->IsDailyOrWeekly()) || quest->HasFlag(QUEST_FLAGS_AUTO_COMPLETE))
+        // A quest handed in from the log (QUEST_FLAGS_AUTO_COMPLETE) is shared like any other: the receiver gets its details
+        if (quest->IsTurnIn() && quest->IsRepeatable() && !quest->IsDailyOrWeekly())
             receiver->PlayerTalkClass->SendQuestGiverRequestItems(quest, sender->GetGUID(), receiver->CanCompleteRepeatableQuest(quest), true);
         else
         {
@@ -696,15 +842,35 @@ void WorldSession::HandlePushQuestToParty(WorldPackets::Quest::PushQuestToParty&
     }
 }
 
-void WorldSession::HandleQuestPushResult(WorldPackets::Quest::QuestPushResult& packet)
+void WorldSession::HandleQuestPushResult(WorldPacket& recvPacket)
 {
+    ObjectGuid guid;
+    uint32 questId = recvPacket.read<uint32>();
+    uint8 msg = recvPacket.read<uint8>();
+    guid[5] = recvPacket.ReadBit();
+    guid[3] = recvPacket.ReadBit();
+    guid[0] = recvPacket.ReadBit();
+    guid[6] = recvPacket.ReadBit();
+    guid[1] = recvPacket.ReadBit();
+    guid[2] = recvPacket.ReadBit();
+    guid[7] = recvPacket.ReadBit();
+    guid[4] = recvPacket.ReadBit();
+    recvPacket.ReadByteSeq(guid[1]);
+    recvPacket.ReadByteSeq(guid[2]);
+    recvPacket.ReadByteSeq(guid[0]);
+    recvPacket.ReadByteSeq(guid[5]);
+    recvPacket.ReadByteSeq(guid[6]);
+    recvPacket.ReadByteSeq(guid[4]);
+    recvPacket.ReadByteSeq(guid[7]);
+    recvPacket.ReadByteSeq(guid[3]);
+
     TC_LOG_DEBUG("network", "WORLD: Received CMSG_QUEST_PUSH_RESULT");
 
     if (_player->GetDivider())
     {
-        if (_player->GetDivider() == packet.Guid)
+        if (_player->GetDivider() == guid)
             if (Player* player = ObjectAccessor::FindConnectedPlayer(_player->GetDivider()))
-                player->SendPushToPartyResponse(_player, packet.Msg);
+                player->SendPushToPartyResponse(_player, msg);
 
         _player->SetDivider(ObjectGuid::Empty);
     }

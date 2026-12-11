@@ -16,7 +16,6 @@
 */
 
 #include "throne_of_thunder.h"
-#include "GameObjectAI.h"
 #include "CreatureTextMgr.h"
 
 enum sSpells
@@ -3783,22 +3782,12 @@ class go_ancient_mogu_bell : public GameObjectScript
     public:
         go_ancient_mogu_bell() : GameObjectScript("go_ancient_mogu_bell") { }
 
-                struct go_ancient_mogu_bellAI : public GameObjectAI
+        void OnGameObjectStateChanged(GameObject* go, uint32 state)
         {
-            go_ancient_mogu_bellAI(GameObject* go) : GameObjectAI(go) { }
-
-    void OnStateChanged(uint32 state) override {
-                if (state == GO_STATE_ACTIVE && me->GetInstanceScript())
-                    if (Creature* bellAnnouncer = me->FindNearestCreature(NPC_SLG_GENERIC_MOP, 50.0f, true))
-                        bellAnnouncer->AI()->Talk(me->GetInstanceScript()->GetData(DATA_MEGERA_EVENT) - 1);
-            }
-        };
-
-        GameObjectAI* GetAI(GameObject* go) const override
-        {
-            return new go_ancient_mogu_bellAI(go);
+            if (state == GO_STATE_ACTIVE && go->GetInstanceScript())
+                if (Creature* bellAnnouncer = go->FindNearestCreature(NPC_SLG_GENERIC_MOP, 50.0f, true))
+                    bellAnnouncer->AI()->Talk(go->GetInstanceScript()->GetData(DATA_MEGERA_EVENT) - 1);
         }
-
 };
 // Displacement Pad 218417
 class go_displacement_pad : public GameObjectScript
@@ -3806,26 +3795,12 @@ class go_displacement_pad : public GameObjectScript
     public:
         go_displacement_pad() : GameObjectScript("go_displacement_pad") { }
     
-    
-
-        struct go_displacement_padAI : public GameObjectAI
+        bool OnGossipHello(Player* player, GameObject* go)
         {
-            go_displacement_padAI(GameObject* go) : GameObjectAI(go) { }
+            if (player->GetInstanceScript() && player->GetInstanceScript()->GetBossState(DATA_LEI_SHEN) != IN_PROGRESS)
+                player->CastSpell(player, SPELL_DISPLACEMENT, true);
 
-            bool OnGossipHello(Player* player, bool isUse) override
-            {
-
-                        if (player->GetInstanceScript() && player->GetInstanceScript()->GetBossState(DATA_LEI_SHEN) != IN_PROGRESS)
-                            player->CastSpell(player, SPELL_DISPLACEMENT, true);
-
-                        return true;
-        
-            }
-        };
-
-        GameObjectAI* GetAI(GameObject* go) const override
-        {
-            return new go_displacement_padAI(go);
+            return true;
         }
 };
 
@@ -4057,7 +4032,7 @@ void AddSC_throne_of_thunder()
     new creature_script<npc_skittering_spiderling>("npc_skittering_spiderling");
     new creature_script<npc_rotting_scavenger>("npc_rotting_scavenger");
 
-    RegisterSpellScript(spell_focused_lightning_aoe_trash);
+    new spell_script<spell_focused_lightning_aoe_trash>("spell_focused_lightning_aoe_trash");
     new aura_script<spell_storm_weapon>("spell_storm_weapon");
     new spell_script<spell_storm_energy>("spell_storm_energy");
     new spell_storm_weapon_aura();

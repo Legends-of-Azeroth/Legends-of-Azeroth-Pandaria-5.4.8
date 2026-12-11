@@ -229,13 +229,13 @@ public:
         while (gref)
         {
             Player* member = gref->GetSource();
-            if (member != master)
+            if (member && member != master)
                 players.push_back(member);
 
             gref = gref->next();
         }
 
-        players.insert(players.begin() + group->GetMembersCount() / 2, master);
+        players.insert(players.begin() + players.size() / 2, master);
 
         return MoveLine(players, 0.0f, x, y, z, orientation, range);
     }

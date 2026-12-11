@@ -1,5 +1,5 @@
 /*
-* This file is part of the Legends of Azeroth Pandaria Project. See THANKS file for Copyright information
+* This file is part of the Pandaria 5.4.8 Project. See THANKS file for Copyright information
 *
 * This program is free software; you can redistribute it and/or modify it
 * under the terms of the GNU General Public License as published by the
@@ -60,7 +60,7 @@ OPvPCapturePointHP::OPvPCapturePointHP(OutdoorPvP* pvp, OutdoorPvPHPTowerType ty
         HPTowerFlags[type].rot3);
 }
 
-OutdoorPvPHP::OutdoorPvPHP(Map* map) : OutdoorPvP(map)
+OutdoorPvPHP::OutdoorPvPHP()
 {
     m_TypeId = OUTDOOR_PVP_HP;
     m_AllianceTowersControlled = 0;
@@ -75,11 +75,11 @@ bool OutdoorPvPHP::SetupOutdoorPvP()
     for (int i = 0; i < OutdoorPvPHPBuffZonesNum; ++i)
         RegisterZone(OutdoorPvPHPBuffZones[i]);
 
-    AddCapturePoint(std::make_unique<OPvPCapturePointHP>(this, HP_TOWER_BROKEN_HILL));
+    AddCapturePoint(new OPvPCapturePointHP(this, HP_TOWER_BROKEN_HILL));
 
-    AddCapturePoint(std::make_unique<OPvPCapturePointHP>(this, HP_TOWER_OVERLOOK));
+    AddCapturePoint(new OPvPCapturePointHP(this, HP_TOWER_OVERLOOK));
 
-    AddCapturePoint(std::make_unique<OPvPCapturePointHP>(this, HP_TOWER_STADIUM));
+    AddCapturePoint(new OPvPCapturePointHP(this, HP_TOWER_STADIUM));
 
     return true;
 }
@@ -114,12 +114,10 @@ void OutdoorPvPHP::HandlePlayerLeaveZone(Player* player, uint32 zone)
     OutdoorPvP::HandlePlayerLeaveZone(player, zone);
 }
 
-void OutdoorPvPHP::Update(uint32 diff)
+bool OutdoorPvPHP::Update(uint32 diff)
 {
-    uint32 oldA = m_AllianceTowersControlled;
-    uint32 oldH = m_HordeTowersControlled;
-    OutdoorPvP::Update(diff);
-    if (m_AllianceTowersControlled != oldA || m_HordeTowersControlled != oldH)
+    bool changed = OutdoorPvP::Update(diff);
+    if (changed)
     {
         if (m_AllianceTowersControlled == 3)
             TeamApplyBuff(TEAM_ALLIANCE, AllianceBuff, HordeBuff);
@@ -133,6 +131,7 @@ void OutdoorPvPHP::Update(uint32 diff)
         SendUpdateWorldState(HP_UI_TOWER_COUNT_A, m_AllianceTowersControlled);
         SendUpdateWorldState(HP_UI_TOWER_COUNT_H, m_HordeTowersControlled);
     }
+    return changed;
 }
 
 void OutdoorPvPHP::SendRemoveWorldStates(Player* player)
@@ -255,7 +254,7 @@ void OPvPCapturePointHP::ChangeState()
         break;
     }
 
-    Map* map = sMapMgr->FindBaseMap(m_capturePoint->m_mapId);
+    Map* map = m_capturePoint ? sMapMgr->FindBaseMap(m_capturePoint->m_mapId) : nullptr;
     if (map)
     {
         GameObject *flag  = map->GetGameObject(m_capturePointGUID);
@@ -375,9 +374,9 @@ class OutdoorPvP_hellfire_peninsula : public OutdoorPvPScript
         {
         }
 
-        OutdoorPvP* GetOutdoorPvP(Map* map) const override
+        OutdoorPvP* GetOutdoorPvP() const override
         {
-            return new OutdoorPvPHP(map);
+            return new OutdoorPvPHP();
         }
 };
 

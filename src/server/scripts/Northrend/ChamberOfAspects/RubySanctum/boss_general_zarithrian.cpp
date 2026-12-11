@@ -200,11 +200,11 @@ class npc_onyx_flamecaller : public CreatureScript
     public:
         npc_onyx_flamecaller() : CreatureScript("npc_onyx_flamecaller") { }
 
-        struct npc_onyx_flamecallerAI : public EscortAI
+        struct npc_onyx_flamecallerAI : public npc_escortAI
         {
-            npc_onyx_flamecallerAI(Creature* creature) : EscortAI(creature), _instance(creature->GetInstanceScript())
+            npc_onyx_flamecallerAI(Creature* creature) : npc_escortAI(creature), _instance(creature->GetInstanceScript())
             {
-                EscortAI::SetDespawnAtEnd(false);
+                npc_escortAI::SetDespawnAtEnd(false);
             }
 
             void Reset() override
@@ -212,7 +212,7 @@ class npc_onyx_flamecaller : public CreatureScript
                 _lavaGoutCount = 0;
                 me->setActive(true);
                 AddWaypoints();
-                SetRun(true); Start(true);
+                Start(true, true);
             }
 
             void JustEngagedWith(Unit* /*who*/) override
@@ -234,7 +234,7 @@ class npc_onyx_flamecaller : public CreatureScript
                     zarithrian->AI()->JustSummoned(me);
             }
 
-            void WaypointReached(uint32 waypointId, uint32 pathId) override
+            void WaypointReached(uint32 waypointId) override
             {
                 if (waypointId == MAX_PATH_FLAMECALLER_WAYPOINTS || waypointId == MAX_PATH_FLAMECALLER_WAYPOINTS*2)
                 {

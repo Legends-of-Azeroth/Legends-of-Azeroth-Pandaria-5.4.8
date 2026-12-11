@@ -1,5 +1,5 @@
 /*
-* This file is part of the Legends of Azeroth Pandaria Project. See THANKS file for Copyright information
+* This file is part of the Pandaria 5.4.8 Project. See THANKS file for Copyright information
 *
 * This program is free software; you can redistribute it and/or modify it
 * under the terms of the GNU General Public License as published by the
@@ -358,7 +358,7 @@ class boss_shade_of_akama : public CreatureScript
                 if (guid)
                 {
                     if (Sorcerers.empty())
-                        TC_LOG_ERROR("misc", "SD2 ERROR: Shade of Akama - attempt to remove guid " "{}" " from Sorcerers list but list is already empty", guid.GetRawValue());
+                        TC_LOG_ERROR("misc", "SD2 ERROR: Shade of Akama - attempt to remove guid " UI64FMTD " from Sorcerers list but list is already empty", guid.GetRawValue());
                     else
                         Sorcerers.remove(guid);
                 }
@@ -417,7 +417,7 @@ class boss_shade_of_akama : public CreatureScript
                     {
                         CAST_AI(npc_ashtongue_channeler::npc_ashtongue_channelerAI, (*itr)->AI())->ShadeGUID = me->GetGUID();
                         Channelers.push_back((*itr)->GetGUID());
-                        TC_LOG_DEBUG("misc", "TSCR: Shade of Akama Grid Search found channeler " "{}" ". Adding to list", (*itr)->GetGUID().GetRawValue());
+                        TC_LOG_DEBUG("misc", "TSCR: Shade of Akama Grid Search found channeler " UI64FMTD ". Adding to list", (*itr)->GetGUID().GetRawValue());
                     }
                 }
                 else
@@ -578,9 +578,29 @@ class npc_akama_shade : public CreatureScript
     public:
         npc_akama_shade() : CreatureScript("npc_akama_shade") { }
 
-    
+        bool OnGossipSelect(Player* player, Creature* creature, uint32 /*sender*/, uint32 action) override
+        {
+            player->PlayerTalkClass->ClearMenus();
 
-    
+            if (action == GOSSIP_ACTION_INFO_DEF + 1) // Fight time
+            {
+                player->CLOSE_GOSSIP_MENU();
+                CAST_AI(npc_akama_shade::npc_akamaAI, creature->AI())->BeginEvent(player);
+            }
+
+            return true;
+        }
+
+        bool OnGossipHello(Player* player, Creature* creature) override
+        {
+            InstanceScript* instance = creature->GetInstanceScript();
+
+            if (instance && instance->GetData(DATA_SHADE_OF_AKAMA_EVENT) == NOT_STARTED && player->IsAlive() && instance->CheckRequiredBosses(DATA_SHADE_OF_AKAMA_EVENT, player))
+                player->ADD_GOSSIP_ITEM_DB(GOSSIP_ITEM, 0, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 1);
+            player->SEND_GOSSIP_MENU(10866, creature->GetGUID());
+
+            return true;
+        }
 
         struct npc_akamaAI : public ScriptedAI
         {
@@ -896,40 +916,12 @@ class npc_akama_shade : public CreatureScript
 
                 DoMeleeAttackIfReady();
             }
-        
-
-            bool OnGossipHello(Player* player) override
-            {
-
-                        InstanceScript* instance = me->GetInstanceScript();
-
-                        if (instance && instance->GetData(DATA_SHADE_OF_AKAMA_EVENT) == NOT_STARTED && player->IsAlive() && instance->CheckRequiredBosses(DATA_SHADE_OF_AKAMA_EVENT, player))
-                            player->ADD_GOSSIP_ITEM_DB(GOSSIP_ITEM, 0, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 1);
-                        player->SEND_GOSSIP_MENU(10866, me->GetGUID());
-
-                        return true;
-        
-            }
-            bool OnGossipSelect(Player* player, uint32 sender, uint32 action) override
-            {
-
-                        player->PlayerTalkClass->ClearMenus();
-
-                        if (action == GOSSIP_ACTION_INFO_DEF + 1) // Fight time
-                        {
-                            player->CLOSE_GOSSIP_MENU();
-                            CAST_AI(npc_akama_shade::npc_akamaAI, me->AI())->BeginEvent(player);
-                        }
-
-                        return true;
-        
-            }};
+        };
 
         CreatureAI* GetAI(Creature* creature) const override
         {
             return new npc_akamaAI(creature);
         }
-
 };
 
 void AddSC_boss_shade_of_akama()

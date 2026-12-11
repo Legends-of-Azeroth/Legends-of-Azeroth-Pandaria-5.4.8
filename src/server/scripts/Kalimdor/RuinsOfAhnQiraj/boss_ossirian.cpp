@@ -16,7 +16,6 @@
 */
 
 #include "ruins_of_ahnqiraj.h"
-#include "GameObjectAI.h"
 #include "MiscPackets.h"
 #include "Player.h"
 #include "ScriptMgr.h"
@@ -106,7 +105,7 @@ class boss_ossirian : public CreatureScript
                 CrystalGUID = ObjectGuid::Empty;
             }
 
-            void SpellHit(WorldObject* caster, SpellInfo const* spell) override
+            void SpellHit(Unit* caster, SpellInfo const* spell) override
             {
                 for (uint8 i = 0; i < NUM_WEAKNESS; ++i)
                 {
@@ -282,28 +281,18 @@ class go_ossirian_crystal : public GameObjectScript
     public:
         go_ossirian_crystal() : GameObjectScript("go_ossirian_crystal") { }
 
-        struct go_ossirian_crystalAI : public GameObjectAI
+        bool OnGossipHello(Player* player, GameObject* /*go*/) override
         {
-            go_ossirian_crystalAI(GameObject* go) : GameObjectAI(go) { }
+            InstanceScript* Instance = player->GetInstanceScript();
+            if (!Instance)
+                return false;
 
-            bool OnGossipHello(Player* player, bool /*isUse*/) override
-            {
-                InstanceScript* Instance = player->GetInstanceScript();
-                if (!Instance)
-                    return false;
+            Creature* Ossirian = player->FindNearestCreature(NPC_OSSIRIAN, 30.0f);
+            if (!Ossirian || Instance->GetBossState(DATA_OSSIRIAN) != IN_PROGRESS)
+                return false;
 
-                Creature* Ossirian = player->FindNearestCreature(NPC_OSSIRIAN, 30.0f);
-                if (!Ossirian || Instance->GetBossState(DATA_OSSIRIAN) != IN_PROGRESS)
-                    return false;
-
-                Ossirian->AI()->DoAction(ACTION_TRIGGER_WEAKNESS);
-                return true;
-            }
-        };
-
-        GameObjectAI* GetAI(GameObject* go) const override
-        {
-            return new go_ossirian_crystalAI(go);
+            Ossirian->AI()->DoAction(ACTION_TRIGGER_WEAKNESS);
+            return true;
         }
 };
 

@@ -29,6 +29,7 @@
 #include "Player.h"
 #include "SocialMgr.h"
 #include "Config.h"
+#include "WorldSession.h"
 
 namespace lfg
 {
@@ -129,11 +130,29 @@ bool Bucket::CanAdd(Queuer const& queuer) const
     return CanAdd(queuer, assignedRoles);
 }
 
+// A queued group, or a player with a game client (not a playerbot session).
+static bool IsRealQueuer(Queuer const& queuer)
+{
+    if (queuer.IsGroup())
+        return true;
+
+    Player* player = ObjectAccessor::FindConnectedPlayer(queuer.GetGUID());
+    return player && player->GetSession() && !player->GetSession()->IsBot();
+}
+
 bool Bucket::CanAdd(Queuer const& queuer, LfgRolesMap& assignedRoles) const
 {
     auto roles = m_queue->GetManager()->GetQueuerData(queuer).Roles;
 
     if (GetRemainingSlots() < roles.size())
+        return false;
+
+    // The queuer that completes a bucket must leave a real player in it: playerbots alone never pop a dungeon group,
+    // as in AzerothCore (LFGQueue::CheckCompatibility refuses a proposal whose members are all bots, and counts a
+    // queued group as a player). Without it, random bots that queued for a real player's dungeon filled whole groups
+    // among themselves and stayed in those dungeons, so the player's own queue found no one left.
+    if (GetRemainingSlots() == roles.size() && !IsRealQueuer(queuer) &&
+        std::none_of(m_uniqueQueuers.begin(), m_uniqueQueuers.end(), IsRealQueuer))
         return false;
 
     for (auto&& q : m_uniqueQueuers)
@@ -248,14 +267,17 @@ void DungeonQueue::Enqueue(Queuer const& queuer, bool inFront)
         }
     }
 
-    for (auto&& bucket : m_buckets)
+    for (auto itr = m_buckets.begin(); itr != m_buckets.end(); ++itr)
     {
+        Bucket& bucket = *itr;
         if (bucket.CanAdd(queuer))
         {
             bucket.Add(queuer);
 
             if (inFront && bucket.IsDirty() && bucket.IsFull()) // Can happen in a full group has been added to front
                 bucket.SetClean();
+            else if (!inFront)
+                TryCompleteBucket(itr);
 
             return;
         }
@@ -263,6 +285,61 @@ void DungeonQueue::Enqueue(Queuer const& queuer, bool inFront)
 
     m_buckets.emplace_back(this);
     m_buckets.back().Add(queuer);
+    if (!inFront)
+        TryCompleteBucket(std::prev(m_buckets.end()));
+}
+
+// #142: buckets only receive queuers by first-fit Enqueue or by PerformBackfill, and backfill only pulls
+// from LATER buckets into an EARLIER bucket that lost a member. A queuer parked in an older bucket that can
+// never complete (e.g. a DPS next to a tank and a healer, with no third DPS in the queue) is therefore never
+// offered to a newer bucket it would complete (e.g. a leader+3 premade one DPS short): neither bucket
+// changes again and no proposal forms, although the queue holds a full group. AzerothCore checks every new
+// queuer against every compatible partial combination (LFGQueue::FindNewGroups / CheckCompatibility), so
+// the same queue pops there. This gives the same outcome: when the bucket that just took a queuer can be
+// filled to a complete group from queuers sitting in OTHER buckets (oldest bucket first), move them in so
+// MakeProposals pops it; when it cannot be completed, nothing moves. inFront (re-queue after a failed
+// proposal) keeps its own front-bucket + PerformBackfill handling.
+bool DungeonQueue::TryCompleteBucket(BucketList::iterator destItr)
+{
+    Bucket& dest = *destItr;
+    if (dest.IsFull())
+        return true;
+
+    // Dry run on a copy, so a bucket that cannot be completed never reshuffles the queue.
+    Bucket trial = dest;
+    std::vector<std::pair<Bucket*, Queuer>> moves;
+    for (auto itr = m_buckets.begin(); itr != m_buckets.end() && !trial.IsFull(); ++itr)
+    {
+        if (itr == destItr)
+            continue;
+
+        for (auto&& sourceQueuer : itr->GetQueuers())
+        {
+            if (trial.IsFull())
+                break;
+
+            if (trial.CanAdd(sourceQueuer))
+            {
+                trial.Add(sourceQueuer);
+                moves.emplace_back(&*itr, sourceQueuer);
+            }
+        }
+    }
+
+    if (!trial.IsFull())
+        return false;
+
+    // Same adds in the same order as the dry run, so every Bucket::Add assertion holds.
+    for (auto&& move : moves)
+    {
+        move.first->Remove(move.second); // marks the source bucket dirty
+        dest.Add(move.second);
+    }
+    dest.SetClean(); // full now; PerformBackfill asserts that a dirty bucket is not full
+
+    m_buckets.remove_if([](Bucket const& bucket) { return bucket.IsEmpty(); });
+    PerformBackfill(); // the source buckets lost members, exactly as after a Dequeue
+    return true;
 }
 
 bool DungeonQueue::Dequeue(Queuer const& queuer)
@@ -301,6 +378,15 @@ void DungeonQueue::PerformBackfill()
         for (++itr2; itr2 != m_buckets.end();)
         {
             Bucket& bucketSource = *itr2;
+
+            // #142: never take queuers out of a complete bucket - it is a proposal waiting for MakeProposals.
+            // TryCompleteBucket fills a newer bucket from an older one and then backfills the older one (now
+            // dirty); without this the backfill pulled the moved queuer straight back and the group never popped.
+            if (bucketSource.IsFull())
+            {
+                ++itr2;
+                continue;
+            }
 
             // Queuers in buckets are also stored in oldest-first layout, thus they should have preference when backfilling
             // Copy queuers, as we'll be modifying buckets, invalidating the iteration
@@ -481,13 +567,27 @@ QueueManager::QueueManager()
         uint32 dps  = dungeon->dpsNeeded;
 
         bool raid = map && map->IsRaid();
+        bool isScenario = map && map->IsScenario();
+        bool isDungeon = map && !raid && !isScenario;
         if (raid && sWorld->getBoolConfig(CONFIG_LFG_OVERRIDE_ROLES_REQUIRED))
         {
             tank = sWorld->getIntConfig(CONFIG_LFG_TANKS_NEEDED);
             heal = sWorld->getIntConfig(CONFIG_LFG_HEALERS_NEEDED);
             dps  = sWorld->getIntConfig(CONFIG_LFG_DPS_NEEDED);
         }
-        if (map && map->IsScenario() && scenarioDebug)
+        if (isDungeon && sWorld->getBoolConfig(CONFIG_LFG_DUNGEON_OVERRIDE_ROLES_REQUIRED))
+        {
+            tank = sWorld->getIntConfig(CONFIG_LFG_DUNGEON_TANKS_NEEDED);
+            heal = sWorld->getIntConfig(CONFIG_LFG_DUNGEON_HEALERS_NEEDED);
+            dps  = sWorld->getIntConfig(CONFIG_LFG_DUNGEON_DPS_NEEDED);
+            if (tank + heal + dps == 0 || tank + heal + dps > 5)
+            {
+                tank = dungeon->tankNeeded;
+                heal = dungeon->healerNeeded;
+                dps = dungeon->dpsNeeded;
+            }
+        }
+        if (isScenario && scenarioDebug)
             dps = 1;
 
         if (sWorld->getBoolConfig(CONFIG_LFG_SOLO))
@@ -649,6 +749,17 @@ void QueueManager::UpdateQueueTimers(time_t time)
         LfgRoles queuerRoles = PLAYER_ROLE_NONE;
         for (auto&& role : data.second.Roles)
             queuerRoles = (LfgRoles)(queuerRoles | (role.second & ~PLAYER_ROLE_LEADER));
+
+        // #539: never dereference a queuer whose roster or player queue data is already gone (a dangling
+        // entry - see LFGMgr::RemoveGroupData). Roles.begin() on an empty map, or GetSelectedDungeons()
+        // for a player without this queueId (LfgDataOwner::GetQueueData const returns end()->second),
+        // was the 2026-10-04 21:47:51 ACCESS_VIOLATION here. Skip it; the entry is removed with its group.
+        if (data.second.Roles.empty() || !sLFGMgr->HasQueueId(data.second.Roles.begin()->first, data.second.QueueId))
+        {
+            TC_LOG_ERROR("lfg", "QueueManager::UpdateQueueTimers: dangling queuer [" UI64FMTD "] queueId %u (roles=%u) - skipped (#539)",
+                data.first.GetRawValue(), data.second.QueueId, uint32(data.second.Roles.size()));
+            continue;
+        }
 
         // We can just pick the first player in the group as the source for selected dungeon, since all members adopt the group leader's choice when queuing
         auto& dungeons = sLFGMgr->GetSelectedDungeons(data.second.Roles.begin()->first, data.second.QueueId);

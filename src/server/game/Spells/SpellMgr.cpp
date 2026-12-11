@@ -397,7 +397,7 @@ bool SpellMgr::IsSpellValid(SpellInfo const* spellInfo, Player* player, bool msg
                             if (player)
                                 ChatHandler(player->GetSession()).PSendSysMessage("Craft spell %u not have create item entry.", spellInfo->Id);
                             else
-                                TC_LOG_ERROR("sql.sql", "Craft spell {} not have create item entry.", spellInfo->Id);
+                                TC_LOG_ERROR("sql.sql", "Craft spell %u not have create item entry.", spellInfo->Id);
                         }
                         return false;
                     }
@@ -411,7 +411,7 @@ bool SpellMgr::IsSpellValid(SpellInfo const* spellInfo, Player* player, bool msg
                         if (player)
                             ChatHandler(player->GetSession()).PSendSysMessage("Craft spell %u create not-exist in DB item (Entry: %u) and then...", spellInfo->Id, spellInfo->Effects[i].ItemType);
                         else
-                            TC_LOG_ERROR("sql.sql", "Craft spell {} create not-exist in DB item (Entry: {}) and then...", spellInfo->Id, spellInfo->Effects[i].ItemType);
+                            TC_LOG_ERROR("sql.sql", "Craft spell %u create not-exist in DB item (Entry: %u) and then...", spellInfo->Id, spellInfo->Effects[i].ItemType);
                     }
                     return false;
                 }
@@ -429,7 +429,7 @@ bool SpellMgr::IsSpellValid(SpellInfo const* spellInfo, Player* player, bool msg
                         if (player)
                             ChatHandler(player->GetSession()).PSendSysMessage("Spell %u learn to broken spell %u, and then...", spellInfo->Id, spellInfo->Effects[i].TriggerSpell);
                         else
-                            TC_LOG_ERROR("sql.sql", "Spell {} learn to invalid spell {}, and then...", spellInfo->Id, spellInfo->Effects[i].TriggerSpell);
+                            TC_LOG_ERROR("sql.sql", "Spell %u learn to invalid spell %u, and then...", spellInfo->Id, spellInfo->Effects[i].TriggerSpell);
                     }
                     return false;
                 }
@@ -449,7 +449,7 @@ bool SpellMgr::IsSpellValid(SpellInfo const* spellInfo, Player* player, bool msg
                     if (player)
                         ChatHandler(player->GetSession()).PSendSysMessage("Craft spell %u have not-exist reagent in DB item (Entry: %u) and then...", spellInfo->Id, spellInfo->Reagent[j]);
                     else
-                        TC_LOG_ERROR("sql.sql", "Craft spell {} have not-exist reagent in DB item (Entry: {}) and then...", spellInfo->Id, spellInfo->Reagent[j]);
+                        TC_LOG_ERROR("sql.sql", "Craft spell %u have not-exist reagent in DB item (Entry: %u) and then...", spellInfo->Id, spellInfo->Reagent[j]);
                 }
                 return false;
             }
@@ -1211,13 +1211,13 @@ void SpellMgr::LoadSpellRanks()
         SpellInfo const* first = GetSpellInfo(lastSpell);
         if (!first)
         {
-            TC_LOG_ERROR("sql.sql", "Spell rank identifier(first_spell_id) {} listed in `spell_ranks` does not exist!", lastSpell);
+            TC_LOG_ERROR("sql.sql", "Spell rank identifier(first_spell_id) %u listed in `spell_ranks` does not exist!", lastSpell);
             continue;
         }
         // check if chain is long enough
         if (rankChain.size() < 2)
         {
-            TC_LOG_ERROR("sql.sql", "There is only 1 spell rank for identifier(first_spell_id) {} in `spell_ranks`, entry is not needed!", lastSpell);
+            TC_LOG_ERROR("sql.sql", "There is only 1 spell rank for identifier(first_spell_id) %u in `spell_ranks`, entry is not needed!", lastSpell);
             continue;
         }
         int32 curRank = 0;
@@ -1228,14 +1228,14 @@ void SpellMgr::LoadSpellRanks()
             SpellInfo const* spell = GetSpellInfo(itr->first);
             if (!spell)
             {
-                TC_LOG_ERROR("sql.sql", "Spell {} (rank {}) listed in `spell_ranks` for chain {} does not exist!", itr->first, itr->second, lastSpell);
+                TC_LOG_ERROR("sql.sql", "Spell %u (rank %u) listed in `spell_ranks` for chain %u does not exist!", itr->first, itr->second, lastSpell);
                 valid = false;
                 break;
             }
             ++curRank;
             if (itr->second != curRank)
             {
-                TC_LOG_ERROR("sql.sql", "Spell {} (rank {}) listed in `spell_ranks` for chain {} does not have proper rank value(should be {})!", itr->first, itr->second, lastSpell, curRank);
+                TC_LOG_ERROR("sql.sql", "Spell %u (rank %u) listed in `spell_ranks` for chain %u does not have proper rank value(should be %u)!", itr->first, itr->second, lastSpell, curRank);
                 valid = false;
                 break;
             }
@@ -1256,7 +1256,7 @@ void SpellMgr::LoadSpellRanks()
                 {
                     if (spellInfoMap[addedSpell]->ChainEntry)
                     {
-                        TC_LOG_ERROR("sql.sql", "Spell {} (rank: {}, first: {}) listed in `spell_ranks` has already ChainEntry from dbc.", addedSpell, itr->second, lastSpell);
+                        TC_LOG_ERROR("sql.sql", "Spell %u (rank: %u, first: %u) listed in `spell_ranks` has already ChainEntry from dbc.", addedSpell, itr->second, lastSpell);
                     }
                 }
             }
@@ -1283,7 +1283,7 @@ void SpellMgr::LoadSpellRanks()
     }
     while (!finished);
 
-    TC_LOG_INFO("server.loading", ">> Loaded {} spell rank records in {} ms", count, GetMSTimeDiffToNow(oldMSTime));
+    TC_LOG_INFO("server.loading", ">> Loaded %u spell rank records in %u ms", count, GetMSTimeDiffToNow(oldMSTime));
 }
 
 void SpellMgr::LoadSpellRequired()
@@ -1315,26 +1315,26 @@ void SpellMgr::LoadSpellRequired()
         SpellInfo const* spell = GetSpellInfo(spell_id);
         if (!spell)
         {
-            TC_LOG_ERROR("sql.sql", "spell_id {} in `spell_required` table is not found in dbcs, skipped", spell_id);
+            TC_LOG_ERROR("sql.sql", "spell_id %u in `spell_required` table is not found in dbcs, skipped", spell_id);
             continue;
         }
 
         SpellInfo const* reqSpell = GetSpellInfo(spell_req);
         if (!reqSpell)
         {
-            TC_LOG_ERROR("sql.sql", "req_spell {} in `spell_required` table is not found in dbcs, skipped", spell_req);
+            TC_LOG_ERROR("sql.sql", "req_spell %u in `spell_required` table is not found in dbcs, skipped", spell_req);
             continue;
         }
 
         if (spell->IsRankOf(reqSpell))
         {
-            TC_LOG_ERROR("sql.sql", "req_spell {} and spell_id {} in `spell_required` table are ranks of the same spell, entry not needed, skipped", spell_req, spell_id);
+            TC_LOG_ERROR("sql.sql", "req_spell %u and spell_id %u in `spell_required` table are ranks of the same spell, entry not needed, skipped", spell_req, spell_id);
             continue;
         }
 
         if (IsSpellRequiringSpell(spell_id, spell_req))
         {
-            TC_LOG_ERROR("sql.sql", "duplicated entry of req_spell {} and spell_id {} in `spell_required`, skipped", spell_req, spell_id);
+            TC_LOG_ERROR("sql.sql", "duplicated entry of req_spell %u and spell_id %u in `spell_required`, skipped", spell_req, spell_id);
             continue;
         }
 
@@ -1343,7 +1343,7 @@ void SpellMgr::LoadSpellRequired()
         ++count;
     } while (result->NextRow());
 
-    TC_LOG_INFO("server.loading", ">> Loaded {} spell required records in {} ms", count, GetMSTimeDiffToNow(oldMSTime));
+    TC_LOG_INFO("server.loading", ">> Loaded %u spell required records in %u ms", count, GetMSTimeDiffToNow(oldMSTime));
 
 }
 
@@ -1388,13 +1388,13 @@ void SpellMgr::LoadSpellLearnSkills()
                         dbcNode.maxvalue = skillTier->MaxSkillValue[dbcNode.step - 1];
                     else
                     {
-                        TC_LOG_ERROR("server.loading", "SpellMgr::LoadSpellLearnSkills skill tier ({}) not found for skill {}", entry->SkillTierID, dbcNode.skill);
+                        TC_LOG_ERROR("server.loading", "SpellMgr::LoadSpellLearnSkills skill tier (%u) not found for skill %u", entry->SkillTierID, dbcNode.skill);
                         dbcNode.maxvalue = dbcNode.step * 75;
                     }
                 }
                 else
                 {
-                    TC_LOG_ERROR("server.loading", "SpellMgr::LoadSpellLearnSkills skill ({}) not found in SkillRaceClassInfo.dbc", dbcNode.skill);
+                    TC_LOG_ERROR("server.loading", "SpellMgr::LoadSpellLearnSkills skill (%u) not found in SkillRaceClassInfo.dbc", dbcNode.skill);
                     dbcNode.maxvalue = dbcNode.step * 75;
                 }
 
@@ -1405,7 +1405,7 @@ void SpellMgr::LoadSpellLearnSkills()
         }
     }
 
-    TC_LOG_INFO("server.loading", ">> Loaded {} Spell Learn Skills from DBC in {} ms", dbc_count, GetMSTimeDiffToNow(oldMSTime));
+    TC_LOG_INFO("server.loading", ">> Loaded %u Spell Learn Skills from DBC in %u ms", dbc_count, GetMSTimeDiffToNow(oldMSTime));
 }
 
 void SpellMgr::LoadSpellLearnSpells()
@@ -1436,19 +1436,19 @@ void SpellMgr::LoadSpellLearnSpells()
 
         if (!GetSpellInfo(spell_id))
         {
-            TC_LOG_ERROR("sql.sql", "Spell {} listed in `spell_learn_spell` does not exist", spell_id);
+            TC_LOG_ERROR("sql.sql", "Spell %u listed in `spell_learn_spell` does not exist", spell_id);
             continue;
         }
 
         if (!GetSpellInfo(node.spell))
         {
-            TC_LOG_ERROR("sql.sql", "Spell {} listed in `spell_learn_spell` learning not existed spell {}", spell_id, node.spell);
+            TC_LOG_ERROR("sql.sql", "Spell %u listed in `spell_learn_spell` learning not existed spell %u", spell_id, node.spell);
             continue;
         }
 
         if (sDBCManager.GetTalentSpellCost(node.spell))
         {
-            TC_LOG_ERROR("sql.sql", "Spell {} listed in `spell_learn_spell` attempt learning talent spell {}, skipped", spell_id, node.spell);
+            TC_LOG_ERROR("sql.sql", "Spell %u listed in `spell_learn_spell` attempt learning talent spell %u, skipped", spell_id, node.spell);
             continue;
         }
 
@@ -1493,7 +1493,7 @@ void SpellMgr::LoadSpellLearnSpells()
                 {
                     if (itr->second.spell == dbc_node.spell)
                     {
-                        TC_LOG_ERROR("sql.sql", "Spell {} auto-learn spell {} in spell.dbc then the record in `spell_learn_spell` is redundant, please fix DB.",
+                        TC_LOG_ERROR("sql.sql", "Spell %u auto-learn spell %u in spell.dbc then the record in `spell_learn_spell` is redundant, please fix DB.",
                             spell, dbc_node.spell);
                         found = true;
                         break;
@@ -1535,7 +1535,7 @@ void SpellMgr::LoadSpellLearnSpells()
                 {
                     if (itr->second.spell == mastery)
                     {
-                        TC_LOG_ERROR("sql.sql", "Found redundant record (entry: {}, SpellID: {}) in `spell_learn_spell`, spell added automatically as mastery learned spell from TalentTab.dbc", masteryMainSpell, mastery);
+                        TC_LOG_ERROR("sql.sql", "Found redundant record (entry: %u, SpellID: %u) in `spell_learn_spell`, spell added automatically as mastery learned spell from TalentTab.dbc", masteryMainSpell, mastery);
                         found = true;
                         break;
                     }
@@ -1570,7 +1570,7 @@ void SpellMgr::LoadSpellLearnSpells()
         }
     }
     */
-    TC_LOG_INFO("server.loading", ">> Loaded {} spell learn spells, {} found in Spell.dbc and {} from TalentTab.dbc in {} ms", count, dbc_count, 0, GetMSTimeDiffToNow(oldMSTime));
+    TC_LOG_INFO("server.loading", ">> Loaded %u spell learn spells, %u found in Spell.dbc and %u from TalentTab.dbc in %u ms", count, dbc_count, 0, GetMSTimeDiffToNow(oldMSTime));
 }
 
 void SpellMgr::LoadSpellTargetPositions()
@@ -1606,20 +1606,20 @@ void SpellMgr::LoadSpellTargetPositions()
         MapEntry const* mapEntry = sMapStore.LookupEntry(st.target_mapId);
         if (!mapEntry)
         {
-            TC_LOG_ERROR("sql.sql", "Spell (Id: {}, effIndex: {}) target map (ID: {}) does not exist in `Map.dbc`.", Spell_ID, effIndex, st.target_mapId);
+            TC_LOG_ERROR("sql.sql", "Spell (Id: %u, effIndex: %u) target map (ID: %u) does not exist in `Map.dbc`.", Spell_ID, effIndex, st.target_mapId);
             continue;
         }
 
         if (st.target_X==0 && st.target_Y==0 && st.target_Z==0)
         {
-            TC_LOG_ERROR("sql.sql", "Spell (Id: {}, effIndex: {}) target coordinates not provided.", Spell_ID, effIndex);
+            TC_LOG_ERROR("sql.sql", "Spell (Id: %u, effIndex: %u) target coordinates not provided.", Spell_ID, effIndex);
             continue;
         }
 
         SpellInfo const* spellInfo = GetSpellInfo(Spell_ID);
         if (!spellInfo)
         {
-            TC_LOG_ERROR("sql.sql", "Spell (Id: {}) listed in `spell_target_position` does not exist.", Spell_ID);
+            TC_LOG_ERROR("sql.sql", "Spell (Id: %u) listed in `spell_target_position` does not exist.", Spell_ID);
             continue;
         }
 
@@ -1631,7 +1631,7 @@ void SpellMgr::LoadSpellTargetPositions()
         }
         else
         {
-            TC_LOG_ERROR("sql.sql", "Spell (Id: {}, effIndex: {}) listed in `spell_target_position` does not have target TARGET_DEST_DB (17).", Spell_ID, effIndex);
+            TC_LOG_ERROR("sql.sql", "Spell (Id: %u, effIndex: %u) listed in `spell_target_position` does not have target TARGET_DEST_DB (17).", Spell_ID, effIndex);
             continue;
         }
 
@@ -1668,11 +1668,11 @@ void SpellMgr::LoadSpellTargetPositions()
         if (found)
         {
             if (!sSpellMgr->GetSpellTargetPosition(i))
-                TC_LOG_DEBUG("spells", "Spell (ID: {}) does not have record in `spell_target_position`", i);
+                TC_LOG_DEBUG("spells", "Spell (ID: %u) does not have record in `spell_target_position`", i);
         }
     }*/
 
-    TC_LOG_INFO("server.loading", ">> Loaded {} spell teleport coordinates in {} ms", count, GetMSTimeDiffToNow(oldMSTime));
+    TC_LOG_INFO("server.loading", ">> Loaded %u spell teleport coordinates in %u ms", count, GetMSTimeDiffToNow(oldMSTime));
 }
 
 void SpellMgr::LoadSpellGroups()
@@ -1699,7 +1699,7 @@ void SpellMgr::LoadSpellGroups()
         uint32 group_id = fields[0].GetUInt32();
         if (group_id <= SPELL_GROUP_DB_RANGE_MIN && group_id >= SPELL_GROUP_CORE_RANGE_MAX)
         {
-            TC_LOG_ERROR("sql.sql", "SpellGroup id {} listed in `spell_group` is in core range, but is not defined in core!", group_id);
+            TC_LOG_ERROR("sql.sql", "SpellGroup id %u listed in `spell_group` is in core range, but is not defined in core!", group_id);
             continue;
         }
         int32 spell_id = fields[1].GetInt32();
@@ -1715,7 +1715,7 @@ void SpellMgr::LoadSpellGroups()
         {
             if (groups.find(abs(itr->second)) == groups.end())
             {
-                TC_LOG_ERROR("sql.sql", "SpellGroup id {} listed in `spell_group` does not exist", abs(itr->second));
+                TC_LOG_ERROR("sql.sql", "SpellGroup id %u listed in `spell_group` does not exist", abs(itr->second));
                 mSpellGroupSpell.erase(itr++);
             }
             else
@@ -1727,12 +1727,12 @@ void SpellMgr::LoadSpellGroups()
 
             if (!spellInfo)
             {
-                TC_LOG_ERROR("sql.sql", "Spell {} listed in `spell_group` does not exist", itr->second);
+                TC_LOG_ERROR("sql.sql", "Spell %u listed in `spell_group` does not exist", itr->second);
                 mSpellGroupSpell.erase(itr++);
             }
             else if (spellInfo->GetRank() > 1)
             {
-                TC_LOG_ERROR("sql.sql", "Spell {} listed in `spell_group` is not first rank of spell", itr->second);
+                TC_LOG_ERROR("sql.sql", "Spell %u listed in `spell_group` is not first rank of spell", itr->second);
                 mSpellGroupSpell.erase(itr++);
             }
             else
@@ -1752,7 +1752,7 @@ void SpellMgr::LoadSpellGroups()
         }
     }
 
-    TC_LOG_INFO("server.loading", ">> Loaded {} spell group definitions in {} ms", count, GetMSTimeDiffToNow(oldMSTime));
+    TC_LOG_INFO("server.loading", ">> Loaded %u spell group definitions in %u ms", count, GetMSTimeDiffToNow(oldMSTime));
 }
 
 void SpellMgr::LoadSpellGroupStackRules()
@@ -1778,7 +1778,7 @@ void SpellMgr::LoadSpellGroupStackRules()
         uint8 stack_rule = fields[1].GetInt8();
         if (stack_rule >= SPELL_GROUP_STACK_RULE_MAX)
         {
-            TC_LOG_ERROR("sql.sql", "SpellGroupStackRule {} listed in `spell_group_stack_rules` does not exist", stack_rule);
+            TC_LOG_ERROR("sql.sql", "SpellGroupStackRule %u listed in `spell_group_stack_rules` does not exist", stack_rule);
             continue;
         }
 
@@ -1786,7 +1786,7 @@ void SpellMgr::LoadSpellGroupStackRules()
 
         if (spellGroup.first == spellGroup.second)
         {
-            TC_LOG_ERROR("sql.sql", "SpellGroup id {} listed in `spell_group_stack_rules` does not exist", group_id);
+            TC_LOG_ERROR("sql.sql", "SpellGroup id %u listed in `spell_group_stack_rules` does not exist", group_id);
             continue;
         }
 
@@ -1795,7 +1795,7 @@ void SpellMgr::LoadSpellGroupStackRules()
         ++count;
     } while (result->NextRow());
 
-    TC_LOG_INFO("server.loading", ">> Loaded {} spell group stack rules in {} ms", count, GetMSTimeDiffToNow(oldMSTime));
+    TC_LOG_INFO("server.loading", ">> Loaded %u spell group stack rules in %u ms", count, GetMSTimeDiffToNow(oldMSTime));
 }
 
 void SpellMgr::LoadSpellProcEvents()
@@ -1831,18 +1831,18 @@ void SpellMgr::LoadSpellProcEvents()
         SpellInfo const* spellInfo = GetSpellInfo(spellId);
         if (!spellInfo)
         {
-            TC_LOG_ERROR("sql.sql", "Spell {} listed in `spell_proc_event` does not exist", spellId);
+            TC_LOG_ERROR("sql.sql", "Spell %u listed in `spell_proc_event` does not exist", spellId);
             continue;
         }
 
         if (allRanks)
         {
             if (!spellInfo->IsRanked())
-                TC_LOG_ERROR("sql.sql", "Spell {} listed in `spell_proc_event` with all ranks, but spell has no ranks.", spellId);
+                TC_LOG_ERROR("sql.sql", "Spell %u listed in `spell_proc_event` with all ranks, but spell has no ranks.", spellId);
 
             if (spellInfo->GetFirstRankSpell()->Id != uint32(spellId))
             {
-                TC_LOG_ERROR("sql.sql", "Spell {} listed in `spell_proc_event` is not first rank of spell.", spellId);
+                TC_LOG_ERROR("sql.sql", "Spell %u listed in `spell_proc_event` is not first rank of spell.", spellId);
                 continue;
             }
         }
@@ -1866,12 +1866,12 @@ void SpellMgr::LoadSpellProcEvents()
         {
             if (mSpellProcEventMap.find(spellInfo->Id) != mSpellProcEventMap.end())
             {
-                TC_LOG_ERROR("sql.sql", "Spell {} listed in `spell_proc_event` already has its first rank in table.", spellInfo->Id);
+                TC_LOG_ERROR("sql.sql", "Spell %u listed in `spell_proc_event` already has its first rank in table.", spellInfo->Id);
                 break;
             }
 
             if (!spellInfo->ProcFlags && !spellProcEvent.procFlags)
-                TC_LOG_ERROR("sql.sql", "Spell {} listed in `spell_proc_event` probably not triggered spell", spellInfo->Id);
+                TC_LOG_ERROR("sql.sql", "Spell %u listed in `spell_proc_event` probably not triggered spell", spellInfo->Id);
 
             mSpellProcEventMap[spellInfo->Id] = spellProcEvent;
 
@@ -1885,7 +1885,7 @@ void SpellMgr::LoadSpellProcEvents()
     }
     while (result->NextRow());
 
-    TC_LOG_INFO("server.loading", ">> Loaded {} extra spell proc event conditions in {} ms", count, GetMSTimeDiffToNow(oldMSTime));
+    TC_LOG_INFO("server.loading", ">> Loaded %u extra spell proc event conditions in %u ms", count, GetMSTimeDiffToNow(oldMSTime));
 }
 
 void SpellMgr::LoadSpellProcs()
@@ -1919,18 +1919,18 @@ void SpellMgr::LoadSpellProcs()
         SpellInfo const* spellInfo = GetSpellInfo(spellId);
         if (!spellInfo)
         {
-            TC_LOG_ERROR("sql.sql", "Spell {} listed in `spell_proc` does not exist", spellId);
+            TC_LOG_ERROR("sql.sql", "Spell %u listed in `spell_proc` does not exist", spellId);
             continue;
         }
 
         if (allRanks)
         {
             if (!spellInfo->IsRanked())
-                TC_LOG_ERROR("sql.sql", "Spell {} listed in `spell_proc` with all ranks, but spell has no ranks.", spellId);
+                TC_LOG_ERROR("sql.sql", "Spell %u listed in `spell_proc` with all ranks, but spell has no ranks.", spellId);
 
             if (spellInfo->GetFirstRankSpell()->Id != uint32(spellId))
             {
-                TC_LOG_ERROR("sql.sql", "Spell {} listed in `spell_proc` is not first rank of spell.", spellId);
+                TC_LOG_ERROR("sql.sql", "Spell %u listed in `spell_proc` is not first rank of spell.", spellId);
                 continue;
             }
         }
@@ -1957,7 +1957,7 @@ void SpellMgr::LoadSpellProcs()
         {
             if (mSpellProcMap.find(spellInfo->Id) != mSpellProcMap.end())
             {
-                TC_LOG_ERROR("sql.sql", "Spell {} listed in `spell_proc` already has its first rank in table.", spellInfo->Id);
+                TC_LOG_ERROR("sql.sql", "Spell %u listed in `spell_proc` already has its first rank in table.", spellInfo->Id);
                 break;
             }
 
@@ -1973,47 +1973,47 @@ void SpellMgr::LoadSpellProcs()
 
             // validate data
             if (procEntry.schoolMask & ~SPELL_SCHOOL_MASK_ALL)
-                TC_LOG_ERROR("sql.sql", "`spell_proc` table entry for spellId {} has wrong `schoolMask` set: {}", spellInfo->Id, procEntry.schoolMask);
+                TC_LOG_ERROR("sql.sql", "`spell_proc` table entry for spellId %u has wrong `schoolMask` set: %u", spellInfo->Id, procEntry.schoolMask);
             if (procEntry.spellFamilyName && (procEntry.spellFamilyName < 3 || procEntry.spellFamilyName > 17 || procEntry.spellFamilyName == 14 || procEntry.spellFamilyName == 16))
-                TC_LOG_ERROR("sql.sql", "`spell_proc` table entry for spellId {} has wrong `spellFamilyName` set: {}", spellInfo->Id, procEntry.spellFamilyName);
+                TC_LOG_ERROR("sql.sql", "`spell_proc` table entry for spellId %u has wrong `spellFamilyName` set: %u", spellInfo->Id, procEntry.spellFamilyName);
             if (procEntry.chance < 0)
             {
-                TC_LOG_ERROR("sql.sql", "`spell_proc` table entry for spellId {} has negative value in `chance` field", spellInfo->Id);
+                TC_LOG_ERROR("sql.sql", "`spell_proc` table entry for spellId %u has negative value in `chance` field", spellInfo->Id);
                 procEntry.chance = 0;
             }
             if (procEntry.ratePerMinute < 0)
             {
-                TC_LOG_ERROR("sql.sql", "`spell_proc` table entry for spellId {} has negative value in `ratePerMinute` field", spellInfo->Id);
+                TC_LOG_ERROR("sql.sql", "`spell_proc` table entry for spellId %u has negative value in `ratePerMinute` field", spellInfo->Id);
                 procEntry.ratePerMinute = 0;
             }
             if (cooldown < 0)
             {
-                TC_LOG_ERROR("sql.sql", "`spell_proc` table entry for spellId {} has negative value in `cooldown` field", spellInfo->Id);
+                TC_LOG_ERROR("sql.sql", "`spell_proc` table entry for spellId %u has negative value in `cooldown` field", spellInfo->Id);
                 procEntry.cooldown = 0;
             }
             if (procEntry.chance == 0 && procEntry.ratePerMinute == 0)
-                TC_LOG_ERROR("sql.sql", "`spell_proc` table entry for spellId {} doesn't have `chance` and `ratePerMinute` values defined, proc will not be triggered", spellInfo->Id);
+                TC_LOG_ERROR("sql.sql", "`spell_proc` table entry for spellId %u doesn't have `chance` and `ratePerMinute` values defined, proc will not be triggered", spellInfo->Id);
             if (procEntry.charges > 99)
             {
-                TC_LOG_ERROR("sql.sql", "`spell_proc` table entry for spellId {} has too big value in `charges` field", spellInfo->Id);
+                TC_LOG_ERROR("sql.sql", "`spell_proc` table entry for spellId %u has too big value in `charges` field", spellInfo->Id);
                 procEntry.charges = 99;
             }
             if (!procEntry.typeMask)
-                TC_LOG_ERROR("sql.sql", "`spell_proc` table entry for spellId {} doesn't have `typeMask` value defined, proc will not be triggered", spellInfo->Id);
+                TC_LOG_ERROR("sql.sql", "`spell_proc` table entry for spellId %u doesn't have `typeMask` value defined, proc will not be triggered", spellInfo->Id);
             if (procEntry.spellTypeMask & ~PROC_SPELL_TYPE_MASK_ALL)
-                TC_LOG_ERROR("sql.sql", "`spell_proc` table entry for spellId {} has wrong `spellTypeMask` set: {}", spellInfo->Id, procEntry.spellTypeMask);
+                TC_LOG_ERROR("sql.sql", "`spell_proc` table entry for spellId %u has wrong `spellTypeMask` set: %u", spellInfo->Id, procEntry.spellTypeMask);
             if (procEntry.spellTypeMask && !(procEntry.typeMask & (SPELL_PROC_FLAG_MASK | PERIODIC_PROC_FLAG_MASK)))
-                TC_LOG_ERROR("sql.sql", "`spell_proc` table entry for spellId {} has `spellTypeMask` value defined, but it won't be used for defined `typeMask` value", spellInfo->Id);
+                TC_LOG_ERROR("sql.sql", "`spell_proc` table entry for spellId %u has `spellTypeMask` value defined, but it won't be used for defined `typeMask` value", spellInfo->Id);
             if (!procEntry.spellPhaseMask && procEntry.typeMask & REQ_SPELL_PHASE_PROC_FLAG_MASK)
-                TC_LOG_ERROR("sql.sql", "`spell_proc` table entry for spellId {} doesn't have `spellPhaseMask` value defined, but it's required for defined `typeMask` value, proc will not be triggered", spellInfo->Id);
+                TC_LOG_ERROR("sql.sql", "`spell_proc` table entry for spellId %u doesn't have `spellPhaseMask` value defined, but it's required for defined `typeMask` value, proc will not be triggered", spellInfo->Id);
             if (procEntry.spellPhaseMask & ~PROC_SPELL_PHASE_MASK_ALL)
-                TC_LOG_ERROR("sql.sql", "`spell_proc` table entry for spellId {} has wrong `spellPhaseMask` set: {}", spellInfo->Id, procEntry.spellPhaseMask);
+                TC_LOG_ERROR("sql.sql", "`spell_proc` table entry for spellId %u has wrong `spellPhaseMask` set: %u", spellInfo->Id, procEntry.spellPhaseMask);
             if (procEntry.spellPhaseMask && !(procEntry.typeMask & REQ_SPELL_PHASE_PROC_FLAG_MASK))
-                TC_LOG_ERROR("sql.sql", "`spell_proc` table entry for spellId {} has `spellPhaseMask` value defined, but it won't be used for defined `typeMask` value", spellInfo->Id);
+                TC_LOG_ERROR("sql.sql", "`spell_proc` table entry for spellId %u has `spellPhaseMask` value defined, but it won't be used for defined `typeMask` value", spellInfo->Id);
             if (procEntry.hitMask & ~PROC_HIT_MASK_ALL)
-                TC_LOG_ERROR("sql.sql", "`spell_proc` table entry for spellId {} has wrong `hitMask` set: {}", spellInfo->Id, procEntry.hitMask);
+                TC_LOG_ERROR("sql.sql", "`spell_proc` table entry for spellId %u has wrong `hitMask` set: %u", spellInfo->Id, procEntry.hitMask);
             if (procEntry.hitMask && !(procEntry.typeMask & TAKEN_HIT_PROC_FLAG_MASK || (procEntry.typeMask & DONE_HIT_PROC_FLAG_MASK && (!procEntry.spellPhaseMask || procEntry.spellPhaseMask & (PROC_SPELL_PHASE_HIT | PROC_SPELL_PHASE_FINISH)))))
-                TC_LOG_ERROR("sql.sql", "`spell_proc` table entry for spellId {} has `hitMask` value defined, but it won't be used for defined `typeMask` and `spellPhaseMask` values", spellInfo->Id);
+                TC_LOG_ERROR("sql.sql", "`spell_proc` table entry for spellId %u has `hitMask` value defined, but it won't be used for defined `typeMask` and `spellPhaseMask` values", spellInfo->Id);
 
             mSpellProcMap[spellInfo->Id] = procEntry;
 
@@ -2026,7 +2026,7 @@ void SpellMgr::LoadSpellProcs()
     }
     while (result->NextRow());
 
-    TC_LOG_INFO("server.loading", ">> Loaded {} spell proc conditions and data in {} ms", count, GetMSTimeDiffToNow(oldMSTime));
+    TC_LOG_INFO("server.loading", ">> Loaded %u spell proc conditions and data in %u ms", count, GetMSTimeDiffToNow(oldMSTime));
 }
 
 void SpellMgr::LoadSpellBonusess()
@@ -2052,7 +2052,7 @@ void SpellMgr::LoadSpellBonusess()
         SpellInfo const* spell = GetSpellInfo(entry);
         if (!spell)
         {
-            TC_LOG_ERROR("sql.sql", "Spell {} listed in `spell_bonus_data` does not exist", entry);
+            TC_LOG_ERROR("sql.sql", "Spell %u listed in `spell_bonus_data` does not exist", entry);
             continue;
         }
 
@@ -2065,7 +2065,7 @@ void SpellMgr::LoadSpellBonusess()
         ++count;
     } while (result->NextRow());
 
-    TC_LOG_INFO("server.loading", ">> Loaded {} extra spell bonus data in {} ms", count, GetMSTimeDiffToNow(oldMSTime));
+    TC_LOG_INFO("server.loading", ">> Loaded %u extra spell bonus data in %u ms", count, GetMSTimeDiffToNow(oldMSTime));
 }
 
 void SpellMgr::LoadSpellThreats()
@@ -2091,7 +2091,7 @@ void SpellMgr::LoadSpellThreats()
 
         if (!GetSpellInfo(entry))
         {
-            TC_LOG_ERROR("sql.sql", "Spell {} listed in `spell_threat` does not exist", entry);
+            TC_LOG_ERROR("sql.sql", "Spell %u listed in `spell_threat` does not exist", entry);
             continue;
         }
 
@@ -2104,7 +2104,7 @@ void SpellMgr::LoadSpellThreats()
         ++count;
     } while (result->NextRow());
 
-    TC_LOG_INFO("server.loading", ">> Loaded {} SpellThreatEntries in {} ms", count, GetMSTimeDiffToNow(oldMSTime));
+    TC_LOG_INFO("server.loading", ">> Loaded %u SpellThreatEntries in %u ms", count, GetMSTimeDiffToNow(oldMSTime));
 }
 
 void SpellMgr::LoadSkillLineAbilityMap()
@@ -2147,7 +2147,7 @@ void SpellMgr::LoadSkillLineAbilityMap()
         }
     }
 
-    TC_LOG_INFO("server.loading", ">> Loaded {} SkillLineAbility MultiMap Data in {} ms", count, GetMSTimeDiffToNow(oldMSTime));
+    TC_LOG_INFO("server.loading", ">> Loaded %u SkillLineAbility MultiMap Data in %u ms", count, GetMSTimeDiffToNow(oldMSTime));
 }
 
 void SpellMgr::LoadSpellPetAuras()
@@ -2182,21 +2182,21 @@ void SpellMgr::LoadSpellPetAuras()
             SpellInfo const* spellInfo = GetSpellInfo(spell);
             if (!spellInfo)
             {
-                TC_LOG_ERROR("sql.sql", "Spell {} listed in `spell_pet_auras` does not exist", spell);
+                TC_LOG_ERROR("sql.sql", "Spell %u listed in `spell_pet_auras` does not exist", spell);
                 continue;
             }
             if (spellInfo->Effects[eff].Effect != SPELL_EFFECT_DUMMY &&
                (spellInfo->Effects[eff].Effect != SPELL_EFFECT_APPLY_AURA ||
                 spellInfo->Effects[eff].ApplyAuraName != SPELL_AURA_DUMMY))
             {
-                TC_LOG_ERROR("spells", "Spell {} listed in `spell_pet_auras` does not have dummy aura or dummy effect", spell);
+                TC_LOG_ERROR("spells", "Spell %u listed in `spell_pet_auras` does not have dummy aura or dummy effect", spell);
                 continue;
             }
 
             SpellInfo const* spellInfo2 = GetSpellInfo(aura);
             if (!spellInfo2)
             {
-                TC_LOG_ERROR("sql.sql", "Aura {} listed in `spell_pet_auras` does not exist", aura);
+                TC_LOG_ERROR("sql.sql", "Aura %u listed in `spell_pet_auras` does not exist", aura);
                 continue;
             }
 
@@ -2207,7 +2207,7 @@ void SpellMgr::LoadSpellPetAuras()
         ++count;
     } while (result->NextRow());
 
-    TC_LOG_INFO("server.loading", ">> Loaded {} spell pet auras in {} ms", count, GetMSTimeDiffToNow(oldMSTime));
+    TC_LOG_INFO("server.loading", ">> Loaded %u spell pet auras in %u ms", count, GetMSTimeDiffToNow(oldMSTime));
 }
 
 // Fill custom data about enchancments
@@ -2247,7 +2247,7 @@ void SpellMgr::LoadEnchantCustomAttr()
         }
     }
 
-    TC_LOG_INFO("server.loading", ">> Loaded {} custom enchant attributes in {} ms", count, GetMSTimeDiffToNow(oldMSTime));
+    TC_LOG_INFO("server.loading", ">> Loaded %u custom enchant attributes in %u ms", count, GetMSTimeDiffToNow(oldMSTime));
 }
 
 void SpellMgr::LoadSpellEnchantProcData()
@@ -2274,7 +2274,7 @@ void SpellMgr::LoadSpellEnchantProcData()
         SpellItemEnchantmentEntry const* ench = sSpellItemEnchantmentStore.LookupEntry(enchantId);
         if (!ench)
         {
-            TC_LOG_ERROR("sql.sql", "Enchancment {} listed in `spell_enchant_proc_data` does not exist", enchantId);
+            TC_LOG_ERROR("sql.sql", "Enchancment %u listed in `spell_enchant_proc_data` does not exist", enchantId);
             continue;
         }
 
@@ -2289,7 +2289,7 @@ void SpellMgr::LoadSpellEnchantProcData()
         ++count;
     } while (result->NextRow());
 
-    TC_LOG_INFO("server.loading", ">> Loaded {} enchant proc data definitions in {} ms", count, GetMSTimeDiffToNow(oldMSTime));
+    TC_LOG_INFO("server.loading", ">> Loaded %u enchant proc data definitions in %u ms", count, GetMSTimeDiffToNow(oldMSTime));
 }
 
 void SpellMgr::LoadSpellLinked()
@@ -2318,13 +2318,13 @@ void SpellMgr::LoadSpellLinked()
         SpellInfo const* spellInfo = GetSpellInfo(abs(trigger));
         if (!spellInfo)
         {
-            TC_LOG_ERROR("sql.sql", "Spell {} listed in `spell_linked_spell` does not exist", abs(trigger));
+            TC_LOG_ERROR("sql.sql", "Spell %u listed in `spell_linked_spell` does not exist", abs(trigger));
             continue;
         }
         spellInfo = GetSpellInfo(abs(effect));
         if (!spellInfo)
         {
-            TC_LOG_ERROR("sql.sql", "Spell {} listed in `spell_linked_spell` does not exist", abs(effect));
+            TC_LOG_ERROR("sql.sql", "Spell %u listed in `spell_linked_spell` does not exist", abs(effect));
             continue;
         }
 
@@ -2340,7 +2340,7 @@ void SpellMgr::LoadSpellLinked()
         ++count;
     } while (result->NextRow());
 
-    TC_LOG_INFO("server.loading", ">> Loaded {} linked spells in {} ms", count, GetMSTimeDiffToNow(oldMSTime));
+    TC_LOG_INFO("server.loading", ">> Loaded %u linked spells in %u ms", count, GetMSTimeDiffToNow(oldMSTime));
 }
 
 void SpellMgr::LoadPetSpellMap()
@@ -2392,7 +2392,7 @@ void SpellMgr::LoadPetSpellMap()
         }
     }
 
-    TC_LOG_INFO("server.loading", ">> Loaded {} pet levelup and default spells for {} families in {} ms", count, family_count, GetMSTimeDiffToNow(oldMSTime));
+    TC_LOG_INFO("server.loading", ">> Loaded %u pet levelup and default spells for %u families in %u ms", count, family_count, GetMSTimeDiffToNow(oldMSTime));
 }
 
 void SpellMgr::LoadSpellAreas()
@@ -2438,7 +2438,7 @@ void SpellMgr::LoadSpellAreas()
         }
         else
         {
-            TC_LOG_ERROR("sql.sql", "Spell {} listed in `spell_area` does not exist", spell);
+            TC_LOG_ERROR("sql.sql", "Spell %u listed in `spell_area` does not exist", spell);
             continue;
         }
 
@@ -2467,20 +2467,20 @@ void SpellMgr::LoadSpellAreas()
 
             if (!ok)
             {
-                TC_LOG_ERROR("sql.sql", "Spell {} listed in `spell_area` already listed with similar requirements.", spell);
+                TC_LOG_ERROR("sql.sql", "Spell %u listed in `spell_area` already listed with similar requirements.", spell);
                 continue;
             }
         }
 
         if (spellArea.areaId && !sAreaTableStore.LookupEntry(spellArea.areaId))
         {
-            TC_LOG_ERROR("sql.sql", "Spell {} listed in `spell_area` have wrong area ({}) requirement", spell, spellArea.areaId);
+            TC_LOG_ERROR("sql.sql", "Spell %u listed in `spell_area` have wrong area (%u) requirement", spell, spellArea.areaId);
             continue;
         }
 
         if (spellArea.questStart && !sObjectMgr->GetQuestTemplate(spellArea.questStart))
         {
-            TC_LOG_ERROR("sql.sql", "Spell {} listed in `spell_area` have wrong start quest ({}) requirement", spell, spellArea.questStart);
+            TC_LOG_ERROR("sql.sql", "Spell %u listed in `spell_area` have wrong start quest (%u) requirement", spell, spellArea.questStart);
             continue;
         }
 
@@ -2488,7 +2488,7 @@ void SpellMgr::LoadSpellAreas()
         {
             if (!sObjectMgr->GetQuestTemplate(spellArea.questEnd))
             {
-                TC_LOG_ERROR("sql.sql", "Spell {} listed in `spell_area` have wrong end quest ({}) requirement", spell, spellArea.questEnd);
+                TC_LOG_ERROR("sql.sql", "Spell %u listed in `spell_area` have wrong end quest (%u) requirement", spell, spellArea.questEnd);
                 continue;
             }
         }
@@ -2498,13 +2498,13 @@ void SpellMgr::LoadSpellAreas()
             SpellInfo const* spellInfo = GetSpellInfo(abs(spellArea.auraSpell));
             if (!spellInfo)
             {
-                TC_LOG_ERROR("sql.sql", "Spell {} listed in `spell_area` have wrong aura spell ({}) requirement", spell, abs(spellArea.auraSpell));
+                TC_LOG_ERROR("sql.sql", "Spell %u listed in `spell_area` have wrong aura spell (%u) requirement", spell, abs(spellArea.auraSpell));
                 continue;
             }
 
             if (uint32(abs(spellArea.auraSpell)) == spellArea.spellId)
             {
-                TC_LOG_ERROR("sql.sql", "Spell {} listed in `spell_area` have aura spell ({}) requirement for itself", spell, abs(spellArea.auraSpell));
+                TC_LOG_ERROR("sql.sql", "Spell %u listed in `spell_area` have aura spell (%u) requirement for itself", spell, abs(spellArea.auraSpell));
                 continue;
             }
 
@@ -2524,7 +2524,7 @@ void SpellMgr::LoadSpellAreas()
 
                 if (chain)
                 {
-                    TC_LOG_ERROR("sql.sql", "Spell {} listed in `spell_area` have aura spell ({}) requirement that itself autocast from aura", spell, spellArea.auraSpell);
+                    TC_LOG_ERROR("sql.sql", "Spell %u listed in `spell_area` have aura spell (%u) requirement that itself autocast from aura", spell, spellArea.auraSpell);
                     continue;
                 }
 
@@ -2540,7 +2540,7 @@ void SpellMgr::LoadSpellAreas()
 
                 if (chain)
                 {
-                    TC_LOG_ERROR("sql.sql", "Spell {} listed in `spell_area` have aura spell ({}) requirement that itself autocast from aura", spell, spellArea.auraSpell);
+                    TC_LOG_ERROR("sql.sql", "Spell %u listed in `spell_area` have aura spell (%u) requirement that itself autocast from aura", spell, spellArea.auraSpell);
                     continue;
                 }
             }
@@ -2548,13 +2548,13 @@ void SpellMgr::LoadSpellAreas()
 
         if (spellArea.raceMask && (spellArea.raceMask & RACEMASK_ALL_PLAYABLE) == 0)
         {
-            TC_LOG_ERROR("sql.sql", "Spell {} listed in `spell_area` have wrong race mask ({}) requirement", spell, spellArea.raceMask);
+            TC_LOG_ERROR("sql.sql", "Spell %u listed in `spell_area` have wrong race mask (%u) requirement", spell, spellArea.raceMask);
             continue;
         }
 
         if (spellArea.gender != GENDER_NONE && spellArea.gender != GENDER_FEMALE && spellArea.gender != GENDER_MALE)
         {
-            TC_LOG_ERROR("sql.sql", "Spell {} listed in `spell_area` have wrong gender ({}) requirement", spell, spellArea.gender);
+            TC_LOG_ERROR("sql.sql", "Spell %u listed in `spell_area` have wrong gender (%u) requirement", spell, spellArea.gender);
             continue;
         }
 
@@ -2579,7 +2579,7 @@ void SpellMgr::LoadSpellAreas()
         ++count;
     } while (result->NextRow());
 
-    TC_LOG_INFO("server.loading", ">> Loaded {} spell area requirements in {} ms", count, GetMSTimeDiffToNow(oldMSTime));
+    TC_LOG_INFO("server.loading", ">> Loaded %u spell area requirements in %u ms", count, GetMSTimeDiffToNow(oldMSTime));
 }
 
 // Temporary structure to hold spell effect entries for faster loading
@@ -2593,6 +2593,25 @@ struct SpellEffectArray
 
     SpellEffectEntry const* effects[MAX_SPELL_EFFECTS];
 };
+
+void SpellMgr::ShrinkSpellInfoEffects()
+{
+    // #924: see SpellEffectSlots (SpellInfo.h) - called once at the end of World::SetInitialWorldSettings
+    uint32 oldMSTime = getMSTime();
+    uint64 before = 0, after = 0;
+    for (auto&& spellInfoMap : mSpellInfoMap)
+        for (SpellInfo* spellInfo : spellInfoMap)
+        {
+            if (!spellInfo)
+                continue;
+            before += spellInfo->Effects.StoredSlots();
+            spellInfo->Effects.Shrink();
+            after += spellInfo->Effects.StoredSlots();
+        }
+    TC_LOG_INFO("server.loading", ">> Spell effects: %llu stored slots -> %llu (%llu KB saved) in %u ms",
+        (unsigned long long)before, (unsigned long long)after,
+        (unsigned long long)((before - after) * sizeof(SpellEffectInfo) / 1024), GetMSTimeDiffToNow(oldMSTime));
+}
 
 void SpellMgr::LoadSpellInfoStore()
 {
@@ -2674,7 +2693,7 @@ void SpellMgr::LoadSpellInfoStore()
     AddSpellOverride(105361, 31801 ); // Seal of Command -> Seal of Truth
     AddSpellOverride(686,    112092); // Shadow Bolt -> Glyphed Shadow Bolt (3 hits)
 
-    TC_LOG_INFO("server.loading", ">> Loaded SpellInfo store in {} ms", GetMSTimeDiffToNow(oldMSTime));
+    TC_LOG_INFO("server.loading", ">> Loaded SpellInfo store in %u ms", GetMSTimeDiffToNow(oldMSTime));
 }
 
 void SpellMgr::UnloadSpellInfoStore()
@@ -2710,13 +2729,13 @@ void SpellMgr::LoadSpellInfoCustomAttributes()
             uint32 spellId = fields[0].GetUInt32();
             if (!GetSpellInfo(spellId))
             {
-                TC_LOG_ERROR("sql.sql", "SpellMgr::LoadSpellInfoCustomAttributesFromDB - Non-existing spell {}", spellId);
+                TC_LOG_ERROR("sql.sql", "SpellMgr::LoadSpellInfoCustomAttributesFromDB - Non-existing spell %u", spellId);
                 continue;
             }
             uint32 bit = fields[1].GetUInt32();
             if (!bit || bit > 32) // MySQL store enums as 1, 2, 3...
             {
-                TC_LOG_ERROR("sql.sql", "SpellMgr::LoadSpellInfoCustomAttributesFromDB - Invalid attribute ({}) for spell {}", bit, spellId);
+                TC_LOG_ERROR("sql.sql", "SpellMgr::LoadSpellInfoCustomAttributesFromDB - Invalid attribute (%u) for spell %u", bit, spellId);
                 continue;
             }
             for (auto&& store : mSpellInfoMap)
@@ -3014,6 +3033,7 @@ void SpellMgr::LoadSpellInfoCustomAttributes()
                 spellInfo->HasEffect(SPELL_EFFECT_APPLY_AREA_AURA_PET) ||
                 spellInfo->HasAura(SPELL_AURA_SET_VEHICLE_ID) ||
                 spellInfo->HasAura(SPELL_AURA_AREA_TIRGGER) ||
+                spellInfo->HasAura(SPELL_AURA_CONTROL_VEHICLE) || // the ride is never restored at login, nor should what comes with it (phases, invisibility)
                 spellInfo->IsChanneled())
                 spellInfo->AttributesCu |= SPELL_ATTR0_CU_DONT_SAVE_AURA_TO_DB;
 
@@ -3057,7 +3077,7 @@ void SpellMgr::LoadSpellInfoCustomAttributes()
         }
     }
 
-    TC_LOG_INFO("server.loading", ">> Loaded SpellInfo custom attributes in {} ms", GetMSTimeDiffToNow(oldMSTime));
+    TC_LOG_INFO("server.loading", ">> Loaded SpellInfo custom attributes in %u ms", GetMSTimeDiffToNow(oldMSTime));
 }
 
 void SpellMgr::LoadSpellInfoCorrections()
@@ -3076,6 +3096,8 @@ void SpellMgr::LoadSpellInfoCorrections()
             if (spellInfo->ActiveIconID == 2158)  // flight
                 spellInfo->Attributes |= SPELL_ATTR0_PASSIVE;
 
+            // #970: RadiusEntry is TargetA's radius and MaxRadiusEntry TargetB's (SpellEffectInfo::CalcRadius(caster, targetIndex)).
+            // A correction for an area/cone/dest TargetB sets MaxRadiusEntry, like TC/CPP set TargetBRadiusEntry.
             switch (spellInfo->Id)
             {
                 case 42730: // Woe Strike
@@ -3455,19 +3477,19 @@ void SpellMgr::LoadSpellInfoCorrections()
                 case 71160: // Plague Stench (Stinky)
                 case 71161: // Plague Stench (Stinky)
                 case 71123: // Decimate (Stinky & Precious)
-                    spellInfo->Effects[0].RadiusEntry = sSpellRadiusStore.LookupEntry(EFFECT_RADIUS_100_YARDS);   // 100yd
+                    spellInfo->Effects[0].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(EFFECT_RADIUS_100_YARDS);   // 100yd
                     break;
                 case 72378: // Blood Nova (Deathbringer Saurfang)
                 case 73058: // Blood Nova (Deathbringer Saurfang)
-                    spellInfo->Effects[0].RadiusEntry = sSpellRadiusStore.LookupEntry(EFFECT_RADIUS_200_YARDS);
-                    spellInfo->Effects[1].RadiusEntry = sSpellRadiusStore.LookupEntry(EFFECT_RADIUS_200_YARDS);
+                    spellInfo->Effects[0].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(EFFECT_RADIUS_200_YARDS);
+                    spellInfo->Effects[1].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(EFFECT_RADIUS_200_YARDS);
                     break;
                 case 72769: // Scent of Blood (Deathbringer Saurfang)
                             //spellInfo->Effect[0] = 0;
-                    spellInfo->Effects[0].RadiusEntry = sSpellRadiusStore.LookupEntry(EFFECT_RADIUS_100_YARDS);
+                    spellInfo->Effects[0].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(EFFECT_RADIUS_100_YARDS);
                     break; // no break
                 case 72771: // Scent of Blood (Deathbringer Saurfang)
-                    spellInfo->Effects[1].RadiusEntry = sSpellRadiusStore.LookupEntry(EFFECT_RADIUS_10_YARDS);
+                    spellInfo->Effects[1].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(EFFECT_RADIUS_10_YARDS);
                     break;
                 case 72723: // Resistant Skin (Deathbringer Saurfang adds)
                             // this spell initially granted Shadow damage immunity, however it was removed but the data was left in client
@@ -3483,8 +3505,8 @@ void SpellMgr::LoadSpellInfoCorrections()
                     spellInfo->DurationEntry = sSpellDurationStore.LookupEntry(21);
                     break;
                 case 57055: // Mini (Amanitar)
-                    spellInfo->Effects[0].RadiusEntry = sSpellRadiusStore.LookupEntry(EFFECT_RADIUS_200_YARDS);
-                    spellInfo->Effects[1].RadiusEntry = sSpellRadiusStore.LookupEntry(EFFECT_RADIUS_200_YARDS);
+                    spellInfo->Effects[0].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(EFFECT_RADIUS_200_YARDS);
+                    spellInfo->Effects[1].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(EFFECT_RADIUS_200_YARDS);
                     spellInfo->Effects[2].RadiusEntry = sSpellRadiusStore.LookupEntry(EFFECT_RADIUS_200_YARDS);
                     break;
                     // This is here because cooldown on creature procs is not implemented
@@ -3522,7 +3544,7 @@ void SpellMgr::LoadSpellInfoCorrections()
                 case 71518: // Unholy Infusion Quest Credit (Professor Putricide)
                 case 72934: // Blood Infusion Quest Credit (Blood-Queen Lana'thel)
                 case 72289: // Frost Infusion Quest Credit (Sindragosa)
-                    spellInfo->Effects[0].RadiusEntry = sSpellRadiusStore.LookupEntry(EFFECT_RADIUS_50000_YARDS);   // another missing radius
+                    spellInfo->Effects[0].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(EFFECT_RADIUS_50000_YARDS);   // another missing radius
                     break;
                 case 71708: // Empowered Flare (Blood Prince Council)
                 case 72785: // Empowered Flare (Blood Prince Council)
@@ -3555,7 +3577,7 @@ void SpellMgr::LoadSpellInfoCorrections()
                     break;
                 case 72706: // Achievement Check (Valithria Dreamwalker)
                 case 71357: // Order Whelp
-                    spellInfo->Effects[0].RadiusEntry = sSpellRadiusStore.LookupEntry(EFFECT_RADIUS_200_YARDS);   // 200yd
+                    spellInfo->Effects[0].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(EFFECT_RADIUS_200_YARDS);   // 200yd
                     break;
                 case 70598: // Sindragosa's Fury
                     spellInfo->Effects[0].TargetA = TARGET_DEST_DEST;
@@ -3580,12 +3602,12 @@ void SpellMgr::LoadSpellInfoCorrections()
                 case 73708: // Defile
                 case 73709: // Defile
                 case 73710: // Defile
-                    spellInfo->Effects[0].RadiusEntry = sSpellRadiusStore.LookupEntry(EFFECT_RADIUS_200_YARDS);   // 200yd
-                    spellInfo->Effects[1].RadiusEntry = sSpellRadiusStore.LookupEntry(EFFECT_RADIUS_200_YARDS);   // 200yd
+                    spellInfo->Effects[0].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(EFFECT_RADIUS_200_YARDS);   // 200yd
+                    spellInfo->Effects[1].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(EFFECT_RADIUS_200_YARDS);   // 200yd
                     break;
                 case 69030: // Val'kyr Target Search
                     spellInfo->Effects[0].RadiusEntry = sSpellRadiusStore.LookupEntry(EFFECT_RADIUS_200_YARDS);   // 200yd
-                    spellInfo->Effects[1].RadiusEntry = sSpellRadiusStore.LookupEntry(EFFECT_RADIUS_200_YARDS);   // 200yd
+                    spellInfo->Effects[1].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(EFFECT_RADIUS_200_YARDS);   // 200yd
                     break;
                 case 69198: // Raging Spirit Visual
                     spellInfo->RangeEntry = sSpellRangeStore.LookupEntry(13);             // 50000yd
@@ -3656,14 +3678,14 @@ void SpellMgr::LoadSpellInfoCorrections()
                     spellInfo->Effects[EFFECT_1].RadiusEntry = sSpellRadiusStore.LookupEntry(EFFECT_RADIUS_10_YARDS);   // 10yd
                     break;
                 case 74282: // Shadow Trap (searcher)
-                    spellInfo->Effects[0].RadiusEntry = sSpellRadiusStore.LookupEntry(EFFECT_RADIUS_3_YARDS);   // 3yd
+                    spellInfo->Effects[0].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(EFFECT_RADIUS_3_YARDS);   // 3yd
                     break;
                 case 72595: // Restore Soul
                 case 73650: // Restore Soul
-                    spellInfo->Effects[0].RadiusEntry = sSpellRadiusStore.LookupEntry(EFFECT_RADIUS_200_YARDS);   // 200yd
+                    spellInfo->Effects[0].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(EFFECT_RADIUS_200_YARDS);   // 200yd
                     break;
                 case 74086: // Destroy Soul
-                    spellInfo->Effects[0].RadiusEntry = sSpellRadiusStore.LookupEntry(EFFECT_RADIUS_200_YARDS);   // 200yd
+                    spellInfo->Effects[0].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(EFFECT_RADIUS_200_YARDS);   // 200yd
                     spellInfo->Attributes |= SPELL_ATTR0_UNAFFECTED_BY_INVULNERABILITY;
                     spellInfo->AttributesEx |= SPELL_ATTR1_CANT_BE_REDIRECTED | SPELL_ATTR1_CANT_BE_REFLECTED;
                     spellInfo->AttributesEx2 |= SPELL_ATTR2_CAN_TARGET_NOT_IN_LOS;
@@ -3671,7 +3693,7 @@ void SpellMgr::LoadSpellInfoCorrections()
                     break;
                 case 74302: // Summon Spirit Bomb
                 case 74342: // Summon Spirit Bomb
-                    spellInfo->Effects[0].RadiusEntry = sSpellRadiusStore.LookupEntry(EFFECT_RADIUS_200_YARDS);   // 200yd
+                    spellInfo->Effects[0].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(EFFECT_RADIUS_200_YARDS);   // 200yd
                     spellInfo->MaxAffectedTargets = 1;
                     break;
                 case 74341: // Summon Spirit Bomb
@@ -3881,8 +3903,8 @@ void SpellMgr::LoadSpellInfoCorrections()
                     spellInfo->Effects[0].Effect = 0;
                     break;
                 case 75690: // Waterspout knock
-                    spellInfo->Effects[0].RadiusEntry = sSpellRadiusStore.LookupEntry(7);
-                    spellInfo->Effects[1].RadiusEntry = sSpellRadiusStore.LookupEntry(7);
+                    spellInfo->Effects[0].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(7);
+                    spellInfo->Effects[1].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(7);
                     break;
                 case 75700: // Geyser Errupt
                     spellInfo->Effects[0].RadiusEntry = sSpellRadiusStore.LookupEntry(8);
@@ -3896,7 +3918,7 @@ void SpellMgr::LoadSpellInfoCorrections()
                     spellInfo->Effects[0].RadiusEntry = sSpellRadiusStore.LookupEntry(8);
                     break;
                 case 75993: // Lightning Surge dmg
-                    spellInfo->Effects[0].RadiusEntry = sSpellRadiusStore.LookupEntry(8);
+                    spellInfo->Effects[0].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(8);
                     break;
                 case 80564: // Fungal Spores dmg
                     spellInfo->Effects[0].RadiusEntry = sSpellRadiusStore.LookupEntry(8);
@@ -3904,7 +3926,7 @@ void SpellMgr::LoadSpellInfoCorrections()
                 // Commander Ulthok
                 case 76085: // Dark Fissure dmg
                 case 91375:
-                    spellInfo->Effects[0].RadiusEntry = sSpellRadiusStore.LookupEntry(29);
+                    spellInfo->Effects[0].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(29);
                     break;
                 case 76047:
                     spellInfo->Effects[0].TargetB = 0;
@@ -3965,8 +3987,8 @@ void SpellMgr::LoadSpellInfoCorrections()
                 //
                 // Rom'ogg Bonecrusher
                 case 75272: // Quake
-                    spellInfo->Effects[0].RadiusEntry = sSpellRadiusStore.LookupEntry(23);
-                    spellInfo->Effects[1].RadiusEntry = sSpellRadiusStore.LookupEntry(23);
+                    spellInfo->Effects[0].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(23);
+                    spellInfo->Effects[1].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(23);
                     break;
                 case 82189: // Chains of Woe
                     spellInfo->Effects[0].RadiusEntry = sSpellRadiusStore.LookupEntry(28);
@@ -3980,9 +4002,6 @@ void SpellMgr::LoadSpellInfoCorrections()
                     spellInfo->Effects[0].TargetA = TARGET_UNIT_TARGET_ANY;
                     break;
                 // Ascendant Lord Obsidius
-                case 76186: // Thinderclap
-                    spellInfo->Effects[1].RadiusEntry = sSpellRadiusStore.LookupEntry(13);
-                    break;
                 case 76164: // Shadow of Obsidius
                     spellInfo->Effects[0].BasePoints = 10000000;
                     break;
@@ -3992,9 +4011,9 @@ void SpellMgr::LoadSpellInfoCorrections()
                 //
                 // Grand Vizier Ertan
                 case 86292: // Cyclone Shield dmg
-                    spellInfo->Effects[0].RadiusEntry = sSpellRadiusStore.LookupEntry(26);
-                    spellInfo->Effects[1].RadiusEntry = sSpellRadiusStore.LookupEntry(26);
-                    spellInfo->Effects[2].RadiusEntry = sSpellRadiusStore.LookupEntry(26);
+                    spellInfo->Effects[0].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(26);
+                    spellInfo->Effects[1].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(26);
+                    spellInfo->Effects[2].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(26);
                     break;
                 // Asaad
                 case 87551: // Supremacy of the Storm dmg
@@ -4021,7 +4040,7 @@ void SpellMgr::LoadSpellInfoCorrections()
                     spellInfo->Effects[0].RadiusEntry = sSpellRadiusStore.LookupEntry(28);
                     break;
                 case 88282: // Upwind of Altairus
-                    spellInfo->Effects[1].RadiusEntry = sSpellRadiusStore.LookupEntry(9);
+                    spellInfo->Effects[1].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(9);
                     break;
                 // Trash
                 case 87854: // Arcane Barrage
@@ -4029,29 +4048,23 @@ void SpellMgr::LoadSpellInfoCorrections()
                     spellInfo->MaxAffectedTargets = 1;
                     break;
                 case 88073: // Starfall
-                    spellInfo->Effects[0].RadiusEntry = sSpellRadiusStore.LookupEntry(13);
+                    spellInfo->Effects[0].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(13);
                     break;
                 case 87761: // Rally
                     spellInfo->Effects[0].RadiusEntry = sSpellRadiusStore.LookupEntry(10);
-                    break;
-                case 87933: // Air Nova
-                    spellInfo->Effects[1].RadiusEntry = sSpellRadiusStore.LookupEntry(13);
-                    break;
-                case 85159: // Howling Gale dmg
-                    spellInfo->Effects[0].RadiusEntry = sSpellRadiusStore.LookupEntry(13);
                     break;
                 case 85084: // Howling Gale
                     spellInfo->Effects[0].TriggerSpell = 85159;
                     break;
                 case 87765: // Lightning Lash Dummy
-                    spellInfo->Effects[0].RadiusEntry = sSpellRadiusStore.LookupEntry(28);
+                    spellInfo->Effects[0].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(28);
                     break;
                 case 87768: // Lightning Nova
                     spellInfo->Effects[0].RadiusEntry = sSpellRadiusStore.LookupEntry(13);
                     spellInfo->Effects[1].RadiusEntry = sSpellRadiusStore.LookupEntry(13);
                     break;
                 case 88170: // Cloudburst
-                    spellInfo->Effects[0].RadiusEntry = sSpellRadiusStore.LookupEntry(28);
+                    spellInfo->Effects[0].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(28);
                     break;
                 case 89522: // Catch Fall
                     spellInfo->Effects[EFFECT_0].TargetA = TARGET_DEST_CASTER;
@@ -4069,20 +4082,20 @@ void SpellMgr::LoadSpellInfoCorrections()
                     break;
                 case 96872: // Focused Fire
                     spellInfo->MaxAffectedTargets = 1;
-                    spellInfo->Effects[0].RadiusEntry = sSpellRadiusStore.LookupEntry(28);
+                    spellInfo->Effects[0].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(28);
                     break;
                 case 96883: // Focused Fire dmg
-                    spellInfo->Effects[0].RadiusEntry = sSpellRadiusStore.LookupEntry(17);
+                    spellInfo->Effects[0].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(17);
                     break;
                 case 96920: // Eye of Occu'thar
-                    spellInfo->Effects[0].RadiusEntry = sSpellRadiusStore.LookupEntry(28);
+                    spellInfo->Effects[0].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(28);
                     break;
                 case 96931: // Eye of Occu'thar script
                     spellInfo->Effects[0].TargetA = TARGET_UNIT_CASTER;
                     spellInfo->Effects[0].TargetB = 0;
                     break;
                 case 96968: // Occu'thar's Destruction
-                    spellInfo->Effects[0].RadiusEntry = sSpellRadiusStore.LookupEntry(28);
+                    spellInfo->Effects[0].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(28);
                     break;
                 case 96946: // Eye of Occu'thar dmg
                     spellInfo->Effects[0].TargetA = TARGET_UNIT_CASTER;
@@ -4090,13 +4103,13 @@ void SpellMgr::LoadSpellInfoCorrections()
                 // Alizabal
                 case 105065: // Seething Hate Dummy
                     spellInfo->MaxAffectedTargets = 1;
-                    spellInfo->Effects[0].RadiusEntry = sSpellRadiusStore.LookupEntry(28);
+                    spellInfo->Effects[0].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(28);
                     break;
                 case 105069: // Seething Hate dmg
                     spellInfo->Effects[0].RadiusEntry = sSpellRadiusStore.LookupEntry(29);
                     break;
                 case 106248: // Blade Dance Dummy
-                    spellInfo->Effects[0].RadiusEntry = sSpellRadiusStore.LookupEntry(28);
+                    spellInfo->Effects[0].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(28);
                     spellInfo->MaxAffectedTargets = 1;
                     break;
                 case 104994: // Blade Dance dmg
@@ -4116,8 +4129,8 @@ void SpellMgr::LoadSpellInfoCorrections()
                 //
                 // Corborus
                 case 82415: // Dumpening Wave
-                    spellInfo->Effects[0].RadiusEntry = sSpellRadiusStore.LookupEntry(28);
-                    spellInfo->Effects[1].RadiusEntry = sSpellRadiusStore.LookupEntry(28);
+                    spellInfo->Effects[0].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(28);
+                    spellInfo->Effects[1].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(28);
                     break;
                 case 92122: // Crystal Shard dmg
                     spellInfo->Effects[1].RadiusEntry = sSpellRadiusStore.LookupEntry(8);
@@ -4155,8 +4168,8 @@ void SpellMgr::LoadSpellInfoCorrections()
                 //
                 // Trash
                 case 77262: // Raging Inferno dmg
-                    spellInfo->Effects[EFFECT_0].RadiusEntry = sSpellRadiusStore.LookupEntry(13);
-                    spellInfo->Effects[EFFECT_1].RadiusEntry = sSpellRadiusStore.LookupEntry(13);
+                    spellInfo->Effects[EFFECT_0].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(13);
+                    spellInfo->Effects[EFFECT_1].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(13);
                     break;
                 case 77273: // Lava Eruption
                     spellInfo->Effects[EFFECT_0].RadiusEntry = sSpellRadiusStore.LookupEntry(8);
@@ -4170,7 +4183,7 @@ void SpellMgr::LoadSpellInfoCorrections()
                     break;
                 // Earthrager Ptah
                 case 75540: // Flame Bolt dmg
-                    spellInfo->Effects[EFFECT_0].RadiusEntry = sSpellRadiusStore.LookupEntry(28);
+                    spellInfo->Effects[EFFECT_0].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(28);
                     break;
                 case 83650: // Raging Smash
                     spellInfo->Effects[EFFECT_0].RadiusEntry = sSpellRadiusStore.LookupEntry(8);
@@ -4191,10 +4204,7 @@ void SpellMgr::LoadSpellInfoCorrections()
                     break;
                 case 76956: // Alpha Beams dmg
                     spellInfo->Effects[EFFECT_0].RadiusEntry = sSpellRadiusStore.LookupEntry(8);
-                    spellInfo->Effects[EFFECT_1].RadiusEntry = sSpellRadiusStore.LookupEntry(8);
-                    break;
-                case 75609: // Crumbling Ruin
-                    spellInfo->Effects[EFFECT_0].RadiusEntry = sSpellRadiusStore.LookupEntry(28);
+                    spellInfo->Effects[EFFECT_1].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(8);
                     break;
                 // Isiset
                 case 74374: // Arcane Barrage
@@ -4202,15 +4212,17 @@ void SpellMgr::LoadSpellInfoCorrections()
                     break;
                 // Setesh
                 case 76146: // Shadow Bolt Volley
-                    spellInfo->Effects[EFFECT_0].RadiusEntry = sSpellRadiusStore.LookupEntry(28);
+                    spellInfo->Effects[EFFECT_0].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(28);
                     break;
                 // Ammunae
                 case 75702: // Noxious Spore
+                    // #970: the area (TargetB) now reads its own 6 yd from the DBC; this TargetA value only reaches target-less
+                    // CalcRadius() readers (mod_playerbots CataHoo EffectRadius), which would otherwise get TargetA's 40 yd
                     spellInfo->Effects[EFFECT_0].RadiusEntry = sSpellRadiusStore.LookupEntry(13);
                     spellInfo->Effects[EFFECT_1].Effect = 0;
                     break;
                 case 75790: // Rampant Growth
-                    spellInfo->Effects[EFFECT_1].RadiusEntry = sSpellRadiusStore.LookupEntry(28);
+                    spellInfo->Effects[EFFECT_1].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(28);
                     break;
                 // Rajh
                 case 73872: // Sun Strike
@@ -4221,15 +4233,8 @@ void SpellMgr::LoadSpellInfoCorrections()
                     spellInfo->Effects[EFFECT_0].TargetA = 0;
                     break;
                 case 76355: // Blessing of the Sun aura
-                    spellInfo->Effects[EFFECT_0].RadiusEntry = sSpellRadiusStore.LookupEntry(28);
-                    spellInfo->Effects[EFFECT_2].RadiusEntry = sSpellRadiusStore.LookupEntry(28);
-                    break;
-                case 74108: // Solar Winds dmg
-                    spellInfo->Effects[EFFECT_0].RadiusEntry = sSpellRadiusStore.LookupEntry(26);
-                    spellInfo->Effects[EFFECT_1].RadiusEntry = sSpellRadiusStore.LookupEntry(26);
-                    break;
-                case 89133: // Solar Fire dmg
-                    spellInfo->Effects[EFFECT_0].RadiusEntry = sSpellRadiusStore.LookupEntry(26);
+                    spellInfo->Effects[EFFECT_0].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(28);
+                    spellInfo->Effects[EFFECT_2].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(28);
                     break;
                 // ENDOF HALLS OF ORIGINATION SPELLS
                 //
@@ -4265,7 +4270,7 @@ void SpellMgr::LoadSpellInfoCorrections()
                     spellInfo->Targets = TARGET_FLAG_DEST_LOCATION;
                     break;
                 case 83454: // Shockwave N
-                    spellInfo->Effects[EFFECT_0].RadiusEntry = sSpellRadiusStore.LookupEntry(15);
+                    spellInfo->Effects[EFFECT_0].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(15);
                     break;
                 case 81690: // Scent of Blood N
                     spellInfo->MaxAffectedTargets = 1;
@@ -4281,18 +4286,6 @@ void SpellMgr::LoadSpellInfoCorrections()
                     break;
                 case 82430: // Repentance
                     spellInfo->Effects[EFFECT_0].MiscValue = 250;
-                    break;
-                case 91196: // Blaze of the Heavens
-                    spellInfo->Effects[EFFECT_0].RadiusEntry = sSpellRadiusStore.LookupEntry(7);
-                    spellInfo->Effects[EFFECT_1].RadiusEntry = sSpellRadiusStore.LookupEntry(7);
-                    break;
-                case 88814: // Hallowed Ground N
-                    spellInfo->Effects[EFFECT_0].RadiusEntry = sSpellRadiusStore.LookupEntry(32);
-                    spellInfo->Effects[EFFECT_1].RadiusEntry = sSpellRadiusStore.LookupEntry(32);
-                    break;
-                case 81942: // Heaven's Fury N
-                    spellInfo->Effects[EFFECT_0].RadiusEntry = sSpellRadiusStore.LookupEntry(15);
-                    spellInfo->Effects[EFFECT_1].RadiusEntry = sSpellRadiusStore.LookupEntry(15);
                     break;
                 case 82622: // Plague of Ages N
                     spellInfo->MaxAffectedTargets = 1;
@@ -4341,11 +4334,12 @@ void SpellMgr::LoadSpellInfoCorrections()
                 case 83790: // Cloud Burst
                     spellInfo->Effects[EFFECT_0].TargetA = TARGET_DEST_DEST;
                     spellInfo->Effects[EFFECT_0].TargetB = TARGET_DEST_DEST_RANDOM;
+                    spellInfo->Effects[EFFECT_0].MaxRadiusEntry = spellInfo->Effects[EFFECT_0].RadiusEntry; // #970: keep the 7 yd scatter (DBC TargetB 40 yd was a unit search)
                     spellInfo->Targets = TARGET_FLAG_DEST_LOCATION;
                     break;
                 case 83051: // Cloud Burst
-                    spellInfo->Effects[EFFECT_0].RadiusEntry = sSpellRadiusStore.LookupEntry(7);
-                    spellInfo->Effects[EFFECT_1].RadiusEntry = sSpellRadiusStore.LookupEntry(7);
+                    spellInfo->Effects[EFFECT_0].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(7);
+                    spellInfo->Effects[EFFECT_1].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(7);
                     break;
                 case 83566: // Wailing Winds
                     spellInfo->Effects[EFFECT_0].TargetA = TARGET_UNIT_CASTER;
@@ -4376,28 +4370,28 @@ void SpellMgr::LoadSpellInfoCorrections()
                 // SHADOWFANG KEEP SPELLS
                 // Baron Ashbury
                 case 93720: // Wracking Pain
-                    spellInfo->Effects[EFFECT_0].RadiusEntry = sSpellRadiusStore.LookupEntry(28);
-                    spellInfo->Effects[EFFECT_1].RadiusEntry = sSpellRadiusStore.LookupEntry(28);
+                    spellInfo->Effects[EFFECT_0].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(28);
+                    spellInfo->Effects[EFFECT_1].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(28);
                     break;
                 case 93810: // Calamity dmg
-                    spellInfo->Effects[EFFECT_0].RadiusEntry = sSpellRadiusStore.LookupEntry(28);
-                    spellInfo->Effects[EFFECT_1].RadiusEntry = sSpellRadiusStore.LookupEntry(28);
+                    spellInfo->Effects[EFFECT_0].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(28);
+                    spellInfo->Effects[EFFECT_1].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(28);
                     break;
                 case 93423: // Asphyxiate
-                    spellInfo->Effects[EFFECT_0].RadiusEntry = sSpellRadiusStore.LookupEntry(28);
-                    spellInfo->Effects[EFFECT_1].RadiusEntry = sSpellRadiusStore.LookupEntry(28);
-                    spellInfo->Effects[EFFECT_2].RadiusEntry = sSpellRadiusStore.LookupEntry(28);
+                    spellInfo->Effects[EFFECT_0].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(28);
+                    spellInfo->Effects[EFFECT_1].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(28);
+                    spellInfo->Effects[EFFECT_2].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(28);
                     break;
                 case 93468: // Stay of Execution
-                    spellInfo->Effects[EFFECT_0].RadiusEntry = sSpellRadiusStore.LookupEntry(28);
+                    spellInfo->Effects[EFFECT_0].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(28);
                     break;
                 case 93706: // Stay of Execution t
-                    spellInfo->Effects[EFFECT_0].RadiusEntry = sSpellRadiusStore.LookupEntry(28);
-                    spellInfo->Effects[EFFECT_1].RadiusEntry = sSpellRadiusStore.LookupEntry(28);
+                    spellInfo->Effects[EFFECT_0].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(28);
+                    spellInfo->Effects[EFFECT_1].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(28);
                     break;
                 // Baron Silverlaine
                 case 93956: // Cursed Veil
-                    spellInfo->Effects[EFFECT_1].RadiusEntry = sSpellRadiusStore.LookupEntry(18);
+                    spellInfo->Effects[EFFECT_1].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(18);
                     spellInfo->Effects[EFFECT_2].RadiusEntry = sSpellRadiusStore.LookupEntry(18);
                     break;
                 // Commander Springvale
@@ -4405,22 +4399,17 @@ void SpellMgr::LoadSpellInfoCorrections()
                     spellInfo->Effects[EFFECT_0].TargetA = TARGET_UNIT_CONE_ENEMY_24;
                     break;
                 // Lord Valden
-                case 93697: // Conjure Poisonous Mixture
-                    spellInfo->Effects[EFFECT_1].RadiusEntry = sSpellRadiusStore.LookupEntry(18);
-                    spellInfo->Effects[EFFECT_2].RadiusEntry = sSpellRadiusStore.LookupEntry(18);
-                    break;
-                case 93505: // Conjure Frost Mixture
-                    spellInfo->Effects[EFFECT_1].RadiusEntry = sSpellRadiusStore.LookupEntry(18);
-                    break;
+                // #668: the 15 yd widening of Conjure Poisonous Mixture (93697) is dropped - Wowpedia "Lord Walden (tactics)"
+                // (read 2026-10-14) gives 4 yd, the DBC radius; the override hit the whole group every 8-14 s (w35 wipe at 51%).
                 case 93617: // Toxic Coagulant dmg
                     spellInfo->Effects[EFFECT_0].RadiusEntry = sSpellRadiusStore.LookupEntry(12);
-                    spellInfo->Effects[EFFECT_1].RadiusEntry = sSpellRadiusStore.LookupEntry(12);
-                    spellInfo->Effects[EFFECT_2].RadiusEntry = sSpellRadiusStore.LookupEntry(12);
+                    spellInfo->Effects[EFFECT_1].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(12);
+                    spellInfo->Effects[EFFECT_2].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(12);
                     break;
                 case 93689: // Toxic Catalyst dmg
-                    spellInfo->Effects[EFFECT_0].RadiusEntry = sSpellRadiusStore.LookupEntry(12);
-                    spellInfo->Effects[EFFECT_1].RadiusEntry = sSpellRadiusStore.LookupEntry(12);
-                    spellInfo->Effects[EFFECT_2].RadiusEntry = sSpellRadiusStore.LookupEntry(12);
+                    spellInfo->Effects[EFFECT_0].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(12);
+                    spellInfo->Effects[EFFECT_1].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(12);
+                    spellInfo->Effects[EFFECT_2].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(12);
                     break;
                 case 93527: // Ice Shards
                     spellInfo->AttributesEx &= ~SPELL_ATTR1_DONT_DISPLAY_IN_AURA_BAR;
@@ -4432,22 +4421,22 @@ void SpellMgr::LoadSpellInfoCorrections()
                 //
                 // Trash
                 case 76517: // Eruption Fire
-                    spellInfo->Effects[0].RadiusEntry = sSpellRadiusStore.LookupEntry(15);
+                    spellInfo->Effects[0].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(15);
                     break;
                 case 76782: // Rock Smash dmg
-                    spellInfo->Effects[0].RadiusEntry = sSpellRadiusStore.LookupEntry(8);
+                    spellInfo->Effects[0].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(8);
                     break;
                 case 76786: // Fissure dmg
-                    spellInfo->Effects[0].RadiusEntry = sSpellRadiusStore.LookupEntry(8);
+                    spellInfo->Effects[0].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(8);
                     break;
                 case 76101: // Lightning Strike dmg
-                    spellInfo->Effects[0].RadiusEntry = sSpellRadiusStore.LookupEntry(28);
+                    spellInfo->Effects[0].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(28);
                     break;
                 case 76392: // Arcane Slash
                     spellInfo->Effects[0].RadiusEntry = sSpellRadiusStore.LookupEntry(15);
                     break;
                 case 76370: // Warped Twilight
-                    spellInfo->Effects[0].RadiusEntry = sSpellRadiusStore.LookupEntry(28);
+                    spellInfo->Effects[0].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(28);
                     break;
                 case 76620: // Azure Blast
                     spellInfo->Effects[0].RadiusEntry = sSpellRadiusStore.LookupEntry(14);
@@ -4461,11 +4450,11 @@ void SpellMgr::LoadSpellInfoCorrections()
                     spellInfo->Effects[1].RadiusEntry = sSpellRadiusStore.LookupEntry(8);
                     break;
                 case 76327: // Blaze
-                    spellInfo->Effects[0].RadiusEntry = sSpellRadiusStore.LookupEntry(8);
+                    spellInfo->Effects[0].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(8);
                     break;
                 case 76693: // Empowering Twilight dmg
-                    spellInfo->Effects[0].RadiusEntry = sSpellRadiusStore.LookupEntry(8);
-                    spellInfo->Effects[1].RadiusEntry = sSpellRadiusStore.LookupEntry(8);
+                    spellInfo->Effects[0].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(8);
+                    spellInfo->Effects[1].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(8);
                     break;
                 case 76627: // Mortal Strike
                     spellInfo->EquippedItemClass = -1;
@@ -4488,8 +4477,8 @@ void SpellMgr::LoadSpellInfoCorrections()
                     break;
                 // General Umbriss
                 case 74675: // Blitz dmg
-                    spellInfo->Effects[0].RadiusEntry = sSpellRadiusStore.LookupEntry(14);
-                    spellInfo->Effects[1].RadiusEntry = sSpellRadiusStore.LookupEntry(14);
+                    spellInfo->Effects[0].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(14);
+                    spellInfo->Effects[1].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(14);
                     break;
                 case 74837: // Modgud Malady
                     spellInfo->Effects[0].RadiusEntry = sSpellRadiusStore.LookupEntry(14);
@@ -4502,7 +4491,7 @@ void SpellMgr::LoadSpellInfoCorrections()
                     break;
                 // Forgemaster Throngus
                 case 74976: // Disorenting Roar
-                    spellInfo->Effects[0].RadiusEntry = sSpellRadiusStore.LookupEntry(28);
+                    spellInfo->Effects[0].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(28);
                     break;
                 case 90754: // Lava Patch dmg
                     spellInfo->Effects[0].RadiusEntry = sSpellRadiusStore.LookupEntry(8);
@@ -4511,19 +4500,19 @@ void SpellMgr::LoadSpellInfoCorrections()
                     spellInfo->Effects[0].RadiusEntry = sSpellRadiusStore.LookupEntry(8);
                     break;
                 case 74984: // Mighty Stomp
-                    spellInfo->Effects[0].RadiusEntry = sSpellRadiusStore.LookupEntry(28);
+                    spellInfo->Effects[0].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(28);
                     break;
                 // Drahga Shadowburner
                 case 75238: // Supernova
-                    spellInfo->Effects[0].RadiusEntry = sSpellRadiusStore.LookupEntry(14);
-                    spellInfo->Effects[2].RadiusEntry = sSpellRadiusStore.LookupEntry(14);
+                    spellInfo->Effects[0].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(14);
+                    spellInfo->Effects[2].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(14);
                     break;
                 case 75245: // Burning Shadowbolt
-                    spellInfo->Effects[0].RadiusEntry = sSpellRadiusStore.LookupEntry(28);
+                    spellInfo->Effects[0].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(28);
                     break;
                 case 75317: // Seeping Twilight dmg
-                    spellInfo->Effects[0].RadiusEntry = sSpellRadiusStore.LookupEntry(14);
-                    spellInfo->Effects[0].RadiusEntry = sSpellRadiusStore.LookupEntry(14);
+                    spellInfo->Effects[0].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(14);
+                    spellInfo->Effects[0].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(14);
                     break;
                 // ENDOF GRIM BATOL SPELLS
                 //
@@ -4568,13 +4557,13 @@ void SpellMgr::LoadSpellInfoCorrections()
                 //
                 // Trash
                 case 79604: // Thunderclap
-                    spellInfo->Effects[EFFECT_0].RadiusEntry = sSpellRadiusStore.LookupEntry(13);
+                    spellInfo->Effects[EFFECT_0].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(13);
                     spellInfo->Effects[EFFECT_1].RadiusEntry = sSpellRadiusStore.LookupEntry(13);
                     break;
                 case 80035: // Vengeful Rage
-                    spellInfo->Effects[EFFECT_0].RadiusEntry = sSpellRadiusStore.LookupEntry(12);
-                    spellInfo->Effects[EFFECT_1].RadiusEntry = sSpellRadiusStore.LookupEntry(12);
-                    spellInfo->Effects[EFFECT_2].RadiusEntry = sSpellRadiusStore.LookupEntry(12);
+                    spellInfo->Effects[EFFECT_0].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(12);
+                    spellInfo->Effects[EFFECT_1].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(12);
+                    spellInfo->Effects[EFFECT_2].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(12);
                     break;
                 case 79589: // Constricting Chains
                     spellInfo->Effects[EFFECT_0].RadiusEntry = sSpellRadiusStore.LookupEntry(27);
@@ -4583,13 +4572,13 @@ void SpellMgr::LoadSpellInfoCorrections()
                 case 80336: // Frost Burn
                     spellInfo->Effects[EFFECT_0].RadiusEntry = sSpellRadiusStore.LookupEntry(9);
                     spellInfo->Effects[EFFECT_1].RadiusEntry = sSpellRadiusStore.LookupEntry(9);
-                    spellInfo->Effects[EFFECT_2].RadiusEntry = sSpellRadiusStore.LookupEntry(9);
+                    spellInfo->Effects[EFFECT_2].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(9);
                     break;
                 case 80878: // Bestowal of Angerforge
                 case 80871: // Bestowal of Thaurissan
                 case 80875: // Bestowal of Ironstar
                 case 80872: // Bestowal of Burningeye
-                    spellInfo->Effects[EFFECT_0].RadiusEntry = sSpellRadiusStore.LookupEntry(12);
+                    spellInfo->Effects[EFFECT_0].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(12);
                     break;
                 case 80638: // Stormbolt
                     spellInfo->Effects[EFFECT_0].RadiusEntry = sSpellRadiusStore.LookupEntry(8);
@@ -4608,7 +4597,7 @@ void SpellMgr::LoadSpellInfoCorrections()
                     spellInfo->Effects[EFFECT_0].RadiusEntry = sSpellRadiusStore.LookupEntry(28);
                     break;
                 case 92051: // Shadow Conductor
-                    spellInfo->Effects[EFFECT_0].RadiusEntry = sSpellRadiusStore.LookupEntry(28);
+                    spellInfo->Effects[EFFECT_0].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(28);
                     break;
                 case 92023: // Encasing Shadows
                     spellInfo->Effects[EFFECT_0].RadiusEntry = sSpellRadiusStore.LookupEntry(28);
@@ -4618,7 +4607,7 @@ void SpellMgr::LoadSpellInfoCorrections()
                     spellInfo->Speed = 6;
                     break;
                 case 92154: // Blazing Inferno dmg
-                    spellInfo->Effects[EFFECT_1].RadiusEntry = sSpellRadiusStore.LookupEntry(8);
+                    spellInfo->Effects[EFFECT_1].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(8);
                     break;
                 case 92173: // Shadow Breath
                     spellInfo->Effects[EFFECT_0].RadiusEntry = sSpellRadiusStore.LookupEntry(8);
@@ -4651,13 +4640,14 @@ void SpellMgr::LoadSpellInfoCorrections()
                     spellInfo->Effects[EFFECT_0].TargetB = TARGET_UNIT_SRC_AREA_ENTRY;
                     break;
                 case 91858: // Overcharged Power Generator aoe
-                    spellInfo->Effects[EFFECT_1].RadiusEntry = sSpellRadiusStore.LookupEntry(8);
+                    spellInfo->Effects[EFFECT_0].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(8); // #970: 5 yd like EFFECT_1 and Power Generator 79629 (DBC TargetB 100 yd)
+                    spellInfo->Effects[EFFECT_1].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(8);
                     break;
                 case 91879: // Arcane Blowback
-                    spellInfo->Effects[EFFECT_0].RadiusEntry = sSpellRadiusStore.LookupEntry(13);
+                    spellInfo->Effects[EFFECT_0].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(13);
                     break;
                 case 79912: // Static Shock dmg
-                    spellInfo->Effects[EFFECT_0].RadiusEntry = sSpellRadiusStore.LookupEntry(8);
+                    spellInfo->Effects[EFFECT_0].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(8);
                     break;
                 case 79035: // Inseneration Security Missure
                     spellInfo->Effects[EFFECT_0].RadiusEntry = sSpellRadiusStore.LookupEntry(28);
@@ -4673,16 +4663,16 @@ void SpellMgr::LoadSpellInfoCorrections()
                     spellInfo->Effects[EFFECT_0].RadiusEntry = sSpellRadiusStore.LookupEntry(28);
                     break;
                 case 80092: // Poison Bomb
-                    spellInfo->Effects[EFFECT_0].RadiusEntry = sSpellRadiusStore.LookupEntry(13);
+                    spellInfo->Effects[EFFECT_0].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(13);
                     break;
                 case 80164: // Chemical Cloud aoe a
-                    spellInfo->Effects[EFFECT_0].RadiusEntry = sSpellRadiusStore.LookupEntry(18);
+                    spellInfo->Effects[EFFECT_0].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(18);
                     break;
                 case 80161: // Chemocal Cloud aoe b
-                    spellInfo->Effects[EFFECT_0].RadiusEntry = sSpellRadiusStore.LookupEntry(18);
+                    spellInfo->Effects[EFFECT_0].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(18);
                     break;
                 case 80097: // Poison Pubble aoe
-                    spellInfo->Effects[EFFECT_0].RadiusEntry = sSpellRadiusStore.LookupEntry(13);
+                    spellInfo->Effects[EFFECT_0].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(13);
                     break;
                 // Maloriak
                 case 89798: // Master Adventurer Award
@@ -4799,20 +4789,20 @@ void SpellMgr::LoadSpellInfoCorrections()
                     spellInfo->Effects[EFFECT_0].RadiusEntry = sSpellRadiusStore.LookupEntry(28);
                     break;
                 case 92553: // Sonar Bomb dmg
-                    spellInfo->Effects[EFFECT_0].RadiusEntry = sSpellRadiusStore.LookupEntry(8);
-                    spellInfo->Effects[EFFECT_1].RadiusEntry = sSpellRadiusStore.LookupEntry(8);
+                    spellInfo->Effects[EFFECT_0].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(8);
+                    spellInfo->Effects[EFFECT_1].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(8);
                     break;
                 case 77966: // Searing Flame Missile
-                    spellInfo->Effects[EFFECT_0].RadiusEntry = sSpellRadiusStore.LookupEntry(23);
+                    spellInfo->Effects[EFFECT_0].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(23);
                     break;
                 case 78353: // Roaring Flame dmg
                     spellInfo->Effects[EFFECT_0].RadiusEntry = sSpellRadiusStore.LookupEntry(8);
                     spellInfo->Effects[EFFECT_1].RadiusEntry = sSpellRadiusStore.LookupEntry(8);
                     break;
                 case 78023: // Roaring Flame aura dmg
-                    spellInfo->Effects[EFFECT_0].RadiusEntry = sSpellRadiusStore.LookupEntry(8);
-                    spellInfo->Effects[EFFECT_1].RadiusEntry = sSpellRadiusStore.LookupEntry(8);
-                    spellInfo->Effects[EFFECT_2].RadiusEntry = sSpellRadiusStore.LookupEntry(8);
+                    spellInfo->Effects[EFFECT_0].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(8);
+                    spellInfo->Effects[EFFECT_1].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(8);
+                    spellInfo->Effects[EFFECT_2].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(8);
                     break;
                 case 78875: // Devastation
                     spellInfo->TargetAuraSpell = 0;
@@ -5171,7 +5161,7 @@ void SpellMgr::LoadSpellInfoCorrections()
                     break;
                 // Theralion & Valiona
                 case 86380: // Dazzling Destruction Summon Missile
-                    spellInfo->Effects[0].RadiusEntry = sSpellRadiusStore.LookupEntry(28);
+                    spellInfo->Effects[0].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(28);
                     break;
                 case 86369: // Twilight Blast
                     spellInfo->Speed = 15;
@@ -5192,7 +5182,7 @@ void SpellMgr::LoadSpellInfoCorrections()
                     spellInfo->Speed = 15;
                     break;
                 case 86014: // Twilight Meteorite dmg
-                    spellInfo->Effects[0].RadiusEntry = sSpellRadiusStore.LookupEntry(14);
+                    spellInfo->Effects[0].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(14);
                     break;
                 case 88518: // Twilight Meteorite Mark
                     spellInfo->Effects[0].RadiusEntry = sSpellRadiusStore.LookupEntry(28);
@@ -5200,7 +5190,7 @@ void SpellMgr::LoadSpellInfoCorrections()
                 case 86199: // Twilight Flame dmg1
                     spellInfo->Effects[0].RadiusEntry = sSpellRadiusStore.LookupEntry(14);
                     spellInfo->Effects[1].Effect = 0;
-                    spellInfo->Effects[2].RadiusEntry = sSpellRadiusStore.LookupEntry(14);
+                    spellInfo->Effects[2].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(14);
                     break;
                 case 86228: // Twilight Flame dmg2
                     spellInfo->TargetAuraSpell = 0;
@@ -5222,14 +5212,14 @@ void SpellMgr::LoadSpellInfoCorrections()
                     break;
                 case 93019: // Rift Blast
                     spellInfo->MaxAffectedTargets = 1;
-                    spellInfo->Effects[0].RadiusEntry = sSpellRadiusStore.LookupEntry(28);
+                    spellInfo->Effects[0].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(28);
                     break;
                 case 93055: // Shifting Reality
                     spellInfo->Effects[0].RadiusEntry = sSpellRadiusStore.LookupEntry(14);
                     break;
                 // Cho'gall
                 case 91303: // Conversion
-                    spellInfo->Effects[0].RadiusEntry = sSpellRadiusStore.LookupEntry(28);
+                    spellInfo->Effects[0].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(28);
                     break;
                 case 81571: // Unleashed Shadows dmg
                     spellInfo->Effects[0].RadiusEntry = sSpellRadiusStore.LookupEntry(28);
@@ -5245,7 +5235,7 @@ void SpellMgr::LoadSpellInfoCorrections()
                     spellInfo->Effects[1].RadiusEntry = sSpellRadiusStore.LookupEntry(13);
                     break;
                 case 82919: // Sprayed Corruption
-                    spellInfo->Effects[0].RadiusEntry = sSpellRadiusStore.LookupEntry(9);
+                    spellInfo->Effects[0].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(9);
                     spellInfo->Effects[1].RadiusEntry = sSpellRadiusStore.LookupEntry(9);
                     break;
                 case 82299: // Fester Blood
@@ -5273,7 +5263,7 @@ void SpellMgr::LoadSpellInfoCorrections()
                     spellInfo->Effects[1].RadiusEntry = sSpellRadiusStore.LookupEntry(28);
                     break;
                 case 82151: // Shadow Bolt
-                    spellInfo->Effects[0].RadiusEntry = sSpellRadiusStore.LookupEntry(28);
+                    spellInfo->Effects[0].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(28);
                     break;
                 case 91317: // Worshipping
                     spellInfo->Effects[2].Effect = 0;
@@ -5289,10 +5279,10 @@ void SpellMgr::LoadSpellInfoCorrections()
                     spellInfo->Effects[0].RadiusEntry = sSpellRadiusStore.LookupEntry(13);
                     break;
                 case 95855: // Call of Flames
-                    spellInfo->Effects[0].RadiusEntry = sSpellRadiusStore.LookupEntry(28);
+                    spellInfo->Effects[0].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(28);
                     break;
                 case 89435: // Wrack aoe
-                    spellInfo->Effects[0].RadiusEntry = sSpellRadiusStore.LookupEntry(28);
+                    spellInfo->Effects[0].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(28);
                     spellInfo->AttributesEx3 |= SPELL_ATTR3_STACK_FOR_DIFF_CASTERS;
                     break;
                 case 89421: // Wrack dmg
@@ -5310,14 +5300,14 @@ void SpellMgr::LoadSpellInfoCorrections()
                     spellInfo->AttributesEx3 |= SPELL_ATTR3_STACK_FOR_DIFF_CASTERS;
                     break;
                 case 87231: // Fiery Barrier aura
-                    spellInfo->Effects[0].RadiusEntry = sSpellRadiusStore.LookupEntry(10);
+                    spellInfo->Effects[0].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(10);
                     break;
                 case 88146: // Twilight Essence dmg
-                    spellInfo->Effects[0].RadiusEntry = sSpellRadiusStore.LookupEntry(22);
-                    spellInfo->Effects[1].RadiusEntry = sSpellRadiusStore.LookupEntry(22);
+                    spellInfo->Effects[0].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(22);
+                    spellInfo->Effects[1].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(22);
                     break;
                 case 92852: // Twilight Slicer dmg
-                    spellInfo->Effects[0].RadiusEntry = sSpellRadiusStore.LookupEntry(28);
+                    spellInfo->Effects[0].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(28);
                     break;
                 case 95564: // Twilight Infusion missile
                     spellInfo->AttributesEx3 |= SPELL_ATTR3_STACK_FOR_DIFF_CASTERS;
@@ -5325,16 +5315,13 @@ void SpellMgr::LoadSpellInfoCorrections()
                 case 89299: // Twilight Spit dmg
                     spellInfo->AttributesEx3  |= SPELL_ATTR3_STACK_FOR_DIFF_CASTERS;
                     break;
-                case 92958: // Twilight Pulse dmg
-                    spellInfo->Effects[0].RadiusEntry = sSpellRadiusStore.LookupEntry(8);
-                    break;
                 // Council of Ascendents
                 case 82746: // Glaciate
-                    spellInfo->Effects[0].RadiusEntry = sSpellRadiusStore.LookupEntry(28);
-                    spellInfo->Effects[1].RadiusEntry = sSpellRadiusStore.LookupEntry(28);
+                    spellInfo->Effects[0].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(28);
+                    spellInfo->Effects[1].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(28);
                     break;
                 case 92548: // Glaciate 2
-                    spellInfo->Effects[0].RadiusEntry = sSpellRadiusStore.LookupEntry(28);
+                    spellInfo->Effects[0].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(28);
                     break;
                 case 82699: // Water Bomb
                     spellInfo->Effects[0].RadiusEntry = sSpellRadiusStore.LookupEntry(28);
@@ -5343,7 +5330,7 @@ void SpellMgr::LoadSpellInfoCorrections()
                     spellInfo->Effects[0].RadiusEntry = sSpellRadiusStore.LookupEntry(29);
                     break;
                 case 77347: // Water Bomb Summon
-                    spellInfo->Effects[0].RadiusEntry = sSpellRadiusStore.LookupEntry(12);
+                    spellInfo->Effects[0].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(12);
                     spellInfo->Effects[1].RadiusEntry = sSpellRadiusStore.LookupEntry(12);
                     break;
                 case 82666: // Frost Imbued
@@ -5359,13 +5346,13 @@ void SpellMgr::LoadSpellInfoCorrections()
                     spellInfo->Effects[0].RadiusEntry = sSpellRadiusStore.LookupEntry(13);
                     break;
                 case 83067: // Thundershock
-                    spellInfo->Effects[0].RadiusEntry = sSpellRadiusStore.LookupEntry(28);
+                    spellInfo->Effects[0].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(28);
                     break;
                 case 83099: // Lightning Rod
-                    spellInfo->Effects[0].RadiusEntry = sSpellRadiusStore.LookupEntry(28);
+                    spellInfo->Effects[0].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(28);
                     break;
                 case 83300: // Chain Lightning dummy
-                    spellInfo->Effects[0].RadiusEntry = sSpellRadiusStore.LookupEntry(28);
+                    spellInfo->Effects[0].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(28);
                     break;
                 case 83282: // Chain Lightning
                     spellInfo->Effects[0].RadiusEntry = sSpellRadiusStore.LookupEntry(8);
@@ -5379,28 +5366,25 @@ void SpellMgr::LoadSpellInfoCorrections()
                     spellInfo->Effects[0].Effect = 0;
                     break;
                 case 83565: // Quake
-                    spellInfo->Effects[0].RadiusEntry = sSpellRadiusStore.LookupEntry(28);
+                    spellInfo->Effects[0].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(28);
                     break;
                 case 84915: // Liquid Ice dmg
-                    spellInfo->Effects[0].RadiusEntry = sSpellRadiusStore.LookupEntry(8);
-                    spellInfo->Effects[1].RadiusEntry = sSpellRadiusStore.LookupEntry(8);
+                    spellInfo->Effects[0].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(8);
+                    spellInfo->Effects[1].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(8);
                     break;
                 case 84948: // Gravity Crush
-                    spellInfo->Effects[0].RadiusEntry = sSpellRadiusStore.LookupEntry(28);
-                    spellInfo->Effects[1].RadiusEntry = sSpellRadiusStore.LookupEntry(28);
-                    spellInfo->Effects[2].RadiusEntry = sSpellRadiusStore.LookupEntry(28);
+                    spellInfo->Effects[0].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(28);
+                    spellInfo->Effects[1].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(28);
+                    spellInfo->Effects[2].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(28);
                     break;
                 case 84913: // Lava Seed
-                    spellInfo->Effects[0].RadiusEntry = sSpellRadiusStore.LookupEntry(28);
+                    spellInfo->Effects[0].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(28);
                     break;
                 // ENDOF BASTION OF TWILIGHT SPELLS
                 //
                 // ZUL'GURUB SPELLS
                 //
                 // Venoxis
-                case 96489: // Toxic Explosion
-                    spellInfo->Effects[EFFECT_0].RadiusEntry = sSpellRadiusStore.LookupEntry(14);
-                    break;
                 case 96560: // Word of Hethiss
                     spellInfo->Effects[EFFECT_0].RadiusEntry = sSpellRadiusStore.LookupEntry(13);
                     break;
@@ -5445,9 +5429,6 @@ void SpellMgr::LoadSpellInfoCorrections()
                     break;
                 case 96909: // Wail of Sorrow
                     spellInfo->Effects[EFFECT_0].RadiusEntry = sSpellRadiusStore.LookupEntry(12);
-                    break;
-                case 96422: // Tears of Blood dmg
-                    spellInfo->Effects[EFFECT_0].RadiusEntry = sSpellRadiusStore.LookupEntry(32);
                     break;
                 case 97355: // Gaping Wound jump
                     spellInfo->Effects[EFFECT_0].TargetA = TARGET_UNIT_TARGET_ENEMY;
@@ -5514,9 +5495,6 @@ void SpellMgr::LoadSpellInfoCorrections()
                     spellInfo->Effects[EFFECT_0].RadiusEntry = sSpellRadiusStore.LookupEntry(10);
                     spellInfo->MaxAffectedTargets = 3;
                     break;
-                case 42630: // Fire Bomb dmg
-                    spellInfo->Effects[EFFECT_0].RadiusEntry = sSpellRadiusStore.LookupEntry(15);
-                    break;
                 case 43140: // Flame Breath
                     spellInfo->InterruptFlags &= ~SPELL_INTERRUPT_FLAG_INTERRUPT;
                     spellInfo->ChannelInterruptFlags[0] &= ~SPELL_INTERRUPT_FLAG_INTERRUPT;
@@ -5530,7 +5508,7 @@ void SpellMgr::LoadSpellInfoCorrections()
                     spellInfo->AttributesEx3 |= SPELL_ATTR3_STACK_FOR_DIFF_CASTERS;
                     break;
                 case 43095: // Creeping Paralysis
-                    spellInfo->Effects[EFFECT_0].RadiusEntry = sSpellRadiusStore.LookupEntry(12);
+                    spellInfo->Effects[EFFECT_0].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(12);
                     break;
                 case 43121: // Feather Storm
                     spellInfo->Effects[EFFECT_0].RadiusEntry = sSpellRadiusStore.LookupEntry(7);
@@ -5580,6 +5558,7 @@ void SpellMgr::LoadSpellInfoCorrections()
                     break;
                 case 102151: // Moonlance summon 1
                     spellInfo->Effects[EFFECT_0].RadiusEntry = sSpellRadiusStore.LookupEntry(EFFECT_RADIUS_5_YARDS);
+                    spellInfo->Effects[EFFECT_0].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(EFFECT_RADIUS_5_YARDS); // #970: TargetB DEST_CASTER_FRONT
                     break;
                 // Echo of Sylvanas
                 case 101397: // Death Grip aoe
@@ -5624,7 +5603,7 @@ void SpellMgr::LoadSpellInfoCorrections()
                     break;
                 case 101815: // Pulverize gobject
                     spellInfo->AttributesEx4 |= SPELL_ATTR4_TRIGGERED;
-                    spellInfo->Effects[EFFECT_0].RadiusEntry = sSpellRadiusStore.LookupEntry(EFFECT_RADIUS_20_YARDS);
+                    spellInfo->Effects[EFFECT_0].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(EFFECT_RADIUS_20_YARDS);
                     spellInfo->MaxAffectedTargets = 1;
                     break;
                 // Echo of Jaina
@@ -5676,6 +5655,16 @@ void SpellMgr::LoadSpellInfoCorrections()
                 case 107536: // Punishing Flame dmg
                     spellInfo->Effects[EFFECT_0].TargetB = TARGET_UNIT_SRC_AREA_ENEMY;
                     break;
+                // w104 hang: Drain Essence (channeled, 100 yd SRC_AREA_ENEMY) triggers 108610 per LAUNCH target
+                // (NeedsToBeTriggeredByCaster: channeled parent), and 108610 is itself a 100 yd area knockback, so one cast
+                // costs N^2 knockbacks. Peroth'arn's area also holds the pre-event Legion Demons (54500, faction 1620 is
+                // hostile to his 2387 -> valid CvC targets, Unit.cpp IsValidAttackTarget); with ~1100 of them alive the cast
+                // ran >5 min inside one Spell::cast. The encounter only ever drains players; restrict both to players
+                // (also narrows the grid search to the player container, Spell.cpp:2052).
+                case 104905: // Drain Essence (channel)
+                case 108610: // Drain Essence (knockback + Fel Decay removal)
+                    spellInfo->AttributesEx3 |= SPELL_ATTR3_ONLY_TARGET_PLAYERS;
+                    break;
                 // Queen Azshara
                 case 102478: // Ice Fling
                     spellInfo->MaxAffectedTargets = 1;
@@ -5691,7 +5680,7 @@ void SpellMgr::LoadSpellInfoCorrections()
                     break;
                 // Mannoroth
                 case 104648: // Nether Portal
-                    spellInfo->Effects[EFFECT_0].RadiusEntry = sSpellRadiusStore.LookupEntry(EFFECT_RADIUS_3_YARDS);
+                    spellInfo->Effects[EFFECT_0].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(EFFECT_RADIUS_3_YARDS);
                     break;
                 case 104678: // Debilitating Flay
                     spellInfo->AttributesEx3 |= SPELL_ATTR3_STACK_FOR_DIFF_CASTERS;
@@ -5758,9 +5747,9 @@ void SpellMgr::LoadSpellInfoCorrections()
                 case 103821: // Earthen Vortex
                     spellInfo->Effects[EFFECT_0].Effect = SPELL_EFFECT_APPLY_AURA;
                     spellInfo->Effects[EFFECT_0].ApplyAuraName = SPELL_AURA_MOD_STUN;
-                    spellInfo->Effects[EFFECT_0].RadiusEntry = sSpellRadiusStore.LookupEntry(EFFECT_RADIUS_60_YARDS);
+                    spellInfo->Effects[EFFECT_0].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(EFFECT_RADIUS_60_YARDS);
                     spellInfo->Effects[EFFECT_1].RadiusEntry = sSpellRadiusStore.LookupEntry(EFFECT_RADIUS_60_YARDS);
-                    spellInfo->Effects[EFFECT_2].RadiusEntry = sSpellRadiusStore.LookupEntry(EFFECT_RADIUS_60_YARDS);
+                    spellInfo->Effects[EFFECT_2].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(EFFECT_RADIUS_60_YARDS);
                     break;
                 case 103178: // Earths Vengeance dmg
                     spellInfo->DurationEntry = sSpellDurationStore.LookupEntry(618);
@@ -5938,7 +5927,7 @@ void SpellMgr::LoadSpellInfoCorrections()
                     spellInfo->AttributesCu |= SPELL_ATTR0_CU_CAN_STACK_FROM_DIFF_CASTERS;
                     break;
                 case 105241: // Absorb Blood
-                    spellInfo->Effects[EFFECT_0].RadiusEntry = sSpellRadiusStore.LookupEntry(26); // 4 yards
+                    spellInfo->Effects[EFFECT_0].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(26); // 4 yards
                     break;
                 case 105845: // Nuclear Blast
                     spellInfo->InterruptFlags = 0;
@@ -6145,7 +6134,7 @@ void SpellMgr::LoadSpellInfoCorrections()
                     spellInfo->Effects[EFFECT_0].Effect = 0;
                     break;
                 case 120027: // Burn
-                    spellInfo->Effects[EFFECT_0].RadiusEntry = sSpellRadiusStore.LookupEntry(EFFECT_RADIUS_10_YARDS);
+                    spellInfo->Effects[EFFECT_0].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(EFFECT_RADIUS_10_YARDS); // #970: the TargetB cone
                     break;
                 case 114874: // Potion of Brutish Force
                     spellInfo->Attributes &= ~SPELL_ATTR0_LEVEL_DAMAGE_CALCULATION;
@@ -6175,14 +6164,14 @@ void SpellMgr::LoadSpellInfoCorrections()
                 // GATE OF THE SETTING SUN
                 //
                 case 118787: // Resin Burst
-                    spellInfo->Effects[0].RadiusEntry = sSpellRadiusStore.LookupEntry(13);
+                    spellInfo->Effects[0].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(13);
                     break;
                 case 111671: // Battering Headbutt
                     spellInfo->Effects[EFFECT_1].Effect = 0;
                     spellInfo->Effects[EFFECT_2].TargetA = TARGET_UNIT_CASTER;
                     break;
                 case 124656: // Great wall corner B
-                    spellInfo->Effects[EFFECT_0].RadiusEntry = sSpellRadiusStore.LookupEntry(EFFECT_RADIUS_20_YARDS);
+                    spellInfo->Effects[EFFECT_0].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(EFFECT_RADIUS_20_YARDS);
                     break;
                 case 107078: // Viscous Fluid
                     spellInfo->AttributesEx &= ~SPELL_ATTR1_CHANNELED_1;
@@ -6320,7 +6309,7 @@ void SpellMgr::LoadSpellInfoCorrections()
                     break;
                 }
                 case 106267: // Hydrolance Pulse
-                    spellInfo->Effects[0].RadiusEntry = sSpellRadiusStore.LookupEntry(16);
+                    spellInfo->Effects[0].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(16);
                     break;
                 case 106113: // Touch of Nothingness
                     spellInfo->Effects[0].TargetA = TARGET_UNIT_TARGET_ENEMY;
@@ -6369,14 +6358,14 @@ void SpellMgr::LoadSpellInfoCorrections()
                     break;
                 case 106105: // Hydrolance Pulse
                 case 106104: // Hydrolance Pulse
-                    spellInfo->Effects[0].RadiusEntry = sSpellRadiusStore.LookupEntry(16);
+                    spellInfo->Effects[0].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(16);
                     break;
                 // ENDOF TEMPLE OF THE JADE SERPENT
                 //
                 // SCENARIOS:
                 //
                 case 131641: // Rain of Sha
-                    spellInfo->Effects[EFFECT_0].RadiusEntry = sSpellRadiusStore.LookupEntry(EFFECT_RADIUS_10_YARDS);
+                    spellInfo->Effects[EFFECT_0].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(EFFECT_RADIUS_10_YARDS);
                     break;
                 case 125510: // Speed of Jinja
                     spellInfo->Effects[EFFECT_0].Effect = 0;
@@ -6394,6 +6383,12 @@ void SpellMgr::LoadSpellInfoCorrections()
                     break;
                 case 133557: // Bombard damage
                     spellInfo->Attributes |= SPELL_ATTR0_LEVEL_DAMAGE_CALCULATION;
+                    spellInfo->Effects[EFFECT_0].RadiusEntry = spellInfo->Effects[EFFECT_0].MaxRadiusEntry; // #970: see 132715
+                    break;
+                case 132715: // Spike Bomb
+                    // #970: TargetA is an area with no radius of its own (0) and TargetB the same area with one. TC master selects
+                    // both targets; this core (like CPP) skips TargetB once TargetA selected the effect, so TargetA gets TargetB's radius.
+                    spellInfo->Effects[EFFECT_0].RadiusEntry = spellInfo->Effects[EFFECT_0].MaxRadiusEntry;
                     break;
                 case 122142: // Earth Shattering
                     spellInfo->Effects[EFFECT_1].Effect = 0;
@@ -6560,7 +6555,7 @@ void SpellMgr::LoadSpellInfoCorrections()
                     spellInfo->Effects[0].TargetA = TARGET_UNIT_CASTER;
                     break;
                 case 117558:
-                    spellInfo->Effects[0].RadiusEntry = sSpellRadiusStore.LookupEntry(13); // 10 yards
+                    spellInfo->Effects[0].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(13); // 10 yards
                     break;
                 case 117829: // Cowardice (DoT)
                     spellInfo->AttributesCu |= SPELL_ATTR0_CU_NEGATIVE;
@@ -6608,7 +6603,7 @@ void SpellMgr::LoadSpellInfoCorrections()
                     break;
                 case 116561: // Energized Tiles
                     spellInfo->Effects[EFFECT_0].TargetB = TARGET_UNIT_SRC_AREA_ENTRY;
-                    spellInfo->Effects[0].RadiusEntry = sSpellRadiusStore.LookupEntry(EFFECT_RADIUS_1_YARD);
+                    spellInfo->Effects[0].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(EFFECT_RADIUS_1_YARD);
                     break;
                 case 116510: // Explosion
                     spellInfo->Effects[EFFECT_1].TargetB = TARGET_UNIT_SRC_AREA_ALLY;
@@ -6643,27 +6638,28 @@ void SpellMgr::LoadSpellInfoCorrections()
                 // HEART OF FEAR
                 //
                 case 122336: // Sonic Ring
-                    spellInfo->Effects[0].RadiusEntry = sSpellRadiusStore.LookupEntry(EFFECT_RADIUS_0_5_YARDS);
-                    spellInfo->Effects[1].RadiusEntry = sSpellRadiusStore.LookupEntry(EFFECT_RADIUS_0_5_YARDS);
+                    spellInfo->Effects[0].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(EFFECT_RADIUS_0_5_YARDS);
+                    spellInfo->Effects[1].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(EFFECT_RADIUS_0_5_YARDS);
                     spellInfo->AttributesCu |= SPELL_ATTR0_CU_IGNORE_ARMOR;
                     break;
                 case 124673: // Sonic Pulse
-                    spellInfo->Effects[0].RadiusEntry = sSpellRadiusStore.LookupEntry(EFFECT_RADIUS_0_5_YARDS);
+                    spellInfo->Effects[0].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(EFFECT_RADIUS_0_5_YARDS);
                     spellInfo->AttributesCu |= SPELL_ATTR0_CU_IGNORE_ARMOR;
                     break;
                 case 123100: // Pheromones Switch
-                    spellInfo->Effects[0].RadiusEntry = sSpellRadiusStore.LookupEntry(EFFECT_RADIUS_3_5_YARDS);
+                    spellInfo->Effects[0].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(EFFECT_RADIUS_3_5_YARDS);
                     break;
                 case 122761: // exhale
                     spellInfo->MaxAffectedTargets = 1;
                     break;
                 case 121898: // Whirling blade
-                    spellInfo->Effects[0].RadiusEntry = sSpellRadiusStore.LookupEntry(EFFECT_RADIUS_8_YARDS);
+                    spellInfo->Effects[0].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(EFFECT_RADIUS_8_YARDS);
                     break;
                 case 123735: // Dread Scretch
                 case 125464: // Sha Energy
                     spellInfo->MaxAffectedTargets = 2;
                     spellInfo->Effects[EFFECT_0].TargetA = TARGET_UNIT_SRC_AREA_ENEMY;
+                    spellInfo->Effects[EFFECT_0].RadiusEntry = spellInfo->Effects[EFFECT_0].MaxRadiusEntry; // #970: the area moved to TargetA, so does its radius
                     break;
                 case 123471: // intensify
                 case 123470:
@@ -6697,13 +6693,13 @@ void SpellMgr::LoadSpellInfoCorrections()
                     break;
                 case 123596: // Dissonance Field
                     spellInfo->AttributesEx3 |= SPELL_ATTR3_ONLY_TARGET_PLAYERS;
-                    spellInfo->Effects[EFFECT_0].RadiusEntry = sSpellRadiusStore.LookupEntry(EFFECT_RADIUS_4_YARDS);
+                    spellInfo->Effects[EFFECT_0].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(EFFECT_RADIUS_4_YARDS);
                     break;
                 case 124845: // Calamity
                     spellInfo->AttributesEx3 |= SPELL_ATTR3_ONLY_TARGET_PLAYERS;
                     break;
                 case 124258: // Storm Unleashed Ride
-                    spellInfo->Effects[EFFECT_0].RadiusEntry = sSpellRadiusStore.LookupEntry(EFFECT_RADIUS_3_5_YARDS);
+                    spellInfo->Effects[EFFECT_0].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(EFFECT_RADIUS_3_5_YARDS);
                     break;
                 case 123430: // Ride vehicle legs
                     spellInfo->AttributesEx3 |= SPELL_ATTR3_STACK_FOR_DIFF_CASTERS;
@@ -6925,7 +6921,7 @@ void SpellMgr::LoadSpellInfoCorrections()
                 case 137261: // Lightning Storm(damage)
                     spellInfo->Effects[EFFECT_0].TargetA = SpellImplicitTargetInfo(TARGET_SRC_CASTER);
                     spellInfo->Effects[EFFECT_0].TargetB = SpellImplicitTargetInfo(TARGET_UNIT_SRC_AREA_ENEMY);
-                    spellInfo->Effects[EFFECT_0].RadiusEntry = sSpellRadiusStore.LookupEntry(EFFECT_RADIUS_500_YARDS);
+                    spellInfo->Effects[EFFECT_0].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(EFFECT_RADIUS_500_YARDS);
                     break;
                 case 137162: // Static Burst
                     spellInfo->RangeEntry = sSpellRangeStore.LookupEntry(5); // 40 yds
@@ -6950,7 +6946,7 @@ void SpellMgr::LoadSpellInfoCorrections()
                     spellInfo->Effects[EFFECT_0].TargetB = SpellImplicitTargetInfo(TARGET_UNIT_SRC_AREA_ENEMY);
                     break;
                 case 137390: // Shadowed Loa Spirit
-                    spellInfo->Effects[EFFECT_0].RadiusEntry = sSpellRadiusStore.LookupEntry(EFFECT_RADIUS_100_YARDS);
+                    spellInfo->Effects[EFFECT_0].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(EFFECT_RADIUS_100_YARDS);
                     break;
                 case 140636: // Conjure Elementals [missed implict]
                     spellInfo->Effects[EFFECT_0].TargetA = SpellImplicitTargetInfo(TARGET_UNIT_CASTER);
@@ -7080,6 +7076,7 @@ void SpellMgr::LoadSpellInfoCorrections()
                 case 136413: // Force Will
                     spellInfo->Effects[EFFECT_0].TargetA = TARGET_UNIT_CONE_ENEMY_110;
                     spellInfo->Effects[EFFECT_0].TargetB = 0;
+                    spellInfo->Effects[EFFECT_0].RadiusEntry = spellInfo->Effects[EFFECT_0].MaxRadiusEntry; // #970: the cone moved to TargetA, so does its radius
                     break;
                 case 112844: // Cocoon
                     spellInfo->DurationEntry = sSpellDurationStore.LookupEntry(8);
@@ -7518,7 +7515,7 @@ void SpellMgr::LoadSpellInfoCorrections()
                 case 147126: // Clump Check (unk 127)
                     spellInfo->Effects[EFFECT_0].TargetA = TARGET_SRC_CASTER;
                     spellInfo->Effects[EFFECT_0].TargetB = TARGET_UNIT_SRC_AREA_ENEMY;
-                    spellInfo->Effects[EFFECT_0].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(EFFECT_RADIUS_50000_YARDS);
+                    spellInfo->Effects[EFFECT_0].MaxRadiusEntry = sSpellRadiusStore.LookupEntry(EFFECT_RADIUS_100_YARDS); // #970: was 50000 yd, never read while RadiusEntry won
                     spellInfo->Effects[EFFECT_0].RadiusEntry = sSpellRadiusStore.LookupEntry(EFFECT_RADIUS_100_YARDS);
                     spellInfo->Effects[EFFECT_0].TriggerSpell = 0;
                     break;
@@ -7823,9 +7820,6 @@ void SpellMgr::LoadSpellInfoCorrections()
                 case 110790: // Cloak of Shadows
                     spellInfo->AttributesEx |= SPELL_ATTR1_DISPEL_AURAS_ON_IMMUNITY;
                     break;
-                case 119607: // Renewing Mist TODO: RadiusEntry > MaxRadiusEntry may be fix this in another way?
-                    spellInfo->Effects[EFFECT_1].RadiusEntry = spellInfo->Effects[EFFECT_1].MaxRadiusEntry;
-                    break;
                 case 80240:  // Havoc
                     spellInfo->Effects[EFFECT_1].SpellClassMask[1] |= 0x200;    // Needs for Curse of the Elements
                     break;
@@ -8028,11 +8022,6 @@ void SpellMgr::LoadSpellInfoCorrections()
                 case 57544: // Ashbringer
                     spellInfo->AttributesEx2 |= SPELL_ATTR2_CAN_TARGET_NOT_IN_LOS; // These should target GameObjects at destination, when cast from various angles dest might end up being inside their model and the cast will fail
                     break;
-                case 147500: // Stomp
-                case 147512: // Stomp
-                    spellInfo->Effects[EFFECT_0].RadiusEntry = sSpellRadiusStore.LookupEntry(EFFECT_RADIUS_10_YARDS);
-                    spellInfo->Effects[EFFECT_1].RadiusEntry = sSpellRadiusStore.LookupEntry(EFFECT_RADIUS_10_YARDS);
-                    break;
                 case 148429: // Fire-Watcher's Oath
                     spellInfo->ProcChance = 100; // 5.4.8 hotfix
                     spellInfo->AuraInterruptFlags[0] &= ~AURA_INTERRUPT_FLAG_MOUNT;
@@ -8078,9 +8067,6 @@ void SpellMgr::LoadSpellInfoCorrections()
                     spellInfo->CastTimeEntry = sSpellCastTimesStore.LookupEntry(4);
                     spellInfo->RangeEntry = sSpellRangeStore.LookupEntry(1);
                     break;
-                case 102207: // Summon Living Air (Wandering Isle - Fanning the Flames)
-                    spellInfo->Effects[EFFECT_0].TargetA = SpellImplicitTargetInfo(TARGET_DEST_TARGET_RANDOM);
-                    break;
                 default:
                     break;
             }
@@ -8114,7 +8100,7 @@ void SpellMgr::LoadSpellInfoCorrections()
     if (SummonPropertiesEntry* properties = const_cast<SummonPropertiesEntry*>(sSummonPropertiesStore.LookupEntry(647))) // 52893
         properties->Type = SUMMON_TYPE_TOTEM;
 
-    TC_LOG_INFO("server.loading", ">> Loaded SpellInfo corrections in {} ms", GetMSTimeDiffToNow(oldMSTime));
+    TC_LOG_INFO("server.loading", ">> Loaded SpellInfo corrections in %u ms", GetMSTimeDiffToNow(oldMSTime));
 }
 
 void SpellMgr::LoadItemSpellsCorrections()

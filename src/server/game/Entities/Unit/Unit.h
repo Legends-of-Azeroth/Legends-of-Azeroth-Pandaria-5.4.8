@@ -19,7 +19,6 @@
 #define SF_UNIT_H
 
 #include "AbstractFollower.h"
-#include "CharmInfo.h"
 #include "DBCStructure.h"
 #include "EventProcessor.h"
 #include "FunctionProcessor.h"
@@ -794,7 +793,205 @@ enum CurrentSpellTypes
 #define CURRENT_FIRST_NON_MELEE_SPELL 1
 #define CURRENT_MAX_SPELL             4
 
+struct GlobalCooldown
+{
+    explicit GlobalCooldown(uint32 _dur = 0, uint32 _time = 0) : duration(_dur), cast_time(_time)
+    { }
+
+    uint32 duration;
+    uint32 cast_time;
+};
+
+typedef std::unordered_map<uint32 /*category*/, GlobalCooldown> GlobalCooldownList;
+
+class GlobalCooldownMgr                                     // Shared by Player and CharmInfo
+{
+    public:
+    GlobalCooldownMgr()
+    { }
+
+    public:
+    bool HasGlobalCooldown(SpellInfo const* spellInfo) const;
+    void AddGlobalCooldown(SpellInfo const* spellInfo, uint32 gcd);
+    void CancelGlobalCooldown(SpellInfo const* spellInfo);
+
+    private:
+    GlobalCooldownList m_GlobalCooldowns;
+};
+
+enum ActiveStates
+{
+    ACT_PASSIVE = 0x01,                                    // 0x01 - passive
+    ACT_DISABLED = 0x81,                                    // 0x80 - castable
+    ACT_ENABLED = 0xC1,                                    // 0x40 | 0x80 - auto cast + castable
+    ACT_COMMAND = 0x07,                                    // 0x01 | 0x02 | 0x04
+    ACT_REACTION = 0x06,                                    // 0x02 | 0x04
+    ACT_DECIDE = 0x00                                     // custom
+};
+
+enum ReactStates
+{
+    REACT_PASSIVE = 0,
+    REACT_DEFENSIVE = 1,
+    REACT_AGGRESSIVE = 2,
+    REACT_ASSIST = 3
+};
+
+enum CommandStates
+{
+    COMMAND_STAY = 0,
+    COMMAND_FOLLOW = 1,
+    COMMAND_ATTACK = 2,
+    COMMAND_ABANDON = 3,
+    COMMAND_MOVE_TO = 4
+};
+
+#define UNIT_ACTION_BUTTON_ACTION(X) (uint32(X) & 0x00FFFFFF)
+#define UNIT_ACTION_BUTTON_TYPE(X)   ((uint32(X) & 0xFF000000) >> 24)
+#define MAKE_UNIT_ACTION_BUTTON(A, T) (uint32(A) | (uint32(T) << 24))
+
+struct UnitActionBarEntry
+{
+    UnitActionBarEntry() : packedData(uint32(ACT_DISABLED) << 24)
+    { }
+
+    uint32 packedData;
+
+    // helper
+    ActiveStates GetType() const
+    {
+        return ActiveStates(UNIT_ACTION_BUTTON_TYPE(packedData));
+    }
+    uint32 GetAction() const
+    {
+        return UNIT_ACTION_BUTTON_ACTION(packedData);
+    }
+    bool IsActionBarForSpell() const
+    {
+        ActiveStates Type = GetType();
+        return Type == ACT_DISABLED || Type == ACT_ENABLED || Type == ACT_PASSIVE;
+    }
+
+    void SetActionAndType(uint32 action, ActiveStates type)
+    {
+        packedData = MAKE_UNIT_ACTION_BUTTON(action, type);
+    }
+
+    void SetType(ActiveStates type)
+    {
+        packedData = MAKE_UNIT_ACTION_BUTTON(UNIT_ACTION_BUTTON_ACTION(packedData), type);
+    }
+
+    void SetAction(uint32 action)
+    {
+        packedData = (packedData & 0xFF000000) | UNIT_ACTION_BUTTON_ACTION(action);
+    }
+};
+
 typedef std::list<Player*> SharedVisionList;
+
+enum CharmType
+{
+    CHARM_TYPE_CHARM,
+    CHARM_TYPE_POSSESS,
+    CHARM_TYPE_VEHICLE,
+    CHARM_TYPE_CONVERT
+};
+
+typedef UnitActionBarEntry CharmSpellInfo;
+
+enum ActionBarIndex
+{
+    ACTION_BAR_INDEX_START = 0,
+    ACTION_BAR_INDEX_PET_SPELL_START = 3,
+    ACTION_BAR_INDEX_PET_SPELL_END = 7,
+    ACTION_BAR_INDEX_END = 10
+};
+
+#define MAX_UNIT_ACTION_BAR_INDEX (ACTION_BAR_INDEX_END-ACTION_BAR_INDEX_START)
+
+struct TC_GAME_API CharmInfo
+{
+    public:
+        explicit CharmInfo(Unit* unit);
+        ~CharmInfo();
+        void RestoreState();
+        uint32 GetPetNumber() const { return _petnumber; }
+        void SetPetNumber(uint32 petnumber, bool statwindow);
+
+        void SetCommandState(CommandStates st) { _CommandState = st; }
+        CommandStates GetCommandState() const { return _CommandState; }
+        bool HasCommandState(CommandStates state) const { return (_CommandState == state); }
+
+        void InitPossessCreateSpells();
+        void InitCharmCreateSpells();
+        void InitPetActionBar();
+        void InitEmptyActionBar(bool withAttack = true);
+
+        //return true if successful
+        bool AddSpellToActionBar(SpellInfo const* spellInfo, ActiveStates newstate = ACT_DECIDE, uint8 preferredSlot = 0);
+        bool RemoveSpellFromActionBar(uint32 spell_id);
+        void LoadPetActionBar(const std::string& data);
+        void BuildActionBar(WorldPacket* data);
+        void SetSpellAutocast(SpellInfo const* spellInfo, bool state);
+        void SetActionBar(uint8 index, uint32 spellOrAction, ActiveStates type)
+        {
+            PetActionBar [index].SetActionAndType(spellOrAction, type);
+        }
+        UnitActionBarEntry const* GetActionBarEntry(uint8 index) const
+        {
+            return &(PetActionBar [index]);
+        }
+
+        void ToggleCreatureAutocast(SpellInfo const* spellInfo, bool apply);
+
+        CharmSpellInfo* GetCharmSpell(uint8 index)
+        {
+            return &(_charmspells [index]);
+        }
+
+        GlobalCooldownMgr& GetGlobalCooldownMgr()
+        {
+            return m_GlobalCooldownMgr;
+        }
+
+        void SetIsCommandAttack(bool val);
+        bool IsCommandAttack();
+        void SetIsCommandFollow(bool val);
+        bool IsCommandFollow();
+        void SetIsAtStay(bool val);
+        bool IsAtStay();
+        void SetIsFollowing(bool val);
+        bool IsFollowing();
+        void SetIsReturning(bool val);
+        bool IsReturning();
+        void SaveStayPosition();
+        void SaveStayPosition(float x, float y, float z);
+        void GetStayPosition(float &x, float &y, float &z);
+
+    private:
+
+        Unit* _unit;
+        UnitActionBarEntry PetActionBar [MAX_UNIT_ACTION_BAR_INDEX];
+        CharmSpellInfo _charmspells [4];
+        CommandStates _CommandState;
+        uint32 _petnumber;
+        bool _barInit;
+
+        //for restoration after charmed
+        ReactStates     _oldReactState;
+
+        bool _isCommandAttack;
+        bool _isCommandFollow;
+        bool _isAtStay;
+        bool _isFollowing;
+        bool _isReturning;
+        float _stayX;
+        float _stayY;
+        float _stayZ;
+
+        GlobalCooldownMgr m_GlobalCooldownMgr;
+};
 
 // for clearing special attacks
 #define REACTIVE_TIMER_START 4000
@@ -980,6 +1177,7 @@ public:
     {
         return m_attackers;
     }
+    bool GetMeleeAttackPoint(Unit* attacker, Position& pos);
     bool isAttackingPlayer() const;
     Unit* GetVictim() const
     {
@@ -1742,7 +1940,9 @@ public:
 
     AuraEffectList const& GetAuraEffectsByType(AuraType type) const
     {
-        return m_modAuras [type];
+        if (AuraEffectList* effects = FindModAuras(type))
+            return *effects;
+        return s_emptyAuraEffectList;
     }
 
     AuraEffect* GetAuraEffect(uint32 spellId, uint8 effIndex, uint64 casterGUID = 0) const;
@@ -2024,7 +2224,7 @@ public:
     // DynamicObject management
     void _RegisterDynObject(DynamicObject* dynObj);
     void _UnregisterDynObject(DynamicObject* dynObj);
-    DynamicObject* GetDynObject(uint32 spellId) const;
+    DynamicObject* GetDynObject(uint32 spellId);
     int32 CountDynObject(uint32 spellId);
     void GetDynObjectList(std::list<DynamicObject*> &list, uint32 spellId);
     void RemoveDynObject(uint32 spellId);
@@ -2050,7 +2250,7 @@ public:
     void RemoveAllGameObjects();
 
     uint32 CalculateDamage(WeaponAttackType attType, bool normalized, bool addTotalPct);
-    float GetAPMultiplier(WeaponAttackType attType, bool normalized) const;
+    float GetAPMultiplier(WeaponAttackType attType, bool normalized);
     void ModifyAuraState(AuraStateType flag, bool apply);
     uint32 BuildAuraStateUpdateForTarget(Unit* target) const;
     bool HasAuraState(AuraStateType flag, SpellInfo const* spellProto = NULL, Unit const* Caster = NULL) const;
@@ -2121,17 +2321,18 @@ public:
 
     void FollowerAdded(AbstractFollower* follower) { _followers.insert(follower); }
     void FollowerRemoved(AbstractFollower* follower) { _followers.erase(follower); }
+    void RemoveAllFollowers();
     static Unit* GetUnit(WorldObject& object, ObjectGuid guid);
     static Player* GetPlayer(WorldObject& object, ObjectGuid guid);
     static Creature* GetCreature(WorldObject& object, ObjectGuid guid);
 
     MotionMaster* GetMotionMaster()
     {
-        return i_motionMaster.get();
+        return i_motionMaster;
     }
     const MotionMaster* GetMotionMaster() const
     {
-        return i_motionMaster.get();
+        return i_motionMaster;
     }
 
     bool IsStopped() const { return !(HasUnitState(UNIT_STATE_MOVING)); }
@@ -2320,7 +2521,7 @@ public:
     void OnRelocated();
 
     // Movement info
-    std::unique_ptr<Movement::MoveSpline> movespline;
+    Movement::MoveSpline* movespline;
 
     // real time client control status of this unit (possess effects, vehicles and similar). For example, if this unit is a player temporarily under fear, it will return false.
     bool IsMovedByClient() const { return GetGameClientMovingMe() != nullptr; }
@@ -2367,16 +2568,23 @@ public:
 
     float GetTotalAuraEffectValue(AuraType type) const
     {
-        auto it = m_totalAuraEffectValue.find(type);
+        auto it = std::lower_bound(m_totalAuraEffectValue.begin(), m_totalAuraEffectValue.end(), type,
+            [](std::pair<AuraType, float> const& entry, AuraType key) { return entry.first < key; });
 
-        if (it == m_totalAuraEffectValue.end())
+        if (it == m_totalAuraEffectValue.end() || it->first != type)
             return 0.0f;
         return it->second;
     }
 
     void SetTotalAuraEffectValue(AuraType type, float val)
     {
-        m_totalAuraEffectValue[type] = val;
+        auto it = std::lower_bound(m_totalAuraEffectValue.begin(), m_totalAuraEffectValue.end(), type,
+            [](std::pair<AuraType, float> const& entry, AuraType key) { return entry.first < key; });
+
+        if (it != m_totalAuraEffectValue.end() && it->first == type)
+            it->second = val;
+        else
+            m_totalAuraEffectValue.insert(it, std::make_pair(type, val));
     }
 
     bool VisualizePathfinding = false;
@@ -2446,11 +2654,38 @@ protected:
     AuraMap::iterator m_auraUpdateIterator;
     uint32 m_removedAurasCount;
 
-    AuraEffectList m_modAuras [TOTAL_AURAS];
+    // #924: one list per aura type, created on first use and kept until the unit is destroyed (so references handed out
+    // by GetAuraEffectsByType stay valid). MSVC's std::list allocates its sentinel node when constructed, so the former
+    // inline array of 438 lists cost every creature ~7 KB of object size plus 438 heap blocks, used or not. The list
+    // pointers sit in chunks of 32 that are also created on first use: 14 chunk pointers (112 bytes) per unit instead of
+    // 438 list pointers (3.5 KB); most units only ever use a few aura types.
+    static constexpr size_t MOD_AURA_CHUNK = 32;
+    static constexpr size_t MOD_AURA_CHUNKS = (TOTAL_AURAS + MOD_AURA_CHUNK - 1) / MOD_AURA_CHUNK;
+    typedef std::array<std::unique_ptr<AuraEffectList>, MOD_AURA_CHUNK> ModAuraChunk;
+    std::array<std::unique_ptr<ModAuraChunk>, MOD_AURA_CHUNKS> m_modAuras;
+    static AuraEffectList const s_emptyAuraEffectList;
+
+    AuraEffectList* FindModAuras(AuraType type) const
+    {
+        std::unique_ptr<ModAuraChunk> const& chunk = m_modAuras[type / MOD_AURA_CHUNK];
+        return chunk ? (*chunk)[type % MOD_AURA_CHUNK].get() : nullptr;
+    }
+
+    AuraEffectList& ModAurasFor(AuraType type)
+    {
+        std::unique_ptr<ModAuraChunk>& chunk = m_modAuras[type / MOD_AURA_CHUNK];
+        if (!chunk)
+            chunk = std::make_unique<ModAuraChunk>();
+        std::unique_ptr<AuraEffectList>& effects = (*chunk)[type % MOD_AURA_CHUNK];
+        if (!effects)
+            effects = std::make_unique<AuraEffectList>();
+        return *effects;
+    }
     AuraApplicationList m_interruptableAuras;             // auras which have interrupt mask applied on unit
     AuraStateAurasMap m_auraStateAuras;        // Used for improve performance of aura state checks on aura apply/remove
     std::map<uint32, AuraList> m_boundAuras;
-    std::map<AuraType, float> m_totalAuraEffectValue;
+    // #924: sorted by aura type; a std::map cost every unit 11 heap blocks for its ~10 default entries.
+    std::vector<std::pair<AuraType, float>> m_totalAuraEffectValue;
     flag64 m_interruptMask;
 
     float m_auraModifiersGroup [UNIT_MOD_END] [MODIFIER_TYPE_END];
@@ -2463,7 +2698,7 @@ protected:
     CharmInfo* m_charmInfo;
     SharedVisionList m_sharedVision;
 
-    std::unique_ptr<MotionMaster> i_motionMaster;
+    MotionMaster* i_motionMaster;
 
     uint32 m_reactiveTimer [MAX_REACTIVE];
     uint32 m_regenTimer;
@@ -2547,8 +2782,14 @@ private:
 
     int32 _damageTrackingTimer = 0;
 
-    std::array<uint32, DAMAGE_TRACKING_PERIOD> _playerDamageTaken;
-    std::array<uint32, DAMAGE_TRACKING_PERIOD> _npcDamageTaken;
+    // #924: allocated on the first damage taken (most units never take any); value-initialised, so the history also starts
+    // at zero (the former inline arrays were never initialised).
+    struct DamageTakenHistory
+    {
+        std::array<uint32, DAMAGE_TRACKING_PERIOD> player{};
+        std::array<uint32, DAMAGE_TRACKING_PERIOD> npc{};
+    };
+    std::unique_ptr<DamageTakenHistory> _damageTaken;
 
     // used to track total damage each player has made to the unit
     std::map<uint64, uint32> _playerTotalDamage;

@@ -39,6 +39,7 @@
 #include "AchievementMgr.h"
 #include "SocialMgr.h"
 #include "Config.h"
+#include "BattlegroundAnyLevel.h"  // #702 P4 (#831): Battleground.AnyLevel.* (off by default)
 #include <filesystem>
 
 Roll::Roll(ObjectGuid lootGuid, LootItem const& li) : lootGUID(lootGuid), itemid(li.itemid),
@@ -88,6 +89,10 @@ Group::~Group()
     // it is undefined whether objectmgr (which stores the groups) or instancesavemgr
     // will be unloaded first so we must be prepared for both cases
     // this may unload some instance saves
+    // #766 (w32 shutdown crash, Crashes/Archive_worldserver.exe_[10-10_22-39-31]): GroupMgr's static destructor runs after
+    // MapManager's, and InstanceSave::UnloadIfEmpty -> sMapMgr->FindMap read the destroyed map container. Once the world
+    // has stopped the process is exiting and this bookkeeping is in-memory only, so skip it.
+    if (!World::IsStopped())
     for (uint8 i = 0; i < MAX_DIFFICULTY; ++i)
         for (BoundInstancesMap::iterator itr2 = m_boundInstances[i].begin(); itr2 != m_boundInstances[i].end(); ++itr2)
             itr2->second.save->RemoveGroup(this);
@@ -214,13 +219,13 @@ void Group::LoadGroupFromDB(Field* fields)
     m_slot = GroupSlot(fields[18].GetUInt8());
     if (m_slot >= GroupSlot::Max)
     {
-        TC_LOG_ERROR("shitlog", "Group::LoadGroupFromDB invalid group slot ({}) for group {}", fields[13].GetUInt8(), m_dbStoreId);
+        TC_LOG_ERROR("shitlog", "Group::LoadGroupFromDB invalid group slot (%u) for group %u", fields[13].GetUInt8(), m_dbStoreId);
         m_slot = GroupSlot::Original;
     }
     if (m_slot == GroupSlot::Original && isLFGGroup())
-        TC_LOG_ERROR("shitlog", "Group::LoadGroupFromDB group is original group but it is lfg group {}", m_dbStoreId);
+        TC_LOG_ERROR("shitlog", "Group::LoadGroupFromDB group is original group but it is lfg group %u", m_dbStoreId);
     if (m_slot == GroupSlot::Instance && !isLFGGroup()) // Only lfg groups are stored to db
-        TC_LOG_ERROR("shitlog", "Group::LoadGroupFromDB group is instance group but it is not lfg group {}", m_dbStoreId);
+        TC_LOG_ERROR("shitlog", "Group::LoadGroupFromDB group is instance group but it is not lfg group %u", m_dbStoreId);
 }
 
 void Group::LoadMemberFromDB(ObjectGuid::LowType guidLow, uint8 memberFlags, uint8 subgroup, uint8 roles)
@@ -241,6 +246,7 @@ void Group::LoadMemberFromDB(ObjectGuid::LowType guidLow, uint8 memberFlags, uin
     member.group = subgroup;
     member.flags = memberFlags;
     member.roles = roles;
+    member.readyCheckHasResponded = false;  // #142 L7: uninitialised here, a garbage `true` ended every ready check after the first confirm
 
     m_memberSlots.push_back(member);
 
@@ -254,7 +260,7 @@ void Group::LoadMemberFromDB(ObjectGuid::LowType guidLow, uint8 memberFlags, uin
 void Group::SaveRolesToDB()
 {
     for (member_witerator itr = m_memberSlots.begin(); itr != m_memberSlots.end(); ++itr)
-        CharacterDatabase.PExecute("UPDATE group_member SET roles='{}' WHERE guid='{}' AND memberGuid='{}'", itr->roles, m_dbStoreId, itr->guid.GetCounter());
+        CharacterDatabase.PExecute("UPDATE group_member SET roles='%u' WHERE guid='%u' AND memberGuid='%u'", itr->roles, m_dbStoreId, itr->guid.GetCounter());
 }
 
 void Group::ChangeFlagEveryoneAssistant(bool apply)
@@ -437,6 +443,7 @@ bool Group::AddMember(Player* player)
     member.group     = subGroup;
     member.flags     = 0;
     member.roles     = 0;
+    member.readyCheckHasResponded = false;  // #142 L7: see LoadMemberFromDB
     m_memberSlots.push_back(member);
 
     SubGroupCounterIncrease(subGroup);
@@ -445,7 +452,7 @@ bool Group::AddMember(Player* player)
 
     if (player->GetGroup(m_slot))
     {
-        TC_LOG_ERROR("shitlog", "Group::AddMember player {} already in group of this type ({})", player->GetSession()->GetPlayerInfo().c_str(), uint32(m_slot));
+        TC_LOG_ERROR("shitlog", "Group::AddMember player %s already in group of this type (%u)", player->GetSession()->GetPlayerInfo().c_str(), uint32(m_slot));
         return false;
     }
 
@@ -487,18 +494,18 @@ bool Group::AddMember(Player* player)
         player->ResetInstances(INSTANCE_RESET_GROUP_JOIN, false);
         player->ResetInstances(INSTANCE_RESET_GROUP_JOIN, true);
 
-        if (player->GetLevel() >= LEVELREQUIREMENT_HEROIC)
+        // #811: every joining member takes the group's difficulty, as in AC Group::AddMember (Group.cpp:506-515). The old
+        // level >= LEVELREQUIREMENT_HEROIC gate left low-level members on their own saved difficulty, so a level-36 bot with a
+        // saved HEROIC difficulty failed the heroic access requirement while its group entered on normal.
+        if (player->GetDungeonDifficulty() != GetDungeonDifficulty())
         {
-            if (player->GetDungeonDifficulty() != GetDungeonDifficulty())
-            {
-                player->SetDungeonDifficulty(GetDungeonDifficulty());
-                player->SendDungeonDifficulty(GetDungeonDifficulty());
-            }
-            if (player->GetRaidDifficulty() != GetRaidDifficulty())
-            {
-                player->SetRaidDifficulty(GetRaidDifficulty());
-                player->SendRaidDifficulty(GetRaidDifficulty());
-            }
+            player->SetDungeonDifficulty(GetDungeonDifficulty());
+            player->SendDungeonDifficulty(GetDungeonDifficulty());
+        }
+        if (player->GetRaidDifficulty() != GetRaidDifficulty())
+        {
+            player->SetRaidDifficulty(GetRaidDifficulty());
+            player->SendRaidDifficulty(GetRaidDifficulty());
         }
     }
     player->SetGroupUpdateFlag(GROUP_UPDATE_FULL);
@@ -896,7 +903,7 @@ static void BuildStartLootRollPacket(WorldPacket& data, uint32 countDown, uint32
 
 void Group::SendLootStartRoll(uint32 countDown, uint32 mapid, Roll const& roll)
 {
-    WorldPacket data(SMSG_START_LOOT_ROLL);
+    WorldPacket data(SMSG_LOOT_START_ROLL);
 
     BuildStartLootRollPacket(data, countDown, mapid, roll, true);
 
@@ -911,7 +918,7 @@ void Group::SendLootStartRollToPlayer(uint32 countDown, uint32 mapId, Player* pl
     if (!player)
         return;
 
-    WorldPacket data(SMSG_START_LOOT_ROLL);
+    WorldPacket data(SMSG_LOOT_START_ROLL);
     BuildStartLootRollPacket(data, countDown, mapId, roll, canNeed);
     player->GetSession()->SendPacket(&data);
 }
@@ -1247,7 +1254,7 @@ void Group::GroupLoot(Loot* loot, WorldObject* pLootedObject)
         item = sObjectMgr->GetItemTemplate(i->itemid);
         if (!item)
         {
-            //TC_LOG_DEBUG("misc", "Group::GroupLoot: missing item prototype for item with id: {}", i->itemid);
+            //TC_LOG_DEBUG("misc", "Group::GroupLoot: missing item prototype for item with id: %d", i->itemid);
             continue;
         }
 
@@ -1333,7 +1340,7 @@ void Group::GroupLoot(Loot* loot, WorldObject* pLootedObject)
         item = sObjectMgr->GetItemTemplate(i->itemid);
         if (!item)
         {
-            //TC_LOG_DEBUG("misc", "Group::GroupLoot: missing item prototype for item with id: {}", i->itemid);
+            //TC_LOG_DEBUG("misc", "Group::GroupLoot: missing item prototype for item with id: %d", i->itemid);
             continue;
         }
 
@@ -2517,7 +2524,8 @@ GroupJoinBattlegroundResult Group::CanJoinBattlegroundQueue(Battleground const* 
     if (!reference)
         return ERR_BATTLEGROUND_JOIN_FAILED;
 
-    PvPDifficultyEntry const* bracketEntry = sDBCManager.GetBattlegroundBracketByLevel(bgOrTemplate->GetMapId(), reference->GetLevel());
+    // #702 P4: Battleground.AnyLevel bracket fallback (off by default = the stock lookup); arenas never get one
+    PvPDifficultyEntry const* bracketEntry = BattlegroundAnyLevel::GetBracketByLevel(bgOrTemplate, bgOrTemplate->GetMapId(), reference->GetLevel());
     if (!bracketEntry)
         return ERR_BATTLEGROUND_JOIN_FAILED;
 
@@ -2537,7 +2545,7 @@ GroupJoinBattlegroundResult Group::CanJoinBattlegroundQueue(Battleground const* 
         if (member->GetTeam() != team)
             return ERR_BATTLEGROUND_JOIN_TIMED_OUT;
         // not in the same battleground level braket, don't let join
-        PvPDifficultyEntry const* memberBracketEntry = sDBCManager.GetBattlegroundBracketByLevel(bracketEntry->MapID, member->GetLevel());
+        PvPDifficultyEntry const* memberBracketEntry = BattlegroundAnyLevel::GetBracketByLevel(bgOrTemplate, bracketEntry->MapID, member->GetLevel());
         if (memberBracketEntry != bracketEntry)
             return ERR_BATTLEGROUND_JOIN_RANGE_INDEX;
         // don't let join if someone from the group is already in that bg queue
@@ -2816,7 +2824,7 @@ InstanceGroupBind* Group::BindToInstance(InstanceSave* save, bool permanent, boo
     bind.save = save;
     bind.perm = permanent;
     if (!load)
-        TC_LOG_DEBUG("maps", "Group::BindToInstance: Group (guid: {}, storage id: {}) is now bound to map {}, instance {}, difficulty {}",
+        TC_LOG_DEBUG("maps", "Group::BindToInstance: Group (guid: %u, storage id: %u) is now bound to map %d, instance %d, difficulty %d",
         GetGUID().GetCounter(), m_dbStoreId, save->GetMapId(), save->GetInstanceId(), save->GetDifficulty());
 
     return &bind;
@@ -2859,7 +2867,7 @@ void Group::BroadcastGroupUpdate(void)
         {
             pp->ForceValuesUpdateAtIndex(UNIT_FIELD_BYTES_2);
             pp->ForceValuesUpdateAtIndex(UNIT_FIELD_FACTION_TEMPLATE);
-            TC_LOG_DEBUG("misc", "-- Forced group value update for '{}'", pp->GetName().c_str());
+            TC_LOG_DEBUG("misc", "-- Forced group value update for '%s'", pp->GetName().c_str());
         }
     }
 }
@@ -3796,12 +3804,12 @@ std::string Group::GetPlayerTalentString(Player const* player)
     std::string activeStr, secondaryStr;
 
     if (auto entry = sChrSpecializationStore.LookupEntry(player->GetTalentSpecialization(active)))
-        activeStr = entry->Name[0];
+        activeStr = entry->Name;
     else
         activeStr = std::to_string(active);
 
     if (auto entry = sChrSpecializationStore.LookupEntry(player->GetTalentSpecialization(secondary)))
-        secondaryStr = entry->Name[0];
+        secondaryStr = entry->Name;
     else
         secondaryStr = std::to_string(secondary);
 

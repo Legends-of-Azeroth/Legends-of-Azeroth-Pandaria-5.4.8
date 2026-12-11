@@ -35,6 +35,8 @@
 #include "SceneMgr.h"
 #include "VignetteMgr.h"
 
+#include <deque>
+#include <memory>
 #include <string>
 #include <vector>
 #include <boost/dynamic_bitset.hpp>
@@ -826,7 +828,12 @@ enum TeleportToOptions
     TELE_TO_NOT_LEAVE_COMBAT = 0x04,
     TELE_TO_NOT_UNSUMMON_PET = 0x08,
     TELE_TO_SPELL = 0x10,
-    TELE_TO_TRANSPORT_TELEPORT = 0x20
+    TELE_TO_TRANSPORT_TELEPORT = 0x20,
+    // issue #101: keep the taxi/flight state across a teleport. Used by the cross-map taxi hop in
+    // TaxiHandler (and by the bot module's copy of it). Without it the flight generator was left
+    // dangling after the map change, which is what made a gryphon appear in mid-air and fall, and
+    // eventually crashed the worldserver.
+    TELE_TO_NOT_LEAVE_TAXI = 0x40
 };
 
 /// Type of environmental damages
@@ -1311,7 +1318,7 @@ class TC_GAME_API Player : public Unit, public GridObject<Player>
 
     PlayerSocial *GetSocial()
     {
-        return m_social;
+        return m_social.get();
     }
 
     PlayerTaxi m_taxi;
@@ -1737,6 +1744,7 @@ class TC_GAME_API Player : public Unit, public GridObject<Player>
     void RemoveActiveQuest(uint32 quest_id, bool update = true, bool removeFromQuestLog = false);
     void RemoveRewardedQuest(uint32 quest_id, bool update = true);
     void SendQuestUpdate(uint32 questId);
+    void SendConditionalQuestPOIUpdate();
     void DestroyQuestItems(uint32 questId);
 
     void SetDailyQuestStatus(uint32 quest_id);
@@ -2216,14 +2224,6 @@ public:
     void UpdatePvP(bool state);
     void UpdateZone(uint32 newZone, uint32 newArea);
     void UpdateArea(uint32 newArea);
-
-#ifdef VALE_PHASE
-    // Vale of Eternal Blossoms pre-5.4 / 5.4 phase toggle
-    void SetValeDestroyed(bool destroyed);
-    void ApplyValePhase(bool update = true);
-    void UpdateValeMusic(bool force = false);
-#endif
-
     void SetNeedsZoneUpdate(bool needsUpdate) { m_needsZoneUpdate = needsUpdate; }
 
     void UpdateZoneDependentAuras(uint32 zone_id);    // zones
@@ -2886,6 +2886,9 @@ public:
     void UpdateVisibilityOf(T* target, UpdateData& data, std::set<Unit*>& visibleNow);
     void UpdatePhasing();
     void PlayerSendSetPhaseShift(std::set<uint32> const& phaseIds);
+    // #72 perf: set by WorldObject::UpdateAreaAndZonePhase when the old code would have stripped the default phase 169
+    // until the next Player::Update; WorldSession::SendSetPhaseShift then leaves 169 out of this player's own phase set
+    bool m_hidePhase169FromClient = false;
 
     uint8 m_forced_speed_changes [MAX_MOVE_TYPE];
 
@@ -3493,17 +3496,9 @@ protected:
     RewardedQuestSet m_RewardedQuests;
     QuestStatusSaveMap m_RewardedQuestsSave;
 
-#ifdef VALE_PHASE
-    // Vale of Eternal Blossoms music state (phase-aware zone music)
-    uint32 _valeMusicArea = 0;
-    uint32 _valeMusicSound = 0;
-    bool   _valeMusicOriginal = false;
-#endif
-
     boost::dynamic_bitset<uint8> _completedQuestBits;
 
     SkillStatusMap mSkillStatus;
-    uint8 m_fishingSteps = 0;
 
     uint32 m_GuildIdInvited;
     uint32 m_ArenaTeamIdInvited;
@@ -3578,7 +3573,7 @@ protected:
     ////////////////////Rest System/////////////////////
 
     // Social
-    PlayerSocial *m_social;
+    std::shared_ptr<PlayerSocial> m_social;
 
     // Groups
     GroupReference m_group[(uint32)GroupSlot::Max];
@@ -3695,11 +3690,11 @@ protected:
     uint32 m_championingFaction = 0;
     Expansions m_championingExpansion = EXPANSION_CLASSIC;
 
-    std::queue<uint32> m_timeSyncQueue;
+    struct TimeSyncRequest { uint32 counter; uint32 sentAt; };
+    std::deque<TimeSyncRequest> m_timeSyncQueue;
 
     uint32 m_timeSyncTimer;
     uint32 m_timeSyncClient;
-    uint32 m_timeSyncServer;
 
 
     InstanceTimeMap _instanceResetTimes;

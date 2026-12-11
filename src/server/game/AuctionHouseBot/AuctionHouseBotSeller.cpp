@@ -23,6 +23,7 @@
 #include "DB2Stores.h"
 #include "GameTime.h"
 #include "Item.h"
+#include "ItemEnchantmentMgr.h"
 #include "Log.h"
 #include "ObjectMgr.h"
 //#include "Random.h"
@@ -38,6 +39,10 @@ AuctionBotSeller::AuctionBotSeller()
 AuctionBotSeller::~AuctionBotSeller()
 {
 }
+
+// #1012: defined in ItemEnchantmentMgr.cpp; declared here rather than in ItemEnchantmentMgr.h, which LootMgr.h pulls into most of
+// the game library (a header change there rebuilds ~1800 files)
+bool HasItemEnchantPool(int32 entry, ItemRandomEnchantmentType type);
 
 bool AuctionBotSeller::Initialize()
 {
@@ -62,8 +67,8 @@ bool AuctionBotSeller::Initialize()
             excludeItems.insert(atoi(temp.c_str()));
     }
 
-    TC_LOG_DEBUG("ahbot", "Forced Inclusion {} items", (uint32)includeItems.size());
-    TC_LOG_DEBUG("ahbot", "Forced Exclusion {} items", (uint32)excludeItems.size());
+    TC_LOG_DEBUG("ahbot", "Forced Inclusion %u items", (uint32)includeItems.size());
+    TC_LOG_DEBUG("ahbot", "Forced Exclusion %u items", (uint32)excludeItems.size());
 
     TC_LOG_DEBUG("ahbot", "Loading npc vendor items for filter..");
     CreatureTemplateContainer const* creatures = sObjectMgr->GetCreatureTemplates();
@@ -72,7 +77,7 @@ bool AuctionBotSeller::Initialize()
             for (VendorItem const* it2 : data->m_items)
                 npcItems.insert(it2->item);
 
-    TC_LOG_DEBUG("ahbot", "Npc vendor filter has {} items", (uint32)npcItems.size());
+    TC_LOG_DEBUG("ahbot", "Npc vendor filter has %u items", (uint32)npcItems.size());
 
     TC_LOG_DEBUG("ahbot", "Loading loot items for filter..");
     // lack TC Reference attr  // WHERE `Reference` = 0 
@@ -103,7 +108,7 @@ bool AuctionBotSeller::Initialize()
         } while (result->NextRow());
     }
 
-    TC_LOG_DEBUG("ahbot", "Loot filter has {} items", (uint32)lootItems.size());
+    TC_LOG_DEBUG("ahbot", "Loot filter has %u items", (uint32)lootItems.size());
     TC_LOG_DEBUG("ahbot", "Sorting and cleaning items for AHBot seller...");
 
     uint32 itemsAdded = 0;
@@ -116,6 +121,22 @@ bool AuctionBotSeller::Initialize()
 
         // skip items with too high quality (code can't properly work with its)
         if (prototype->GetQuality() >= MAX_AUCTION_QUALITY)
+            continue;
+
+        // internal items: AC RandomItemMgr::IsInternalItem (RandomItemMgr.cpp:1368) - deprecated flag, test/placeholder names (Refs #1012)
+        if (prototype->GetFlags() & ITEM_PROTO_FLAG_DEPRECATED)
+            continue;
+        {
+            char const* name = prototype->Name1.c_str();
+            if (strstr(name, "NPC ") || strstr(name, "Monster ") || strstr(name, "Test") || strstr(name, "Deprecated ") ||
+                strstr(name, "[PH]") || strstr(name, "TEST") || strstr(name, "Unused ") || strstr(name, "zzOLD") ||
+                strstr(name, "(test)") || strstr(name, "(OLD)") || strstr(name, "QR") || strstr(name, "2200 "))
+                continue;
+        }
+
+        // random property/suffix pool missing from item_enchantment_template (45630 Invisible Axe): cannot be rolled, skip
+        if (!HasItemEnchantPool(prototype->RandomProperty, ItemRandomEnchantmentType::Property) ||
+            !HasItemEnchantPool(prototype->RandomSuffix, ItemRandomEnchantmentType::Suffix))
             continue;
 
         // forced exclude filter
@@ -355,13 +376,13 @@ bool AuctionBotSeller::Initialize()
         return false;
     }
 
-    TC_LOG_DEBUG("ahbot", "AuctionHouseBot seller will use {} items to fill auction house (according your config choices)", itemsAdded);
+    TC_LOG_DEBUG("ahbot", "AuctionHouseBot seller will use %u items to fill auction house (according your config choices)", itemsAdded);
 
     LoadConfig();
 
     TC_LOG_DEBUG("ahbot", "Items loaded \tGray\tWhite\tGreen\tBlue\tPurple\tOrange\tYellow");
     for (uint32 i = 0; i < MAX_ITEM_CLASS; ++i)
-        TC_LOG_DEBUG("ahbot", "\t\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
+        TC_LOG_DEBUG("ahbot", "\t\t%u\t%u\t%u\t%u\t%u\t%u\t%u",
         (uint32)_itemPool[0][i].size(), (uint32)_itemPool[1][i].size(), (uint32)_itemPool[2][i].size(),
         (uint32)_itemPool[3][i].size(), (uint32)_itemPool[4][i].size(), (uint32)_itemPool[5][i].size(),
         (uint32)_itemPool[6][i].size());
@@ -555,7 +576,7 @@ uint32 AuctionBotSeller::SetStat(SellerConfiguration& config)
     TC_LOG_DEBUG("ahbot", "AHBot: Missed Item       \tGray\tWhite\tGreen\tBlue\tPurple\tOrange\tYellow");
     for (uint32 i = 0; i < MAX_ITEM_CLASS; ++i)
     {
-        TC_LOG_DEBUG("ahbot", "AHBot: \t\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
+        TC_LOG_DEBUG("ahbot", "AHBot: \t\t%u\t%u\t%u\t%u\t%u\t%u\t%u",
             config.GetMissedItemsPerClass(AUCTION_QUALITY_GRAY, (ItemClass)i),
             config.GetMissedItemsPerClass(AUCTION_QUALITY_WHITE, (ItemClass)i),
             config.GetMissedItemsPerClass(AUCTION_QUALITY_GREEN, (ItemClass)i),
@@ -877,7 +898,7 @@ void AuctionBotSeller::AddNewAuctions(SellerConfiguration& config)
         ItemTemplate const* prototype = sObjectMgr->GetItemTemplate(itemId);
         if (!prototype)
         {
-            TC_LOG_DEBUG("ahbot", "AHBot: Unknown item {} auction creating attempt.", itemId);
+            TC_LOG_DEBUG("ahbot", "AHBot: Unknown item %u auction creating attempt.", itemId);
             continue;
         }
 
@@ -886,7 +907,7 @@ void AuctionBotSeller::AddNewAuctions(SellerConfiguration& config)
         Item* item = Item::CreateItem(itemId, stackCount);
         if (!item)
         {
-            TC_LOG_ERROR("ahbot", "AHBot: Item::CreateItem() returned nullptr for item {} (stack: {})", itemId, stackCount);
+            TC_LOG_ERROR("ahbot", "AHBot: Item::CreateItem() returned nullptr for item %u (stack: %u)", itemId, stackCount);
             return;
         }
 
@@ -939,14 +960,14 @@ void AuctionBotSeller::AddNewAuctions(SellerConfiguration& config)
     }
     CharacterDatabase.CommitTransaction(trans);
 
-    TC_LOG_DEBUG("ahbot", "AHBot: Added {} items to auction", count);
+    TC_LOG_DEBUG("ahbot", "AHBot: Added %u items to auction", count);
 }
 
 bool AuctionBotSeller::Update(AuctionHouseType houseType)
 {
     if (sAuctionBotConfig->GetConfigItemAmountRatio(houseType) > 0)
     {
-        TC_LOG_DEBUG("ahbot", "AHBot: {} selling ...", AuctionBotConfig::GetHouseTypeName(houseType));
+        TC_LOG_DEBUG("ahbot", "AHBot: %s selling ...", AuctionBotConfig::GetHouseTypeName(houseType));
         if (SetStat(_houseConfig[houseType]))
             AddNewAuctions(_houseConfig[houseType]);
         return true;

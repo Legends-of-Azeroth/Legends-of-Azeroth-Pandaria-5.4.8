@@ -61,24 +61,76 @@ bool WorldSession::CanOpenMailBox(ObjectGuid guid)
     return true;
 }
 
-void WorldSession::HandleSendMail(WorldPackets::Mail::SendMail& packet)
+void WorldSession::HandleSendMail(WorldPacket& recvData)
 {
-    ObjectGuid mailbox = packet.Mailbox;
-    uint64 money = packet.Money;
-    uint64 COD = packet.COD;
-    std::string receiverName = packet.ReceiverName;
-    std::string subject = packet.Subject;
-    std::string body = packet.Body;
-    uint32 unk1 = packet.Unk1;
-    uint32 unk2 = packet.Unk2;
-    uint8 itemCount = packet.ItemCount;
-    std::vector<ObjectGuid> itemGuids = packet.ItemGuids;
+    ObjectGuid mailbox;
+    uint64 money, COD;
+    std::string receiverName, subject, body;
+    uint32 bodyLength, subjectLength, receiverLength;
+    uint32 unk1, unk2;
+    uint8 itemCount;
+
+    recvData >> unk1 >> unk2;                       // both unknown
+    recvData >> COD >> money;                       // money and cod
+
+    mailbox[0] = recvData.ReadBit();
+    mailbox[6] = recvData.ReadBit();
+    mailbox[4] = recvData.ReadBit();
+    mailbox[1] = recvData.ReadBit();
+    bodyLength = recvData.ReadBits(11);
+    mailbox[3] = recvData.ReadBit();
+    receiverLength = recvData.ReadBits(9);
+    mailbox[7] = recvData.ReadBit();
+    mailbox[5] = recvData.ReadBit();
+    itemCount = recvData.ReadBits(5);               // attached items count
 
     if (itemCount > MAX_MAIL_ITEMS)                 // client limit
     {
         GetPlayer()->SendMailResult(0, MAIL_SEND, MAIL_ERR_TOO_MANY_ATTACHMENTS);
+        recvData.rfinish();                         // set to end to avoid warnings spam
         return;
     }
+
+    ObjectGuid itemGuids[MAX_MAIL_ITEMS];
+    for (uint8 i = 0; i < itemCount; ++i)
+    {
+        itemGuids[i][1] = recvData.ReadBit();
+        itemGuids[i][7] = recvData.ReadBit();
+        itemGuids[i][2] = recvData.ReadBit();
+        itemGuids[i][5] = recvData.ReadBit();
+        itemGuids[i][0] = recvData.ReadBit();
+        itemGuids[i][6] = recvData.ReadBit();
+        itemGuids[i][3] = recvData.ReadBit();
+        itemGuids[i][4] = recvData.ReadBit();
+    }
+
+    subjectLength = recvData.ReadBits(9);
+    mailbox[2] = recvData.ReadBit();
+
+    for (uint8 i = 0; i < itemCount; ++i)
+    {
+        recvData.read_skip<uint8>();                // item slot in mail, not used
+        recvData.ReadByteSeq(itemGuids[i][3]);
+        recvData.ReadByteSeq(itemGuids[i][0]);
+        recvData.ReadByteSeq(itemGuids[i][2]);
+        recvData.ReadByteSeq(itemGuids[i][1]);
+        recvData.ReadByteSeq(itemGuids[i][6]);
+        recvData.ReadByteSeq(itemGuids[i][5]);
+        recvData.ReadByteSeq(itemGuids[i][7]);
+        recvData.ReadByteSeq(itemGuids[i][4]);
+    }
+
+    recvData.ReadByteSeq(mailbox[1]);
+    body = recvData.ReadString(bodyLength);
+    recvData.ReadByteSeq(mailbox[0]);
+    subject = recvData.ReadString(subjectLength);
+    recvData.ReadByteSeq(mailbox[2]);
+    recvData.ReadByteSeq(mailbox[6]);
+    recvData.ReadByteSeq(mailbox[5]);
+    recvData.ReadByteSeq(mailbox[7]);
+    recvData.ReadByteSeq(mailbox[3]);
+    recvData.ReadByteSeq(mailbox[4]);
+    receiverName = recvData.ReadString(receiverLength);
 
     // packet read complete, now do check
 
@@ -122,16 +174,16 @@ void WorldSession::HandleSendMail(WorldPackets::Mail::SendMail& packet)
 
     if (!receiverGuid)
     {
-        TC_LOG_INFO("network", "Player {} is sending mail to {} (GUID: not existed!) with subject {} "
-            "and body %s includes %u items, " "{}" " copper and " "{}" " COD copper with unk1 = %u, unk2 = %u",
+        TC_LOG_INFO("network", "Player %u is sending mail to %s (GUID: not existed!) with subject %s "
+            "and body %s includes %u items, " UI64FMTD " copper and " UI64FMTD " COD copper with unk1 = %u, unk2 = %u",
             player->GetGUID().GetCounter(), receiverName.c_str(), subject.c_str(), body.c_str(),
             itemCount, money, COD, unk1, unk2);
         player->SendMailResult(0, MAIL_SEND, MAIL_ERR_RECIPIENT_NOT_FOUND);
         return;
     }
 
-    TC_LOG_INFO("network", "Player {} is sending mail to {} (GUID: {}) with subject {} and body {} "
-        "includes %u items, " "{}" " copper and " "{}" " COD copper with unk1 = %u, unk2 = %u",
+    TC_LOG_INFO("network", "Player %u is sending mail to %s (GUID: %u) with subject %s and body %s "
+        "includes %u items, " UI64FMTD " copper and " UI64FMTD " COD copper with unk1 = %u, unk2 = %u",
         player->GetGUID().GetCounter(), receiverName.c_str(), receiverGuid.GetCounter(), subject.c_str(),
         body.c_str(), itemCount, money, COD, unk1, unk2);
 
@@ -310,7 +362,7 @@ void WorldSession::HandleSendMail(WorldPackets::Mail::SendMail& packet)
                 Item* item = items[i];
                 if (log)
                 {
-                    sLog->OutCommand(GetAccountId(), "GM {} (GUID: {}) (Account: {}) mail item: {} (Entry: {} Count: {}) "
+                    sLog->outCommand(GetAccountId(), "GM %s (GUID: %u) (Account: %u) mail item: %s (Entry: %u Count: %u) "
                         "to player: %s (GUID: %u) (Account: %u)", GetPlayerName().c_str(), GetGuidLow(), GetAccountId(),
                         item->GetTemplate()->Name1.c_str(), item->GetEntry(), item->GetCount(),
                         receiverName.c_str(), receiverGuid.GetCounter(), receiverAccountId);
@@ -338,7 +390,7 @@ void WorldSession::HandleSendMail(WorldPackets::Mail::SendMail& packet)
 
         if (log && money > 0)
         {
-            sLog->OutCommand(GetAccountId(), "GM {} (GUID: {}) (Account: {}) mail money: " "{}" " to player: {} (GUID: {}) (Account: {})",
+            sLog->outCommand(GetAccountId(), "GM %s (GUID: %u) (Account: %u) mail money: " UI64FMTD " to player: %s (GUID: %u) (Account: %u)",
                 GetPlayerName().c_str(), GetGuidLow(), GetAccountId(), money, receiverName.c_str(), receiverGuid.GetCounter(), receiverAccountId);
         }
     }
@@ -362,10 +414,31 @@ void WorldSession::HandleSendMail(WorldPackets::Mail::SendMail& packet)
 }
 
 //called when mail is read
-void WorldSession::HandleMailMarkAsRead(WorldPackets::Mail::MailMarkAsRead& packet)
+void WorldSession::HandleMailMarkAsRead(WorldPacket& recvData)
 {
-    ObjectGuid mailbox = packet.Mailbox;
-    uint32 mailId = packet.MailId;
+    ObjectGuid mailbox;
+    uint32 mailId;
+
+    recvData >> mailId;
+
+    mailbox[0] = recvData.ReadBit();
+    mailbox[2] = recvData.ReadBit();
+    mailbox[3] = recvData.ReadBit();
+    recvData.ReadBit();
+    mailbox[4] = recvData.ReadBit();
+    mailbox[6] = recvData.ReadBit();
+    mailbox[7] = recvData.ReadBit();
+    mailbox[1] = recvData.ReadBit();
+    mailbox[5] = recvData.ReadBit();
+
+    recvData.ReadByteSeq(mailbox[1]);
+    recvData.ReadByteSeq(mailbox[7]);
+    recvData.ReadByteSeq(mailbox[2]);
+    recvData.ReadByteSeq(mailbox[5]);
+    recvData.ReadByteSeq(mailbox[6]);
+    recvData.ReadByteSeq(mailbox[3]);
+    recvData.ReadByteSeq(mailbox[4]);
+    recvData.ReadByteSeq(mailbox[0]);
 
     if (!CanOpenMailBox(mailbox))
         return;// Mail interactions on client don't get locked up when this action is performed, thus no result packet is needed
@@ -383,9 +456,12 @@ void WorldSession::HandleMailMarkAsRead(WorldPackets::Mail::MailMarkAsRead& pack
 }
 
 //called when client deletes mail
-void WorldSession::HandleMailDelete(WorldPackets::Mail::MailDelete& packet)
+void WorldSession::HandleMailDelete(WorldPacket& recvData)
 {
-    uint32 mailId = packet.MailId;
+    uint32 mailId;
+
+    recvData >> mailId;
+    recvData.read_skip<uint32>();       // mailTemplateId
 
     if (Mail* mail = _player->GetMail(mailId))
     {
@@ -403,10 +479,30 @@ void WorldSession::HandleMailDelete(WorldPackets::Mail::MailDelete& packet)
     _player->SendMailResult(mailId, MAIL_DELETED, MAIL_OK);
 }
 
-void WorldSession::HandleMailReturnToSender(WorldPackets::Mail::MailReturnToSender& packet)
+void WorldSession::HandleMailReturnToSender(WorldPacket& recvData)
 {
-    ObjectGuid mailbox = packet.Mailbox;
-    uint32 mailId = packet.MailId;
+    ObjectGuid mailbox;
+    uint32 mailId;
+
+    recvData >> mailId;
+
+    mailbox[2] = recvData.ReadBit();
+    mailbox[0] = recvData.ReadBit();
+    mailbox[4] = recvData.ReadBit();
+    mailbox[6] = recvData.ReadBit();
+    mailbox[3] = recvData.ReadBit();
+    mailbox[1] = recvData.ReadBit();
+    mailbox[7] = recvData.ReadBit();
+    mailbox[5] = recvData.ReadBit();
+
+    recvData.ReadByteSeq(mailbox[5]);
+    recvData.ReadByteSeq(mailbox[6]);
+    recvData.ReadByteSeq(mailbox[2]);
+    recvData.ReadByteSeq(mailbox[0]);
+    recvData.ReadByteSeq(mailbox[3]);
+    recvData.ReadByteSeq(mailbox[1]);
+    recvData.ReadByteSeq(mailbox[4]);
+    recvData.ReadByteSeq(mailbox[7]);
 
     // mailbox isn't mailbox, this is guid of player to return mail, why?
     // TODO: Need to find mailbox near the player
@@ -472,11 +568,32 @@ void WorldSession::HandleMailReturnToSender(WorldPackets::Mail::MailReturnToSend
 }
 
 //called when player takes item attached in mail
-void WorldSession::HandleMailTakeItem(WorldPackets::Mail::MailTakeItem& packet)
+void WorldSession::HandleMailTakeItem(WorldPacket& recvData)
 {
-    ObjectGuid mailbox = packet.Mailbox;
-    uint32 mailId = packet.MailId;
-    uint32 itemId = packet.ItemId;
+    ObjectGuid mailbox;
+    uint32 mailId;
+    uint32 itemId;
+
+    recvData >> mailId;
+    recvData >> itemId;
+
+    mailbox[6] = recvData.ReadBit();
+    mailbox[5] = recvData.ReadBit();
+    mailbox[2] = recvData.ReadBit();
+    mailbox[3] = recvData.ReadBit();
+    mailbox[0] = recvData.ReadBit();
+    mailbox[1] = recvData.ReadBit();
+    mailbox[4] = recvData.ReadBit();
+    mailbox[7] = recvData.ReadBit();
+
+    recvData.ReadByteSeq(mailbox[0]);
+    recvData.ReadByteSeq(mailbox[1]);
+    recvData.ReadByteSeq(mailbox[4]);
+    recvData.ReadByteSeq(mailbox[2]);
+    recvData.ReadByteSeq(mailbox[5]);
+    recvData.ReadByteSeq(mailbox[6]);
+    recvData.ReadByteSeq(mailbox[3]);
+    recvData.ReadByteSeq(mailbox[7]);
 
     if (!CanOpenMailBox(mailbox))
     {
@@ -533,7 +650,7 @@ void WorldSession::HandleMailTakeItem(WorldPackets::Mail::MailTakeItem& packet)
                     if (!sObjectMgr->GetPlayerNameByGUID(sender_guid, sender_name))
                         sender_name = sObjectMgr->GetTrinityStringForDBCLocale(LANG_UNKNOWN);
                 }
-                sLog->OutCommand(GetAccountId(), "GM {} (Account: {}) receiver mail item: {} (Entry: {} Count: {}) and send COD money: " "{}" " to player: {} (Account: {})",
+                sLog->outCommand(GetAccountId(), "GM %s (Account: %u) receiver mail item: %s (Entry: %u Count: %u) and send COD money: " UI64FMTD " to player: %s (Account: %u)",
                     GetPlayerName().c_str(), GetAccountId(), it->GetTemplate()->Name1.c_str(), it->GetEntry(), it->GetCount(), m->COD, sender_name.c_str(), sender_accId);
             }
             else if (!receiver)
@@ -569,11 +686,32 @@ void WorldSession::HandleMailTakeItem(WorldPackets::Mail::MailTakeItem& packet)
         player->SendMailResult(mailId, MAIL_ITEM_TAKEN, MAIL_ERR_EQUIP_ERROR, msg);
 }
 
-void WorldSession::HandleMailTakeMoney(WorldPackets::Mail::MailTakeMoney& packet)
+void WorldSession::HandleMailTakeMoney(WorldPacket& recvData)
 {
-    ObjectGuid mailbox = packet.Mailbox;
-    uint32 mailId = packet.MailId;
-    uint64 money = packet.Money;
+    ObjectGuid mailbox;
+    uint64 money;
+    uint32 mailId;
+
+    recvData >> mailId;
+    recvData >> money;
+
+    mailbox[7] = recvData.ReadBit();
+    mailbox[6] = recvData.ReadBit();
+    mailbox[3] = recvData.ReadBit();
+    mailbox[2] = recvData.ReadBit();
+    mailbox[4] = recvData.ReadBit();
+    mailbox[5] = recvData.ReadBit();
+    mailbox[0] = recvData.ReadBit();
+    mailbox[1] = recvData.ReadBit();
+
+    recvData.ReadByteSeq(mailbox[7]);
+    recvData.ReadByteSeq(mailbox[1]);
+    recvData.ReadByteSeq(mailbox[4]);
+    recvData.ReadByteSeq(mailbox[0]);
+    recvData.ReadByteSeq(mailbox[3]);
+    recvData.ReadByteSeq(mailbox[2]);
+    recvData.ReadByteSeq(mailbox[6]);
+    recvData.ReadByteSeq(mailbox[5]);
 
     if (!CanOpenMailBox(mailbox))
     {
@@ -644,9 +782,25 @@ void WorldSession::HandleMailTakeMoney(WorldPackets::Mail::MailTakeMoney& packet
 }
 
 //called when player lists his received mails
-void WorldSession::HandleGetMailList(WorldPackets::Mail::MailGetList& packet)
+void WorldSession::HandleGetMailList(WorldPacket& recvData)
 {
-    ObjectGuid mailbox = packet.Mailbox;
+    ObjectGuid mailbox;
+    mailbox[6] = recvData.ReadBit();
+    mailbox[3] = recvData.ReadBit();
+    mailbox[7] = recvData.ReadBit();
+    mailbox[5] = recvData.ReadBit();
+    mailbox[4] = recvData.ReadBit();
+    mailbox[1] = recvData.ReadBit();
+    mailbox[2] = recvData.ReadBit();
+    mailbox[0] = recvData.ReadBit();
+    recvData.ReadByteSeq(mailbox[7]);
+    recvData.ReadByteSeq(mailbox[1]);
+    recvData.ReadByteSeq(mailbox[6]);
+    recvData.ReadByteSeq(mailbox[5]);
+    recvData.ReadByteSeq(mailbox[4]);
+    recvData.ReadByteSeq(mailbox[2]);
+    recvData.ReadByteSeq(mailbox[3]);
+    recvData.ReadByteSeq(mailbox[0]);
 
     if (!CanOpenMailBox(mailbox))
     {
@@ -805,10 +959,30 @@ void WorldSession::HandleGetMailList(WorldPackets::Mail::MailGetList& packet)
 }
 
 //used when player copies mail body to his inventory
-void WorldSession::HandleMailCreateTextItem(WorldPackets::Mail::MailCreateTextItem& packet)
+void WorldSession::HandleMailCreateTextItem(WorldPacket& recvData)
 {
-    ObjectGuid mailbox = packet.Mailbox;
-    uint32 mailId = packet.MailId;
+    ObjectGuid mailbox;
+    uint32 mailId;
+
+    recvData >> mailId;
+
+    mailbox[4] = recvData.ReadBit();
+    mailbox[1] = recvData.ReadBit();
+    mailbox[6] = recvData.ReadBit();
+    mailbox[2] = recvData.ReadBit();
+    mailbox[5] = recvData.ReadBit();
+    mailbox[3] = recvData.ReadBit();
+    mailbox[0] = recvData.ReadBit();
+    mailbox[7] = recvData.ReadBit();
+
+    recvData.ReadByteSeq(mailbox[6]);
+    recvData.ReadByteSeq(mailbox[5]);
+    recvData.ReadByteSeq(mailbox[4]);
+    recvData.ReadByteSeq(mailbox[3]);
+    recvData.ReadByteSeq(mailbox[0]);
+    recvData.ReadByteSeq(mailbox[7]);
+    recvData.ReadByteSeq(mailbox[2]);
+    recvData.ReadByteSeq(mailbox[1]);
 
     if (!CanOpenMailBox(mailbox))
     {
@@ -850,7 +1024,7 @@ void WorldSession::HandleMailCreateTextItem(WorldPackets::Mail::MailCreateTextIt
     bodyItem->SetUInt32Value(ITEM_FIELD_CREATOR, m->sender);
     bodyItem->SetFlag(ITEM_FIELD_DYNAMIC_FLAGS, ITEM_FLAG_MAIL_TEXT_MASK);
 
-    TC_LOG_INFO("network", "HandleMailCreateTextItem mailid={}", mailId);
+    TC_LOG_INFO("network", "HandleMailCreateTextItem mailid=%u", mailId);
 
     ItemPosCountVec dest;
     uint8 msg = _player->CanStoreItem(NULL_BAG, NULL_SLOT, dest, bodyItem, false);
@@ -871,7 +1045,7 @@ void WorldSession::HandleMailCreateTextItem(WorldPackets::Mail::MailCreateTextIt
 }
 
 /// @todo Fix me! ... this void has probably bad condition, but good data are sent
-void WorldSession::HandleQueryNextMailTime(WorldPackets::Mail::MailQueryNextMailTime& /*packet*/)
+void WorldSession::HandleQueryNextMailTime(WorldPacket& /*recvData*/)
 {
     WorldPacket data(SMSG_MAIL_QUERY_NEXT_TIME_RESULT);
 

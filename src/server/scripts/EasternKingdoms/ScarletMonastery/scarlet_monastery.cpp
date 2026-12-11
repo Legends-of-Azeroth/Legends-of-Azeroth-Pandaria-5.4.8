@@ -1,5 +1,5 @@
 /*
-* This file is part of the Legends of Azeroth Pandaria Project. See THANKS file for Copyright information
+* This file is part of the Pandaria 5.4.8 Project. See THANKS file for Copyright information
 *
 * This program is free software; you can redistribute it and/or modify it
 * under the terms of the GNU General Public License as published by the
@@ -168,41 +168,43 @@ class npc_scm_fuel_tank : public CreatureScript
 
         struct npc_scm_fuel_tankAI : public ScriptedAI
         {
-            npc_scm_fuel_tankAI(Creature* creature) : ScriptedAI(creature) { }
+            npc_scm_fuel_tankAI(Creature* creature) : ScriptedAI(creature), _instance(creature->GetInstanceScript()) { }
+
+            EventMap events;
+
+            void IsSummonedBy(Unit* summoner) override { }
 
             void Reset() override
             {
-                // This is a stationary prop, not a combatant. Evading used to
-                // remove/recast its visual while its AI fought nearby undead.
-                me->SetReactState(REACT_PASSIVE);
-                me->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE | UNIT_FLAG_DISABLE_MOVE);
                 me->SetFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_SPELLCLICK);
-                if (!me->HasAura(SPELL_FUEL_BARREL))
-                    me->CastSpell(me, SPELL_FUEL_BARREL, true);
+                me->CastSpell(me, SPELL_FUEL_BARREL, false);
             }
 
-            void AttackStart(Unit* /*target*/) override { }
-
-            void OnSpellClick(Unit* /*clicker*/, bool& result) override
+            void OnSpellClick(Unit* clicker, bool& /*result*/) override
             {
-                if (!result || !me->HasFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_SPELLCLICK))
-                    return;
-
-                // npc_spellclick_spells casts the explosion and attributes it
-                // to the clicker. Removing the required aura also rejects any
-                // queued duplicate clicks before their database spell cast.
-                me->RemoveAurasDueToSpell(SPELL_FUEL_BARREL);
+                me->CastSpell(me, SPELL_BARREL_EXPLOSION, false);
                 me->RemoveFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_SPELLCLICK);
-                // Let the scheduled spell resolve before removing its caster.
-                me->DespawnOrUnsummon(1000);
+                me->DespawnOrUnsummon();
             }
 
             void DamageTaken(Unit* /*attacker*/, uint32& damage) override
             {
-                damage = 0;
+                if (damage >= me->GetHealth())
+                    damage = 0;
             }
 
-            void UpdateAI(uint32 /*diff*/) override { }
+            void UpdateAI(uint32 diff) override
+            {
+                events.Update(diff);
+
+                if (!UpdateVictim())
+                    return;
+
+                DoMeleeAttackIfReady();
+            }
+
+        private:
+            InstanceScript* _instance;
         };
 
         CreatureAI* GetAI(Creature* creature) const override
@@ -935,47 +937,70 @@ class npc_scarlet_purifier : public CreatureScript
         }
 };
 // Cleave 115519
-class spell_sc_cleave : public SpellScript
+class spell_sc_cleave : public SpellScriptLoader
 {
-    PrepareSpellScript(spell_sc_cleave);
+    public:
+        spell_sc_cleave() : SpellScriptLoader("spell_sc_cleave") { }
 
-    void RecalculateDamage(SpellEffIndex /*effIndex*/)
-    {
-        Unit* caster = GetCaster();
-
-        if (!caster)
-            return;
-
-        if (InstanceScript* Iscript = caster->GetInstanceScript())
+        class spell_sc_cleave_SpellScript : public SpellScript
         {
-            if (Iscript->instance && Iscript->instance->IsHeroic())
-                SetHitDamage(40000);
-            else
-                SetHitDamage(urand(900, 1200));
-        }
-    }
+            PrepareSpellScript(spell_sc_cleave_SpellScript);
 
-    void Register() override
-    {
-        OnEffectHitTarget += SpellEffectFn(spell_sc_cleave::RecalculateDamage, EFFECT_0, SPELL_EFFECT_WEAPON_PERCENT_DAMAGE);
-    }
+            void RecalculateDamage(SpellEffIndex /*effIndex*/)
+            {
+                Unit* caster = GetCaster();
+
+                if (!caster)
+                    return;
+
+                if (InstanceScript* Iscript = caster->GetInstanceScript())
+                {
+                    if (Iscript->instance && Iscript->instance->IsHeroic())
+                        SetHitDamage(40000);
+                    else 
+                        SetHitDamage(urand(900, 1200));
+                }
+            }
+
+            void Register() override
+            {
+                OnEffectHitTarget += SpellEffectFn(spell_sc_cleave_SpellScript::RecalculateDamage, EFFECT_0, SPELL_EFFECT_WEAPON_PERCENT_DAMAGE);
+            }
+        };
+
+        SpellScript* GetSpellScript() const override
+        {
+            return new spell_sc_cleave_SpellScript();
+        }
 };
 
 // Ressurection 111670
-class spell_sc_ressurection : public SpellScript
+class spell_sc_ressurection : public SpellScriptLoader
 {
-    PrepareSpellScript(spell_sc_ressurection);
+    public:
+        spell_sc_ressurection() : SpellScriptLoader("spell_sc_ressurection") { }
 
-    void HandleAfterCast()
-    {
-        if (Unit* caster = GetCaster())
-            caster->ToCreature()->AI()->DoAction(0);
-    }
+        class spell_sc_ressurection_SpellScript : public SpellScript
+        {
+            PrepareSpellScript(spell_sc_ressurection_SpellScript);
 
-    void Register() override
-    {
-        AfterCast += SpellCastFn(spell_sc_ressurection::HandleAfterCast);
-    }
+
+            void HandleAfterCast()
+            {
+                if (Unit* caster = GetCaster())
+                    caster->ToCreature()->AI()->DoAction(0);
+            }
+
+            void Register() override
+            {
+                AfterCast += SpellCastFn(spell_sc_ressurection_SpellScript::HandleAfterCast);
+            }
+        };
+
+        SpellScript* GetSpellScript() const override
+        {
+            return new spell_sc_ressurection_SpellScript();
+        }
 };
 
 class BarrelExplosionTargetSelector
@@ -990,19 +1015,31 @@ class BarrelExplosionTargetSelector
 };
 
 // Barrel explosion 114952
-class spell_scm_barrel_explosion : public SpellScript
+class spell_scm_barrel_explosion : public SpellScriptLoader
 {
-    PrepareSpellScript(spell_scm_barrel_explosion);
+    public:
+        spell_scm_barrel_explosion() : SpellScriptLoader("spell_scm_barrel_explosion") { }
 
-    void FilterTargets(std::list<WorldObject*>& targets)
-    {
-        targets.remove_if(BarrelExplosionTargetSelector());
-    }
+        class spell_scm_barrel_explosion_SpellScript : public SpellScript
+        {
+            PrepareSpellScript(spell_scm_barrel_explosion_SpellScript);
 
-    void Register() override
-    {
-        OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_scm_barrel_explosion::FilterTargets, EFFECT_0, TARGET_UNIT_DEST_AREA_ENTRY);
-    }
+            void FilterTargets(std::list<WorldObject*>& targets)
+            {
+                targets.remove_if(BarrelExplosionTargetSelector());
+            }
+
+
+            void Register() override
+            {
+                OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_scm_barrel_explosion_SpellScript::FilterTargets, EFFECT_0, TARGET_UNIT_DEST_AREA_ENTRY);
+            }
+        };
+
+        SpellScript *GetSpellScript() const override
+        {
+            return new spell_scm_barrel_explosion_SpellScript();
+        }
 };
 
 // AreaTrigger 8364
@@ -1036,8 +1073,8 @@ void AddSC_scarlet_monastery()
     new npc_scarlet_zealot();
     new npc_sc_spirit_of_redemption();
     new npc_scarlet_purifier();
-    RegisterSpellScript(spell_sc_cleave);
-    RegisterSpellScript(spell_sc_ressurection);
-    RegisterSpellScript(spell_scm_barrel_explosion);
+    new spell_sc_cleave();
+    new spell_sc_ressurection();
+    new spell_scm_barrel_explosion();
     new AreaTrigger_at_scarlet_monastery();
 }

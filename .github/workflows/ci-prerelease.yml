@@ -1,0 +1,669 @@
+name: playerbot pre-release
+
+# Daily rolling pre-release "ci-playerbot": an untested development build of the
+# playerbot branch (the default branch), with Windows, Linux and macOS binaries and a
+# database zip.
+#
+# Scheduled workflows only run from the default branch, so this file lives on the
+# default branch and builds it.
+#
+# Once a day the job compares the head of playerbot with the commit the
+# ci-playerbot tag points at. Equal: nothing new, no build. Different (or a manual
+# run with "force"): the three builds and the database run on that commit, then the
+# pre-release assets and notes are replaced and the tag is moved last, so a failed run is
+# retried the next day. The release stays a pre-release and never becomes "Latest".
+#
+# macOS never holds the pre-release back. When the macOS build fails or gets no hosted
+# runner, the release keeps the prior build's macOS zip and its notes say so. The
+# notes' "ci-macos-sha" marker names the commit that zip was built from, and while it
+# differs from the tag, each daily run builds macOS alone and swaps the zip and its
+# notes line once it compiles.
+#
+# The database zip starts from the database of the newest versioned release in the
+# branch history that has one, and applies every SQL update that release does not have
+# yet, the way the worldserver's database updater would. A second zip carries the SQL
+# files themselves (sql-sources/), so an existing install can be upgraded by the
+# worldserver's updater without a checkout of the repository.
+
+on:
+  schedule:
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "Build and publish even if playerbot has no new commits"
+        type: boolean
+        default: false
+      baseline:
+        description: "Release tag whose database zip is the starting point (empty: newest release in the branch history with one)"
+        type: string
+        default: ''
+      skip_macos:
+        description: "Leave the macOS build out, as when no macOS runner is available (the next daily run retries it)"
+        type: boolean
+        default: false
+
+permissions: {}
+
+# Runs queue instead of overlapping: a queued run sees the tag the previous one moved.
+concurrency:
+  group: ci-prerelease
+  cancel-in-progress: false
+
+env:
+  BRANCH: playerbot
+  TAG: ci-playerbot
+  # The release notes' macOS line when the attached macOS zip matches the published commit
+  MACOS_NOTE: "macOS arm64, built on macOS 15 against the Homebrew mysql, openssl, boost and readline packages."
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    outputs:
+      build: ${{ steps.check.outputs.build }}
+      sha: ${{ steps.check.outputs.sha }}
+      macos_retry: ${{ steps.check.outputs.macos_retry }}
+    steps:
+    - name: Compare playerbot with the ci-playerbot tag
+      id: check
+      env:
+        GH_TOKEN: ${{ github.token }}
+        REPO: ${{ github.repository }}
+        FORCE: ${{ inputs.force && 'true' || 'false' }}
+      run: |
+        set -euo pipefail
+        SHA=$(gh api "repos/$REPO/branches/$BRANCH" --jq .commit.sha)
+        TAG_SHA=""
+        if REF=$(gh api "repos/$REPO/git/ref/tags/$TAG" --jq '.object.type + " " + .object.sha' 2>/dev/null); then
+          read -r TYPE TAG_SHA <<< "$REF"
+          if [ "$TYPE" = "tag" ]; then
+            TAG_SHA=$(gh api "repos/$REPO/git/tags/$TAG_SHA" --jq .object.sha)
+          fi
+        fi
+        echo "$BRANCH head: $SHA"
+        echo "$TAG tag:     ${TAG_SHA:-(none)}"
+        echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+        if [ "$FORCE" = "true" ]; then
+          echo "Forced run: building $SHA." | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "build=true" >> "$GITHUB_OUTPUT"
+        elif [ "$SHA" = "$TAG_SHA" ]; then
+          echo "build=false" >> "$GITHUB_OUTPUT"
+          # The notes' ci-macos-sha marker names the commit the attached macOS zip was built
+          # from. When the published build went out without its own macOS build, only macOS is
+          # built again (job macos-retry). Releases without the marker are left alone.
+          BODY=$(gh release view "$TAG" -R "$REPO" --json body --jq .body 2>/dev/null || true)
+          if grep -q '<!-- ci-macos-sha:' <<< "$BODY"; then
+            MAC_SHA=$(sed -n 's/.*<!-- ci-macos-sha: *\([0-9a-f]*\) *-->.*/\1/p' <<< "$BODY" | head -n 1)
+            if [ "$MAC_SHA" != "$SHA" ]; then
+              echo "No new commits on $BRANCH, but the published build ($SHA) has no macOS build of its own (attached: ${MAC_SHA:-none}): building macOS only." | tee -a "$GITHUB_STEP_SUMMARY"
+              echo "macos_retry=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          fi
+          echo "No new commits on $BRANCH since the last pre-release ($SHA): nothing to build." | tee -a "$GITHUB_STEP_SUMMARY"
+        else
+          echo "$BRANCH has new commits: building $SHA." | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "build=true" >> "$GITHUB_OUTPUT"
+        fi
+
+  windows:
+    needs: check
+    if: needs.check.outputs.build == 'true'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/windows-build-release.yml
+    with:
+      ref: ${{ needs.check.outputs.sha }}
+      package: true
+
+  linux:
+    needs: check
+    if: needs.check.outputs.build == 'true'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/linux_gcc.yml
+    with:
+      ref: ${{ needs.check.outputs.sha }}
+      package: true
+
+  linux_x86_64:
+    needs: check
+    if: needs.check.outputs.build == 'true'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/linux-x86_64.yml
+    with:
+      ref: ${{ needs.check.outputs.sha }}
+      package: true
+
+  macos:
+    needs: check
+    if: >-
+      ${{ (needs.check.outputs.build == 'true' || needs.check.outputs.macos_retry == 'true')
+      && !inputs.skip_macos }}
+    permissions:
+      contents: read
+    uses: ./.github/workflows/macos-arm-build.yml
+    with:
+      ref: ${{ needs.check.outputs.sha }}
+      package: true
+
+  database:
+    needs: check
+    if: needs.check.outputs.build == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    permissions:
+      contents: read
+    outputs:
+      baseline: ${{ steps.baseline.outputs.tag }}
+      applied: ${{ steps.apply.outputs.count }}
+    services:
+      mysql:
+        # The MySQL major version the release databases target.
+        image: mysql:8.0
+        env:
+          # Throwaway database inside this job, not a secret.
+          MYSQL_ROOT_PASSWORD: ci-root
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1 -uroot -pci-root"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 30
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      SHA: ${{ needs.check.outputs.sha }}
+      MYSQL_PASSWORD: ci-root
+    steps:
+    - name: Find the MySQL container
+      env:
+        CONTAINER: ${{ job.services.mysql.id }}
+      run: echo "MYSQL_CONTAINER=$CONTAINER" >> "$GITHUB_ENV"
+
+    - uses: actions/checkout@v4
+      with:
+        ref: ${{ needs.check.outputs.sha }}
+        persist-credentials: false
+
+    - name: Download the baseline release database
+      id: baseline
+      env:
+        BASELINE_INPUT: ${{ inputs.baseline }}
+      run: |
+        set -euo pipefail
+        BASE=""
+        if [ -n "$BASELINE_INPUT" ]; then
+          if ! [[ "$BASELINE_INPUT" =~ ^[A-Za-z0-9._-]+$ ]]; then
+            echo "::error::Invalid baseline tag '$BASELINE_INPUT'"; exit 1
+          fi
+          BASE="$BASELINE_INPUT"
+        else
+          # Newest versioned release (not ci-*) that has a database zip and is part of
+          # the history of the commit being built.
+          for tag in $(gh release list -R "$REPO" --exclude-drafts --limit 100 \
+                         --json tagName,publishedAt --jq 'sort_by(.publishedAt) | reverse | .[].tagName'); do
+            case "$tag" in ci-*) continue ;; esac
+            n=$(gh release view "$tag" -R "$REPO" --json assets \
+                  --jq '[.assets[].name | select(endswith("-database.zip"))] | length')
+            [ "$n" -gt 0 ] || continue
+            status=$(gh api "repos/$REPO/compare/$tag...$SHA" --jq .status)
+            case "$status" in
+              ahead|identical) BASE="$tag"; break ;;
+              *) echo "$tag has a database but is not in the history of $SHA ($status): skipped." ;;
+            esac
+          done
+        fi
+        if [ -z "$BASE" ]; then echo "::error::No release with a database zip found"; exit 1; fi
+        echo "Baseline: $BASE" | tee -a "$GITHUB_STEP_SUMMARY"
+        mkdir -p baseline/zip baseline/db
+        gh release download "$BASE" -R "$REPO" -p '*-database.zip' -D baseline/zip
+        ls -la baseline/zip
+        unzip -q baseline/zip/*-database.zip -d baseline/db
+        ls -la baseline/db
+        for db in auth characters world playerbots; do
+          [ -f "baseline/db/$db.sql" ] || { echo "::error::$BASE database zip has no $db.sql"; exit 1; }
+        done
+        echo "tag=$BASE" >> "$GITHUB_OUTPUT"
+
+    - name: Import the baseline databases
+      run: |
+        set -euo pipefail
+        mysql() { docker exec -i -e MYSQL_PWD="$MYSQL_PASSWORD" "$MYSQL_CONTAINER" mysql -uroot \
+                    --default-character-set=utf8mb4 --max-allowed-packet=1GB "$@"; }
+        mysql -e "SET GLOBAL innodb_flush_log_at_trx_commit = 2; SET GLOBAL sync_binlog = 0;
+                  SET GLOBAL max_allowed_packet = 1073741824; SELECT VERSION(), @@sql_mode;"
+        for db in auth characters world playerbots; do
+          echo "Importing $db..."
+          mysql -e "CREATE DATABASE \`$db\` DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;"
+          mysql "$db" < "baseline/db/$db.sql"
+          mysql -N -e "SELECT '$db', COUNT(*) FROM information_schema.tables WHERE table_schema = '$db';"
+        done
+
+    # Same rules as the worldserver's database updater (DBUpdater / UpdateFetcher):
+    # the update directories come from each database's updates_include table ("$" is the
+    # source root, or the module root for the playerbots database), .sql files are found
+    # recursively, applied in file name order when their name is not in the updates table
+    # yet, and recorded with REPLACE INTO updates (name, hash, state, speed). The hash is
+    # left empty, as in the release databases: the updater then re-hashes the entry on its
+    # next run instead of applying the file again (the hash depends on the line endings
+    # of the checkout, so a hash computed here would not match every platform).
+    # Any SQL error fails the job.
+    - name: Apply the SQL updates
+      id: apply
+      run: |
+        set -euo pipefail
+        python3 - <<'PY'
+        import os, pathlib, re, subprocess, sys, time
+
+        MYSQL = ["docker", "exec", "-i", "-e", "MYSQL_PWD=" + os.environ["MYSQL_PASSWORD"],
+                 os.environ["MYSQL_CONTAINER"], "mysql", "-uroot",
+                 "--default-character-set=utf8mb4", "--max-allowed-packet=1GB"]
+        ROOTS = {"auth": ".", "characters": ".", "world": ".", "playerbots": "modules/mod_playerbots"}
+        NAME = re.compile(r"^[A-Za-z0-9._-]+[.]sql$")
+
+        def query(db, sql):
+            r = subprocess.run(MYSQL + ["-N", "-B", "-e", sql, db], capture_output=True, text=True)
+            if r.returncode:
+                print(r.stderr, file=sys.stderr)
+                sys.exit(f"query failed on {db}: {sql}")
+            return [line.split("\t") for line in r.stdout.splitlines() if line]
+
+        def walk(path, depth=1):
+            for p in sorted(path.iterdir()):
+                if p.is_dir():
+                    if depth < 10:
+                        yield from walk(p, depth + 1)
+                elif p.suffix == ".sql":
+                    yield p
+
+        applied_all = []
+        for db, root in ROOTS.items():
+            applied = {row[0] for row in query(db, "SELECT `name` FROM `updates`")}
+            available = {}
+            for path, state in query(db, "SELECT `path`, `state` FROM `updates_include`"):
+                directory = pathlib.Path(root + path[1:] if path.startswith("$") else path)
+                if not directory.is_dir():
+                    print(f"::warning::{db}: update include directory {path} does not exist, skipped")
+                    continue
+                for f in walk(directory):
+                    if f.name in available:
+                        sys.exit(f"duplicate update file name {f.name}: {available[f.name][0]} and {f}")
+                    available[f.name] = (f, "RELEASED" if state == "RELEASED" else "ARCHIVED")
+            pending = sorted(n for n in available if n not in applied)
+            print(f"{db}: {len(available)} update files, {len(applied)} registered, {len(pending)} to apply")
+            for name in pending:
+                f, state = available[name]
+                if not NAME.match(name):
+                    sys.exit(f"unexpected update file name {name!r}")
+                print(f"  {db} <- {f}", flush=True)
+                start = time.monotonic()
+                with open(f, "rb") as fh:
+                    r = subprocess.run(MYSQL + [db], stdin=fh)
+                if r.returncode:
+                    print(f"::error file={f}::applying {f} to {db} failed")
+                    sys.exit(1)
+                ms = int((time.monotonic() - start) * 1000)
+                query(db, f"REPLACE INTO `updates` (`name`, `hash`, `state`, `speed`) "
+                          f"VALUES ('{name}', '', '{state}', {ms})")
+                applied_all.append((db, name))
+
+        with open("applied-updates.txt", "w") as out:
+            for db, name in applied_all:
+                out.write(f"{db}\t{name}\n")
+        with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+            out.write(f"count={len(applied_all)}\n")
+        with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as out:
+            out.write(f"Applied {len(applied_all)} SQL updates on top of the baseline.\n\n")
+            for db, name in applied_all:
+                out.write(f"- {db}: `{name}`\n")
+        PY
+
+    # Same dump options as the release databases. DEFINER clauses are stripped (the
+    # auth vw_rbac view), so the dumps import under any MySQL user.
+    - name: Dump the databases
+      run: |
+        set -euo pipefail
+        mkdir -p dump
+        for db in auth characters world playerbots; do
+          docker exec -e MYSQL_PWD="$MYSQL_PASSWORD" "$MYSQL_CONTAINER" mysqldump -uroot \
+            --default-character-set=utf8mb4 --set-gtid-purged=OFF --skip-comments "$db" \
+            | sed -E 's/ DEFINER=`[^`]+`@`[^`]+`//' > "dump/$db.sql"
+        done
+        ls -la dump
+
+    - name: Check the dumps
+      env:
+        BASELINE: ${{ steps.baseline.outputs.tag }}
+      run: |
+        set -euo pipefail
+        fail=0
+        if grep -l 'DEFINER' dump/*.sql; then echo "::error::DEFINER left in a dump"; fail=1; fi
+        for t in playerbots_names playerbots_guild_names playerbots_arena_team_names; do
+          if ! grep -q "^INSERT INTO \`$t\`" dump/characters.sql; then
+            echo "::error::characters.sql has no data for $t"; fail=1
+          fi
+        done
+        # Every applied update must be registered in its database's updates table.
+        for db in auth characters world playerbots; do
+          grep '^INSERT INTO `updates` VALUES' "dump/$db.sql" > "updates-$db.txt" || true
+        done
+        while IFS=$'\t' read -r db name; do
+          if ! grep -qF "('$name',''" "updates-$db.txt"; then
+            echo "::error::$name is not registered in the $db updates table"; fail=1
+          fi
+        done < applied-updates.txt
+        # A database without new updates must hold the same tables and rows as the
+        # baseline release dump (the DDL text may differ with the MySQL server version).
+        for db in auth characters world playerbots; do
+          if cmp -s <(tr -d '\r' < "baseline/db/$db.sql") "dump/$db.sql"; then
+            echo "$db.sql: identical to the $BASELINE dump"
+          elif grep -q "^$db"$'\t' applied-updates.txt; then
+            echo "$db.sql: changed by the applied updates"
+          elif python3 -c '
+        import re, sys
+        def content(path):
+            text = open(path, encoding="utf-8", errors="replace").read().replace("\r\n", "\n")
+            tables = sorted(re.findall(r"^CREATE TABLE `([^`]+)`", text, re.M))
+            rows = []
+            for table, values in re.findall(r"^INSERT INTO `([^`]+)` VALUES (.*);$", text, re.M):
+                rows += [table + " " + row for row in values[1:-1].split("),(")]
+            return tables, sorted(rows)
+        sys.exit(0 if content(sys.argv[1]) == content(sys.argv[2]) else 1)
+        ' "baseline/db/$db.sql" "dump/$db.sql"; then
+            echo "$db.sql: same tables and rows as the $BASELINE dump (DDL formatting differs)"
+          else
+            echo "::error::$db.sql has other tables or rows than the $BASELINE dump although no update was applied to it"
+            fail=1
+          fi
+        done
+        echo "Newest registered world updates:"
+        grep -o "('[^']*'" updates-world.txt | tr -d "('" | sort | tail -n 5
+        exit $fail
+
+    # The SQL files the worldserver's updater reads, for upgrading an existing install
+    # (Updates.EnableDatabases, SourceDirectory = the extracted sql-sources folder):
+    # sql/base, sql/archive and sql/updates for auth, characters and world, and the
+    # playerbots module's SQL at its source-tree path ("$" in the playerbots
+    # updates_include rows is SourceDirectory/modules/mod_playerbots).
+    - name: Zip the SQL sources
+      run: |
+        set -euo pipefail
+        mkdir -p sqlsrc/sql-sources/sql sqlsrc/sql-sources/modules/mod_playerbots/data/sql
+        cp -a sql/base sql/archive sql/updates sqlsrc/sql-sources/sql/
+        cp -a modules/mod_playerbots/data/sql/playerbots sqlsrc/sql-sources/modules/mod_playerbots/data/sql/
+        (cd sqlsrc && zip -X -q -r ../playerbot-ci-sql.zip sql-sources)
+        echo "playerbot-ci-sql.zip: $(stat -c %s playerbot-ci-sql.zip) bytes" | tee -a "$GITHUB_STEP_SUMMARY"
+
+    # Proof that the zip is what the updater needs: extracted, it has the base files and
+    # every update directory the databases list, and against the updated databases the
+    # updater would find nothing to apply and no registered file missing.
+    - name: Check the SQL sources against the databases
+      run: |
+        set -euo pipefail
+        rm -rf sqlcheck && mkdir sqlcheck && unzip -q playerbot-ci-sql.zip -d sqlcheck
+        python3 - <<'PY'
+        import os, pathlib, subprocess, sys
+
+        MYSQL = ["docker", "exec", "-i", "-e", "MYSQL_PWD=" + os.environ["MYSQL_PASSWORD"],
+                 os.environ["MYSQL_CONTAINER"], "mysql", "-uroot", "-N", "-B",
+                 "--default-character-set=utf8mb4"]
+        SRC = pathlib.Path("sqlcheck/sql-sources")
+        ROOTS = {"auth": SRC, "characters": SRC, "world": SRC,
+                 "playerbots": SRC / "modules/mod_playerbots"}
+        BASES = [SRC / "sql/base/auth.sql", SRC / "sql/base/characters.sql",
+                 SRC / "modules/mod_playerbots/data/sql/playerbots/base"]
+
+        def query(db, sql):
+            r = subprocess.run(MYSQL + ["-e", sql, db], capture_output=True, text=True, check=True)
+            return [line.split("\t") for line in r.stdout.splitlines() if line]
+
+        def walk(path, depth=1):
+            for p in sorted(path.iterdir()):
+                if p.is_dir():
+                    if depth < 10:
+                        yield from walk(p, depth + 1)
+                elif p.suffix == ".sql":
+                    yield p
+
+        bad = 0
+        for base in BASES:
+            if not base.exists():
+                print(f"::error::missing {base}"); bad = 1
+        for db, root in ROOTS.items():
+            registered = {row[0] for row in query(db, "SELECT `name` FROM `updates`")}
+            available = set()
+            for path, state in query(db, "SELECT `path`, `state` FROM `updates_include`"):
+                directory = root / path[2:] if path.startswith("$/") else pathlib.Path(path)
+                if not directory.is_dir():
+                    print(f"::error::{db}: update directory {path} is not in the zip"); bad = 1
+                    continue
+                available |= {f.name for f in walk(directory)}
+            pending = sorted(available - registered)
+            missing = sorted(registered - available)
+            print(f"{db}: {len(available)} files in the zip, {len(registered)} registered, "
+                  f"{len(pending)} not applied, {len(missing)} registered but missing")
+            for name in pending:
+                print(f"::error::{db}: {name} is in the zip but not applied to the database"); bad = 1
+            for name in missing:
+                print(f"::error::{db}: {name} is registered but not in the zip"); bad = 1
+        sys.exit(bad)
+        PY
+
+    - name: Zip the database
+      run: |
+        set -euo pipefail
+        (cd dump && zip -X -q ../playerbot-ci-database.zip auth.sql characters.sql playerbots.sql world.sql)
+        unzip -l playerbot-ci-database.zip
+        size=$(stat -c %s playerbot-ci-database.zip)
+        echo "playerbot-ci-database.zip: $size bytes" | tee -a "$GITHUB_STEP_SUMMARY"
+        # GitHub release assets must be under 2 GiB.
+        if [ "$size" -ge 2147483648 ]; then
+          echo "::error::The database zip is over GitHub's 2 GiB release asset limit"; exit 1
+        elif [ "$size" -ge 1932735283 ]; then
+          echo "::warning::The database zip is within 10% of GitHub's 2 GiB release asset limit"
+        fi
+
+    - name: Upload the database and SQL sources zips
+      uses: actions/upload-artifact@v4
+      with:
+        name: ci-package-database
+        path: |
+          playerbot-ci-database.zip
+          playerbot-ci-sql.zip
+        retention-days: 7
+        compression-level: 0
+        if-no-files-found: error
+
+  # macOS never holds the pre-release back: hosted macOS arm64 runners are sometimes not
+  # available at all ("The job was not acquired by Runner of type hosted"), so a failed or
+  # cancelled macOS build keeps the prior build's macOS zip attached, and the next daily run
+  # builds macOS again. Windows, Linux and the database must succeed. !cancelled() keeps a
+  # run cancelled by hand from publishing.
+  publish:
+    needs: [check, windows, linux, linux_x86_64, macos, database]
+    if: >-
+      ${{ !cancelled() && needs.check.outputs.build == 'true'
+      && needs.windows.result == 'success' && needs.linux.result == 'success'
+      && needs.linux_x86_64.result == 'success'
+      && needs.database.result == 'success' }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      SHA: ${{ needs.check.outputs.sha }}
+      BASELINE: ${{ needs.database.outputs.baseline }}
+      APPLIED: ${{ needs.database.outputs.applied }}
+      MACOS_RESULT: ${{ needs.macos.result }}
+    steps:
+    - name: Download the packages
+      uses: actions/download-artifact@v4
+      with:
+        pattern: ci-package-*
+        path: dl
+
+    - name: Prepare the assets and the release notes
+      run: |
+        set -euo pipefail
+        mkdir -p out
+        for os in win64 linux-x64 linux-x86_64; do
+          zip=$(find dl -name "ci-$os.zip" | head -n 1)
+          if [ -z "$zip" ]; then echo "::error::No ci-$os.zip in the build artifacts"; exit 1; fi
+          mv "$zip" "out/$BRANCH-ci-$os.zip"
+        done
+        # The macOS package is optional (see the publish job). Without it the release keeps the
+        # prior build's macOS zip, and the ci-macos-sha marker keeps naming the commit it was
+        # built from, so the next daily run builds macOS again (job macos-retry).
+        MAC_SHA=""
+        zip=$(find dl -name "ci-macos-arm64.zip" | head -n 1)
+        if [ -n "$zip" ]; then
+          mv "$zip" "out/$BRANCH-ci-macos-arm64.zip"
+          MAC_SHA=$SHA
+          MACOS_LINE="- \`$BRANCH-ci-macos-arm64.zip\`: $MACOS_NOTE"
+        else
+          if gh release view "$TAG" -R "$REPO" --json assets --jq '.assets[].name' 2>/dev/null | grep -qx "$BRANCH-ci-macos-arm64.zip"; then
+            BODY=$(gh release view "$TAG" -R "$REPO" --json body --jq .body)
+            if grep -q '<!-- ci-macos-sha:' <<< "$BODY"; then
+              MAC_SHA=$(sed -n 's/.*<!-- ci-macos-sha: *\([0-9a-f]*\) *-->.*/\1/p' <<< "$BODY" | head -n 1)
+            else
+              MAC_SHA=$(gh api "repos/$REPO/commits/$TAG" --jq .sha)
+            fi
+          fi
+          if [ -n "$MAC_SHA" ]; then
+            MACOS_LINE="- \`$BRANCH-ci-macos-arm64.zip\`: macOS arm64: did not compile on this build. Attached file is from prior build [\`${MAC_SHA:0:8}\`](https://github.com/$REPO/commit/$MAC_SHA)."
+          else
+            MACOS_LINE="- macOS arm64: did not compile on this build, and there is no prior macOS build to attach."
+          fi
+          echo "::warning::No macOS package (macOS build: $MACOS_RESULT); publishing with the prior macOS zip (${MAC_SHA:-none})."
+          echo "macOS build: $MACOS_RESULT. Published with the prior macOS zip (${MAC_SHA:-none}); the next daily run builds macOS again." >> "$GITHUB_STEP_SUMMARY"
+        fi
+        for kind in database sql; do
+          zip=$(find dl -name "$BRANCH-ci-$kind.zip" | head -n 1)
+          if [ -z "$zip" ]; then echo "::error::No $BRANCH-ci-$kind.zip in the artifacts"; exit 1; fi
+          mv "$zip" out/
+        done
+        ls -la out
+        DATE=$(gh api "repos/$REPO/commits/$SHA" --jq .commit.committer.date)
+        {
+          echo "Automated build of the \`$BRANCH\` branch at commit [\`${SHA:0:8}\`](https://github.com/$REPO/commit/$SHA) ($DATE)."
+          echo "Rebuilt at most once a day, and only when the branch has new commits. A macOS build that did not compile is retried by the next daily run."
+          echo
+          echo "**Untested development build.** For a tested package, use a versioned [release](https://github.com/$REPO/releases)."
+          echo
+          echo "- \`$BRANCH-ci-win64.zip\`: Windows x64. Needs the Microsoft Visual C++ 2015-2022 Redistributable (x64)."
+          echo "- \`$BRANCH-ci-linux-x64.zip\`: Linux x64, built on Ubuntu 24.04 against its Boost, MySQL client, OpenSSL and readline packages."
+          echo "- \`$BRANCH-ci-linux-x86_64.zip\`: Linux x86-64 baseline, runs on any x86-64 CPU."
+          echo "$MACOS_LINE"
+          echo "- \`$BRANCH-ci-database.zip\`: \`auth.sql\`, \`characters.sql\`, \`world.sql\` and \`playerbots.sql\` for a **new install**: the $BASELINE release database with every SQL update up to this commit applied ($APPLIED new since $BASELINE). Import it as the README describes."
+          echo "- \`$BRANCH-ci-sql.zip\`: every SQL update file up to this commit, in the \`sql-sources\` folder the database updater reads, for **upgrading** an existing install from any earlier release (v1.0.0 or newer)."
+          echo
+          echo "Extracted map data is not included: extract it from your own client (see the README)."
+          echo
+          echo "### Upgrading an existing install"
+          echo "1. Back up all four databases (\`mysqldump\`)."
+          echo "2. Replace the binaries. Keep your \`.conf\` files and add any new keys from the \`.conf.dist\` files."
+          echo "3. Extract \`$BRANCH-ci-sql.zip\` and set, in \`worldserver.conf\`: \`Updates.EnableDatabases = 15\`, \`SourceDirectory\` = the extracted \`sql-sources\` folder, \`MySQLExecutable\` = your \`mysql\` client (\`mysql.exe\` on Windows)."
+          echo "   Only for an install from v1.0.0 to v1.0.4: run \`sql-sources/modules/mod_playerbots/data/sql/playerbots/upgrade/v1.0.x-register-updates.sql\` once on your playerbots database first (those databases hold their playerbots updates without listing them)."
+          echo "4. Start the worldserver once: it applies only the missing updates and keeps your accounts and characters."
+          echo "5. Never import \`auth.sql\`, \`characters.sql\` or \`playerbots.sql\` from the database zip over an existing install: they replace your saves. The database zip is for new installs."
+          echo
+          echo "<!-- ci-macos-sha: $MAC_SHA -->"
+        } > notes.md
+        cat notes.md
+
+    # Assets and notes first, the tag last: if anything fails, the tag still points at the
+    # previous build and the next daily run tries again.
+    - name: Update the ci-playerbot pre-release
+      run: |
+        set -euo pipefail
+        TITLE="Latest CI build (playerbot)"
+        # GITHUB_TOKEN may not move a ref across commits that change .github/workflows
+        # (HTTP 403, it has no "workflows" permission); creating the ref is allowed, so
+        # the tag is then deleted and created again at the new commit.
+        move_tag() {
+          if ! gh api "repos/$REPO/git/ref/tags/$TAG" > /dev/null 2>&1; then
+            gh api -X POST "repos/$REPO/git/refs" -f ref="refs/tags/$TAG" -f sha="$SHA" > /dev/null
+          elif ! gh api -X PATCH "repos/$REPO/git/refs/tags/$TAG" -f sha="$SHA" -F force=true > /dev/null; then
+            echo "Moving the tag was refused; recreating it at $SHA."
+            gh api -X DELETE "repos/$REPO/git/refs/tags/$TAG"
+            gh api -X POST "repos/$REPO/git/refs" -f ref="refs/tags/$TAG" -f sha="$SHA" > /dev/null
+          fi
+        }
+        if gh release view "$TAG" -R "$REPO" > /dev/null 2>&1; then
+          gh release upload "$TAG" -R "$REPO" --clobber out/*.zip
+          # The macOS zip always stays: it is either this build's or the prior build's
+          keep=" $(cd out && echo *.zip) $BRANCH-ci-macos-arm64.zip "
+          for name in $(gh release view "$TAG" -R "$REPO" --json assets --jq '.assets[].name'); do
+            case "$keep" in *" $name "*) ;; *) gh release delete-asset "$TAG" "$name" -R "$REPO" --yes ;; esac
+          done
+          gh release edit "$TAG" -R "$REPO" --title "$TITLE" --notes-file notes.md --prerelease --latest=false
+          move_tag
+          # A release whose tag was deleted turns into a draft: publish it again.
+          if [ "$(gh release view "$TAG" -R "$REPO" --json isDraft --jq .isDraft)" = "true" ]; then
+            gh release edit "$TAG" -R "$REPO" --draft=false --prerelease --latest=false
+          fi
+        else
+          move_tag
+          gh release create "$TAG" -R "$REPO" --title "$TITLE" --notes-file notes.md --prerelease --latest=false out/*.zip
+        fi
+        gh release view "$TAG" -R "$REPO" --json tagName,isPrerelease,assets \
+          --jq '{tagName, isPrerelease, assets: [.assets[] | "\(.name) \(.size)"]}'
+        TAG_SHA=$(gh api "repos/$REPO/git/ref/tags/$TAG" --jq .object.sha)
+        LATEST=$(gh api "repos/$REPO/releases/latest" --jq .tag_name)
+        echo "Tag $TAG -> $TAG_SHA; latest release: $LATEST" | tee -a "$GITHUB_STEP_SUMMARY"
+        [ "$TAG_SHA" = "$SHA" ] || { echo "::error::The tag did not move to $SHA"; exit 1; }
+        case "$LATEST" in ci-*) echo "::error::$LATEST became the latest release"; exit 1 ;; esac
+
+  # No new commits, but the published build went out with the prior build's macOS zip:
+  # only macOS was built again. Its zip and the notes' macOS line replace the prior ones;
+  # the other assets and the tag stay as they are. A failed retry changes nothing and the
+  # next daily run tries again.
+  macos-retry:
+    needs: [check, macos]
+    if: ${{ !cancelled() && needs.check.outputs.macos_retry == 'true' && needs.macos.result == 'success' }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      SHA: ${{ needs.check.outputs.sha }}
+    steps:
+    - name: Download the macOS package
+      uses: actions/download-artifact@v4
+      with:
+        name: ci-package-macos-arm64
+        path: dl
+
+    - name: Replace the macOS zip and its line in the release notes
+      run: |
+        set -euo pipefail
+        zip=$(find dl -name "ci-macos-arm64.zip" | head -n 1)
+        if [ -z "$zip" ]; then echo "::error::No ci-macos-arm64.zip in the build artifacts"; exit 1; fi
+        mkdir -p out
+        mv "$zip" "out/$BRANCH-ci-macos-arm64.zip"
+        # A full build that moved the tag meanwhile has its own macOS zip: leave it alone
+        TAG_SHA=$(gh api "repos/$REPO/commits/$TAG" --jq .sha)
+        if [ "$TAG_SHA" != "$SHA" ]; then
+          echo "::warning::$TAG moved to $TAG_SHA meanwhile; this macOS build of $SHA is not attached."
+          exit 0
+        fi
+        gh release view "$TAG" -R "$REPO" --json body --jq .body > old.md
+        awk -v line="- \`$BRANCH-ci-macos-arm64.zip\`: $MACOS_NOTE" \
+            -v marker="<!-- ci-macos-sha: $SHA -->" \
+            -v zipline="- \`$BRANCH-ci-macos-arm64.zip\`:" '
+          { sub(/\r$/, "") }
+          index($0, zipline) == 1 || index($0, "- macOS arm64:") == 1 { print line; found = 1; next }
+          index($0, "<!-- ci-macos-sha:") == 1 { next }
+          { print }
+          END { print marker; if (!found) exit 3 }' old.md > notes.md || { echo "::error::No macOS line in the release notes"; exit 1; }
+        diff old.md notes.md || true
+        gh release upload "$TAG" -R "$REPO" --clobber "out/$BRANCH-ci-macos-arm64.zip"
+        gh release edit "$TAG" -R "$REPO" --notes-file notes.md --prerelease --latest=false
+        gh release view "$TAG" -R "$REPO" --json tagName,isPrerelease,assets \
+          --jq '{tagName, isPrerelease, assets: [.assets[] | "\(.name) \(.size) \(.updatedAt)"]}'
+        echo "macOS build of $SHA attached to $TAG; notes updated." | tee -a "$GITHUB_STEP_SUMMARY"

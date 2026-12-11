@@ -1,5 +1,5 @@
 /*
-* This file is part of the Legends of Azeroth Pandaria Project. See THANKS file for Copyright information
+* This file is part of the Pandaria 5.4.8 Project. See THANKS file for Copyright information
 *
 * This program is free software; you can redistribute it and/or modify it
 * under the terms of the GNU General Public License as published by the
@@ -29,7 +29,6 @@ EndContentData */
 
 #include "ScriptMgr.h"
 #include "ScriptedCreature.h"
-#include "GameObjectAI.h"
 #include "ScriptedEscortAI.h"
 #include "Player.h"
 
@@ -70,15 +69,15 @@ class npc_torek : public CreatureScript
         {
         }
 
-        struct npc_torekAI : public EscortAI
+        struct npc_torekAI : public npc_escortAI
         {
-            npc_torekAI(Creature* creature) : EscortAI(creature) { }
+            npc_torekAI(Creature* creature) : npc_escortAI(creature) { }
 
             uint32 Rend_Timer;
             uint32 Thunderclap_Timer;
             bool Completed;
 
-            void WaypointReached(uint32 waypointId, uint32 pathId) override
+            void WaypointReached(uint32 waypointId) override
             {
                 if (Player* player = GetPlayerForEscort())
                 {
@@ -126,7 +125,7 @@ class npc_torek : public CreatureScript
 
             void UpdateAI(uint32 diff) override
             {
-                EscortAI::UpdateAI(diff);
+                npc_escortAI::UpdateAI(diff);
 
                 if (!UpdateVictim())
                     return;
@@ -143,25 +142,6 @@ class npc_torek : public CreatureScript
                     Thunderclap_Timer = 30000;
                 } else Thunderclap_Timer -= diff;
             }
-                    void OnQuestAccept(Player* player, Quest const* quest) override
-            {
-
-                if (quest->GetQuestId() == QUEST_TOREK_ASSULT)
-                {
-                    /// @todo find companions, make them follow Torek, at any time (possibly done by core/database in future?)
-                    Talk(SAY_READY, player);
-                    me->SetFaction(113);
-
-                    if (EscortAI* pEscortAI = this)
-                    {
-                        pEscortAI->SetRun(true);
-                        pEscortAI->Start(true, player->GetGUID());
-                    }
-                }
-
-                return;
-        
-            }
         };
 
         CreatureAI* GetAI(Creature* creature) const override
@@ -169,7 +149,20 @@ class npc_torek : public CreatureScript
             return new npc_torekAI(creature);
         }
 
-        
+        bool OnQuestAccept(Player* player, Creature* creature, Quest const* quest) override
+        {
+            if (quest->GetQuestId() == QUEST_TOREK_ASSULT)
+            {
+                /// @todo find companions, make them follow Torek, at any time (possibly done by core/database in future?)
+                creature->AI()->Talk(SAY_READY, player);
+                creature->SetFaction(113);
+
+                if (npc_escortAI* pEscortAI = CAST_AI(npc_torekAI, creature->AI()))
+                    pEscortAI->Start(true, true, player->GetGUID());
+            }
+
+            return true;
+        }
 };
 
 /*####
@@ -202,11 +195,11 @@ class npc_ruul_snowhoof : public CreatureScript
     public:
         npc_ruul_snowhoof() : CreatureScript("npc_ruul_snowhoof") { }
 
-        struct npc_ruul_snowhoofAI : public EscortAI
+        struct npc_ruul_snowhoofAI : public npc_escortAI
         {
-            npc_ruul_snowhoofAI(Creature* creature) : EscortAI(creature) { }
+            npc_ruul_snowhoofAI(Creature* creature) : npc_escortAI(creature) { }
 
-            void WaypointReached(uint32 waypointId, uint32 pathId) override
+            void WaypointReached(uint32 waypointId) override
             {
                 Player* player = GetPlayerForEscort();
                 if (!player)
@@ -250,21 +243,7 @@ class npc_ruul_snowhoof : public CreatureScript
 
             void UpdateAI(uint32 diff) override
             {
-                EscortAI::UpdateAI(diff);
-            }
-                    void OnQuestAccept(Player* player, Quest const* quest) override
-            {
-
-                if (quest->GetQuestId() == QUEST_FREEDOM_TO_RUUL)
-                {
-                    me->SetFaction(113);
-
-                    if (EscortAI* pEscortAI = this)
-                        pEscortAI->Start(true, player->GetGUID());
-                }
-
-                return;
-        
+                npc_escortAI::UpdateAI(diff);
             }
         };
 
@@ -273,7 +252,18 @@ class npc_ruul_snowhoof : public CreatureScript
             return new npc_ruul_snowhoofAI(creature);
         }
 
-        
+        bool OnQuestAccept(Player* player, Creature* creature, Quest const* quest) override
+        {
+            if (quest->GetQuestId() == QUEST_FREEDOM_TO_RUUL)
+            {
+                creature->SetFaction(113);
+
+                if (npc_escortAI* pEscortAI = CAST_AI(npc_ruul_snowhoofAI, (creature->AI())))
+                    pEscortAI->Start(true, false, player->GetGUID());
+            }
+
+            return true;
+        }
 };
 
 enum Muglash
@@ -326,9 +316,9 @@ class npc_muglash : public CreatureScript
     public:
         npc_muglash() : CreatureScript("npc_muglash") { }
 
-        struct npc_muglashAI : public EscortAI
+        struct npc_muglashAI : public npc_escortAI
         {
-            npc_muglashAI(Creature* creature) : EscortAI(creature) { }
+            npc_muglashAI(Creature* creature) : npc_escortAI(creature) { }
 
             uint8 WaveId;
             uint32 EventTimer;
@@ -339,7 +329,7 @@ class npc_muglash : public CreatureScript
                 summoned->AI()->AttackStart(me);
             }
 
-            void WaypointReached(uint32 waypointId, uint32 pathId) override
+            void WaypointReached(uint32 waypointId) override
             {
                 if (Player* player = GetPlayerForEscort())
                 {
@@ -422,7 +412,7 @@ class npc_muglash : public CreatureScript
 
             void UpdateAI(uint32 uiDiff) override
             {
-                EscortAI::UpdateAI(uiDiff);
+                npc_escortAI::UpdateAI(uiDiff);
 
                 if (!me->GetVictim())
                 {
@@ -441,22 +431,6 @@ class npc_muglash : public CreatureScript
                 }
                 DoMeleeAttackIfReady();
             }
-                    void OnQuestAccept(Player* player, Quest const* quest) override
-            {
-
-                if (quest->GetQuestId() == QUEST_VORSHA)
-                {
-                    if (npc_muglashAI* pEscortAI = this)
-                    {
-                        Talk(SAY_MUG_START1);
-                        me->SetFaction(113);
-
-                        pEscortAI->Start(true, player->GetGUID());
-                    }
-                }
-                return;
-        
-            }
         };
 
         CreatureAI* GetAI(Creature* creature) const override
@@ -464,7 +438,20 @@ class npc_muglash : public CreatureScript
             return new npc_muglashAI(creature);
         }
 
-        
+        bool OnQuestAccept(Player* player, Creature* creature, Quest const* quest) override
+        {
+            if (quest->GetQuestId() == QUEST_VORSHA)
+            {
+                if (npc_muglashAI* pEscortAI = CAST_AI(npc_muglashAI, creature->AI()))
+                {
+                    creature->AI()->Talk(SAY_MUG_START1);
+                    creature->SetFaction(113);
+
+                    pEscortAI->Start(true, false, player->GetGUID());
+                }
+            }
+            return true;
+        }
 };
 
 class go_naga_brazier : public GameObjectScript
@@ -472,33 +459,20 @@ class go_naga_brazier : public GameObjectScript
     public:
         go_naga_brazier() : GameObjectScript("go_naga_brazier") { }
 
-        
-        struct go_naga_brazierAI : public GameObjectAI
+        bool OnGossipHello(Player* /*player*/, GameObject* go) override
         {
-            go_naga_brazierAI(GameObject* go) : GameObjectAI(go) { }
-
-            bool OnGossipHello(Player* player, bool isUse) override
+            if (Creature* creature = GetClosestCreatureWithEntry(go, NPC_MUGLASH, INTERACTION_DISTANCE*2))
             {
-
-                if (Creature* creature = GetClosestCreatureWithEntry(me, NPC_MUGLASH, INTERACTION_DISTANCE*2))
+                if (npc_muglash::npc_muglashAI* pEscortAI = CAST_AI(npc_muglash::npc_muglashAI, creature->AI()))
                 {
-                    if (npc_muglash::npc_muglashAI* pEscortAI = CAST_AI(npc_muglash::npc_muglashAI, creature->AI()))
-                    {
-                        creature->AI()->Talk(SAY_MUG_BRAZIER_WAIT);
+                    creature->AI()->Talk(SAY_MUG_BRAZIER_WAIT);
 
-                        pEscortAI->IsBrazierExtinguished = true;
-                        return false;
-                    }
+                    pEscortAI->IsBrazierExtinguished = true;
+                    return false;
                 }
-
-                return true;
-        
             }
-        };
 
-        GameObjectAI* GetAI(GameObject* go) const override
-        {
-            return new go_naga_brazierAI(go);
+            return true;
         }
 };
 

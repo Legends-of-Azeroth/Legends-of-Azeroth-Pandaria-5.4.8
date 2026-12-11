@@ -16,7 +16,6 @@
 */
 
 #include "GameObjectAI.h"
-#include "GossipDef.h"
 #include "Battleground.h"
 #include "CellImpl.h"
 #include "CreatureAISelector.h"
@@ -31,9 +30,6 @@
 #include "OutdoorPvPMgr.h"
 #include "PoolMgr.h"
 #include "ScriptMgr.h"
-#ifdef ELUNA
-#include "HookMgr.h"
-#endif
 #include "SpellMgr.h"
 #include "UpdateFieldFlags.h"
 #include "World.h"
@@ -42,9 +38,21 @@
 #include <G3D/Box.h>
 #include <G3D/CoordinateFrame.h>
 
+// #736 A/B: defined in Transport.cpp (the Transport.StopFrameClientEncoding mode; no header change)
+int32 TransportStopFrameClientEncoding();
+
+#include "HeapProfConfig.h"
+#if LOA_HEAPPROF
+#include <atomic>
+std::atomic<int64_t> g_heapprofLiveGameObjects{0}; // #924 profiling branch: live count for HeapProfiler dumps
+#endif
+
 GameObject::GameObject() : WorldObject(false), MapObject(),
     m_model(NULL), m_goValue(), m_AI(NULL), _animKitId(0)
 {
+#if LOA_HEAPPROF
+    ++g_heapprofLiveGameObjects; // #924 profiling branch
+#endif
     m_objectType |= TYPEMASK_GAMEOBJECT;
     m_objectTypeId = TYPEID_GAMEOBJECT;
 
@@ -78,6 +86,9 @@ GameObject::GameObject() : WorldObject(false), MapObject(),
 
 GameObject::~GameObject()
 {
+#if LOA_HEAPPROF
+    --g_heapprofLiveGameObjects; // #924 profiling branch
+#endif
     delete m_AI;
     delete m_model;
     //if (m_uint32Values)                                      // field array can be not exist if GameOBject not loaded
@@ -142,7 +153,7 @@ void GameObject::RemoveFromOwner()
     else if (ownerGUID.IsPet())
         ownerType = "pet";
 
-    TC_LOG_FATAL("misc", "Removed GameObject (GUID: {} Entry: {} SpellId: {} LinkedGO: {}) that just lost any reference to the owner (GUID: {} Type: '{}') GO list",
+    TC_LOG_FATAL("misc", "Removed GameObject (GUID: %u Entry: %u SpellId: %u LinkedGO: %u) that just lost any reference to the owner (GUID: %u Type: '%s') GO list",
         GetGUID().GetCounter(), GetGOInfo()->entry, m_spellId, GetGOInfo()->GetLinkedGameObjectEntry(), ownerGUID.GetCounter(), ownerType);
     SetOwnerGUID(ObjectGuid::Empty);
 }
@@ -203,7 +214,7 @@ bool GameObject::Create(ObjectGuid::LowType guidlow, uint32 name_id, Map* map, u
     m_stationaryPosition.Relocate(x, y, z, ang);
     if (!IsPositionValid())
     {
-        TC_LOG_ERROR("misc", "Gameobject (GUID: {} Entry: {}) not created. Suggested coordinates isn't valid (X: {} Y: {})", guidlow, name_id, x, y);
+        TC_LOG_ERROR("misc", "Gameobject (GUID: %u Entry: %u) not created. Suggested coordinates isn't valid (X: %f Y: %f)", guidlow, name_id, x, y);
         return false;
     }
 
@@ -221,19 +232,19 @@ bool GameObject::Create(ObjectGuid::LowType guidlow, uint32 name_id, Map* map, u
     GameObjectTemplate const* goinfo = sObjectMgr->GetGameObjectTemplate(name_id);
     if (!goinfo)
     {
-        TC_LOG_ERROR("sql.sql", "Gameobject (GUID: {} Entry: {}) not created: non-existing entry in `gameobject_template`. Map: {} (X: {} Y: {} Z: {})", guidlow, name_id, map->GetId(), x, y, z);
+        TC_LOG_ERROR("sql.sql", "Gameobject (GUID: %u Entry: %u) not created: non-existing entry in `gameobject_template`. Map: %u (X: %f Y: %f Z: %f)", guidlow, name_id, map->GetId(), x, y, z);
         return false;
     }
 
     if (goinfo->type == GAMEOBJECT_TYPE_MO_TRANSPORT)
     {
-        TC_LOG_ERROR("sql.sql", "Gameobject (GUID: {} Entry: {}) not created: gameobject type GAMEOBJECT_TYPE_MO_TRANSPORT cannot be manually created.", guidlow, name_id);
+        TC_LOG_ERROR("sql.sql", "Gameobject (GUID: %u Entry: %u) not created: gameobject type GAMEOBJECT_TYPE_MO_TRANSPORT cannot be manually created.", guidlow, name_id);
         return false;
     }
 
     if (goinfo->type == GAMEOBJECT_TYPE_TRANSPORT && goinfo->entry != 216666)
     {
-        TC_LOG_ERROR("sql.sql", "Gameobject (GUID: {} Entry: {}) not created: gameobject type GAMEOBJECT_TYPE_TRANSPORT cannot be manually created.", guidlow, name_id);
+        TC_LOG_ERROR("sql.sql", "Gameobject (GUID: %u Entry: %u) not created: gameobject type GAMEOBJECT_TYPE_TRANSPORT cannot be manually created.", guidlow, name_id);
         return false;
     }
 
@@ -244,7 +255,7 @@ bool GameObject::Create(ObjectGuid::LowType guidlow, uint32 name_id, Map* map, u
 
     if (goinfo->type >= MAX_GAMEOBJECT_TYPE)
     {
-        TC_LOG_ERROR("sql.sql", "Gameobject (GUID: {} Entry: {}) not created: non-existing GO type '{}' in `gameobject_template`. It will crash client if created.", guidlow, name_id, goinfo->type);
+        TC_LOG_ERROR("sql.sql", "Gameobject (GUID: %u Entry: %u) not created: non-existing GO type '%u' in `gameobject_template`. It will crash client if created.", guidlow, name_id, goinfo->type);
         return false;
     }
 
@@ -422,7 +433,7 @@ void GameObject::Update(uint32 diff)
 
                             G3D::Vector3 src(GetPositionX(), GetPositionY(), GetPositionZ());
 
-                            sLog->OutMessage("misc", LOG_LEVEL_DEBUG, "Src: {} Dest: {}", src.toString().c_str(), pos.toString().c_str());
+                            sLog->outDebug("misc", "Src: %s Dest: %s", src.toString().c_str(), pos.toString().c_str());
 
                             GetMap()->GameObjectRelocation(this, pos.x, pos.y, pos.z, GetOrientation());
                         }
@@ -805,39 +816,12 @@ void GameObject::getFishLoot(Loot* fishloot, Player* loot_owner)
     fishloot->clear();
 
     uint32 zone, subzone;
-    uint32 defaultzone = 1;
     GetZoneAndAreaId(zone, subzone);
 
     // if subzone loot exist use it
-    fishloot->FillLoot(this, subzone, LootTemplates_Fishing, loot_owner, true, true);
-    if (fishloot->empty())  // FillLoot returns true even if no item matches the mask, so check empty
-    {
-        // subzone no result, use zone loot
-        fishloot->FillLoot(this, zone, LootTemplates_Fishing, loot_owner, true, true);
-        // use zone 1 as default, somewhere fishing got nothing because subzone and zone not set
-        if (fishloot->empty())
-            fishloot->FillLoot(this, defaultzone, LootTemplates_Fishing, loot_owner, true, true);
-    }
-}
-
-void GameObject::getFishLootJunk(Loot* fishloot, Player* loot_owner)
-{
-    fishloot->clear();
-
-    uint32 zone, subzone;
-    uint32 defaultzone = 1;
-    GetZoneAndAreaId(zone, subzone);
-
-    // if subzone loot exist use it
-    fishloot->FillLoot(this, subzone, LootTemplates_Fishing, loot_owner, true, true, FISHING_JUNK_DIFFICULTY);
-    if (fishloot->empty())  // FillLoot returns true even if no item matches the mask, so check empty
-    {
-        // use zone loot
-        fishloot->FillLoot(this, zone, LootTemplates_Fishing, loot_owner, true, true, FISHING_JUNK_DIFFICULTY);
-        if (fishloot->empty())
-            // use zone 1 as default
-            fishloot->FillLoot(this, defaultzone, LootTemplates_Fishing, loot_owner, true, true, FISHING_JUNK_DIFFICULTY);
-    }
+    if (!fishloot->FillLoot(this, subzone, LootTemplates_Fishing, loot_owner, true, true))
+        // else use zone loot (must exist in like case)
+        fishloot->FillLoot(this, zone, LootTemplates_Fishing, loot_owner, true);
 }
 
 void GameObject::SaveToDB()
@@ -919,7 +903,7 @@ bool GameObject::LoadGameObjectFromDB(uint32 guid, Map* map, bool addToMap)
 
     if (!data)
     {
-        TC_LOG_ERROR("sql.sql", "Gameobject (GUID: {}) not found in table `gameobject`, can't load. ", guid);
+        TC_LOG_ERROR("sql.sql", "Gameobject (GUID: %u) not found in table `gameobject`, can't load. ", guid);
         return false;
     }
 
@@ -951,9 +935,9 @@ bool GameObject::LoadGameObjectFromDB(uint32 guid, Map* map, bool addToMap)
 
     if (data->phaseGroup)
     {
-        std::vector<uint32> const* phasesInGroup = sDBCManager.GetPhasesForGroup(data->phaseGroup);
-        for (uint32 phaseId : *phasesInGroup)
-            SetPhased(phaseId, false, true);
+        if (std::vector<uint32> const* phasesInGroup = sDBCManager.GetPhasesForGroup(data->phaseGroup))
+            for (uint32 phaseId : *phasesInGroup)
+                SetPhased(phaseId, false, true);
         //for (auto ph : sDBCManager.GetPhasesForGroup(data->phaseGroup))
             //SetPhased(ph, false, true);
     }
@@ -1178,7 +1162,9 @@ bool GameObject::ActivateToQuest(Player* target) const
         // scan GO chest with loot including quest items
         case GAMEOBJECT_TYPE_CHEST:
         {
-            if (LootTemplates_Gameobject.HaveQuestLootForPlayer(GetGOInfo()->GetLootId(), target))
+            // a chest can belong to a quest without holding quest loot (it fires an event when opened)
+            if (target->GetQuestStatus(GetGOInfo()->chest.questId) == QUEST_STATUS_INCOMPLETE ||
+                LootTemplates_Gameobject.HaveQuestLootForPlayer(GetGOInfo()->GetLootId(), target))
             {
                 if (Battleground const* bg = target->GetBattleground())
                     return bg->CanActivateGO(GetEntry(), target->GetTeam());
@@ -1215,7 +1201,10 @@ void GameObject::TriggeringLinkedGameObject(uint32 trapEntry, Unit* target)
     if (!trapSpell)                                          // checked at load already
         return;
 
-    float range = float(target->GetSpellMaxRangeForTarget(GetOwner(), trapSpell));
+    // The linked trap stands on this object, so it is looked for around the object and not around its user. With
+    // the user as centre a trap whose spell has self range (0 yd) was found only by a user standing on the trap.
+    // The spell's range is kept as the upper bound for the objects that rely on it, with the use distance as minimum.
+    float range = std::max(float(target->GetSpellMaxRangeForTarget(GetOwner(), trapSpell)), INTERACTION_DISTANCE);
 
     // search nearest linked GO
     GameObject* trapGO = NULL;
@@ -1224,11 +1213,25 @@ void GameObject::TriggeringLinkedGameObject(uint32 trapEntry, Unit* target)
         CellCoord p(Trinity::ComputeCellCoord(GetPositionX(), GetPositionY()));
         Cell cell(p);
 
-        Trinity::NearestGameObjectEntryInObjectRangeCheck go_check(*target, trapEntry, range);
-        Trinity::GameObjectLastSearcher<Trinity::NearestGameObjectEntryInObjectRangeCheck> checker(this, trapGO, go_check);
+        // Plain distance between the two positions: IsWithinDistInMap on a GameObject tests its model box grown by
+        // the range instead. The trap has to share a phase with the user as before (and with this object: searcher).
+        float nearest = range;
+        auto go_check = [this, trapEntry, target, &nearest](GameObject* go)
+        {
+            if (go->GetEntry() != trapEntry || !go->InSamePhase(target))
+                return false;
 
-        TypeContainerVisitor<Trinity::GameObjectLastSearcher<Trinity::NearestGameObjectEntryInObjectRangeCheck>, GridTypeMapContainer > object_checker(checker);
-        cell.Visit(p, object_checker, *GetMap(), *target, range);
+            float dist = GetExactDist(go);
+            if (dist > nearest)
+                return false;
+
+            nearest = dist;                                 // use found GO range as new range limit for next check
+            return true;
+        };
+        Trinity::GameObjectLastSearcher<decltype(go_check)> checker(this, trapGO, go_check);
+
+        TypeContainerVisitor<Trinity::GameObjectLastSearcher<decltype(go_check)>, GridTypeMapContainer > object_checker(checker);
+        cell.Visit(p, object_checker, *GetMap(), *this, range);
     }
 
     // found correct GO
@@ -1331,11 +1334,9 @@ void GameObject::Use(Unit* user)
 
     if (Player* playerUser = user->ToPlayer())
     {
-        playerUser->PlayerTalkClass->ClearMenus();
-#ifdef ELUNA
-        if (sHookMgr->OnGossipHello(playerUser, this))
+        if (sScriptMgr->OnGossipHello(playerUser, this))
             return;
-#endif
+
         if (AI()->OnGossipHello(playerUser, true))
             return;
     }
@@ -1502,7 +1503,7 @@ void GameObject::Use(Unit* user)
 
                     if (info->goober.eventId)
                     {
-                        TC_LOG_DEBUG("maps.script", "Goober ScriptStart id {} for GO entry {} (GUID {}).", info->goober.eventId, GetEntry(), GetDBTableGUIDLow());
+                        TC_LOG_DEBUG("maps.script", "Goober ScriptStart id %u for GO entry %u (GUID %u).", info->goober.eventId, GetEntry(), GetDBTableGUIDLow());
                         GetMap()->ScriptsStart(sEventScripts, info->goober.eventId, player, this);
                         EventInform(info->goober.eventId);
                     }
@@ -1584,51 +1585,40 @@ void GameObject::Use(Unit* user)
 
                     //provide error, no fishable zone or area should be 0
                     if (!zone_skill)
-                        TC_LOG_ERROR("sql.sql", "Fishable areaId {} are not properly defined in `skill_fishing_base_level`.", subzone);
+                        TC_LOG_ERROR("sql.sql", "Fishable areaId %u are not properly defined in `skill_fishing_base_level`.", subzone);
 
                     int32 skill = player->GetSkillValue(SKILL_FISHING);
 
-                    int32 chance;
-                    if (skill < zone_skill)
-                    {
-                        chance = int32(pow((double)skill/zone_skill, 2) * 100);
-                        if (chance < 1)
-                            chance = 1;
-                    }
-                    else
-                        chance = 100;
+                    // since Cataclysm a fish no longer gets away because of a low fishing skill
+                    int32 chance = 100;
 
                     int32 roll = irand(1, 100);
 
-                    TC_LOG_DEBUG("misc", "Fishing check (skill: {} zone min skill: {} chance {} roll: {}", skill, zone_skill, chance, roll);
+                    TC_LOG_DEBUG("misc", "Fishing check (skill: %i zone min skill: %i chance %i roll: %i", skill, zone_skill, chance, roll);
 
-                    player->UpdateFishingSkill();
-
-                    /// @todo find reasonable value for fishing hole search
-                    GameObject* fishingPool = LookupFishingHoleAround(20.0f + CONTACT_DISTANCE);
-
-                    if (chance >= roll || fishingPool)
+                    // but you will likely cause junk in areas that require a high fishing skill (not yet implemented)
+                    if (chance >= roll)
                     {
+                        player->UpdateFishingSkill();
+
                         /// @todo I do not understand this hack. Need some explanation.
                         // prevent removing GO at spell cancel
                         RemoveFromOwner();
                         SetOwnerGUID(player->GetGUID());
-                        SetSpellId(0); // prevent removing unintended auras at Unit::RemoveGameObject
 
-                        if (fishingPool)
+                        /// @todo find reasonable value for fishing hole search
+                        GameObject* ok = LookupFishingHoleAround(20.0f + CONTACT_DISTANCE);
+                        if (ok)
                         {
-                            fishingPool->Use(player);
+                            ok->Use(player);
                             SetLootState(GO_JUST_DEACTIVATED);
                         }
                         else
                             player->SendLoot(GetGUID(), LOOT_FISHING);
                     }
+                    /// @todo else: junk
                     else
-                    {
-                        RemoveFromOwner();
-                        SetOwnerGUID(player->GetGUID());
-                        player->SendLoot(GetGUID(), LOOT_FISHING_JUNK);
-                    }
+                        m_respawnTime = time(NULL);
 
                     break;
                 }
@@ -1920,7 +1910,7 @@ void GameObject::Use(Unit* user)
         }
         default:
             if (GetGoType() >= MAX_GAMEOBJECT_TYPE)
-                TC_LOG_ERROR("misc", "GameObject::Use(): unit (type: {}, guid: {}, name: {}) tries to use object (guid: {}, entry: {}, name: {}) of unknown type ({})",
+                TC_LOG_ERROR("misc", "GameObject::Use(): unit (type: %u, guid: %u, name: %s) tries to use object (guid: %u, entry: %u, name: %s) of unknown type (%u)",
                     user->GetTypeId(), user->GetGUID().GetCounter(), user->GetName().c_str(), GetGUID().GetCounter(), GetEntry(), GetGOInfo()->name.c_str(), GetGoType());
             break;
     }
@@ -1932,9 +1922,9 @@ void GameObject::Use(Unit* user)
     if (!spellInfo)
     {
         if (user->GetTypeId() != TYPEID_PLAYER || !sOutdoorPvPMgr->HandleCustomSpell(user->ToPlayer(), spellId, this))
-            TC_LOG_ERROR("misc", "WORLD: unknown spell id {} at use action for gameobject (Entry: {} GoType: {})", spellId, GetEntry(), GetGoType());
+            TC_LOG_ERROR("misc", "WORLD: unknown spell id %u at use action for gameobject (Entry: %u GoType: %u)", spellId, GetEntry(), GetGoType());
         else
-            TC_LOG_DEBUG("outdoorpvp", "WORLD: {} non-dbc spell was handled by OutdoorPvP", spellId);
+            TC_LOG_DEBUG("outdoorpvp", "WORLD: %u non-dbc spell was handled by OutdoorPvP", spellId);
         return;
     }
 
@@ -2149,7 +2139,7 @@ bool GameObject::IsAtInteractDistance(Player const* player, SpellInfo const* spe
         if (GetGoType() == GAMEOBJECT_TYPE_SPELL_FOCUS)
             return maxRange * maxRange >= GetExactDistSq(player);
 
-        // Not yet decompiled
+        // Not yet analysed
         if (GetGoType() == GAMEOBJECT_TYPE_DOOR)
             return true;
 
@@ -2325,6 +2315,15 @@ void GameObject::ModifyHealth(int32 change, Unit* attackerOrHealer /*= NULL*/, u
     // Set the health bar, value = 255 * healthPct;
     SetGoHealth(m_goValue.Building.Health * 255 / m_goValue.Building.MaxHealth);
 
+    // #736 evidence (temporary): who damages a gate, with what, from how far - SotA/IoC "gate takes damage while the
+    // vehicles are far away / not shooting at it". Enable with Logger.entities.gameobject=1 (debug).
+    if (attackerOrHealer)
+        TC_LOG_DEBUG("entities.gameobject", "[736] building-hp go=%u (%s) change=%d hp=%u/%u spell=%u by=%s entry=%u charmer=%s dist2d=%.1f dz=%.1f",
+            GetEntry(), GetGOInfo()->name.c_str(), change, m_goValue.Building.Health, m_goValue.Building.MaxHealth, spellId,
+            attackerOrHealer->GetName().c_str(), attackerOrHealer->GetEntry(),
+            attackerOrHealer->GetCharmerOrOwnerPlayerOrPlayerItself() ? attackerOrHealer->GetCharmerOrOwnerPlayerOrPlayerItself()->GetName().c_str() : "-",
+            attackerOrHealer->GetExactDist2d(this), GetPositionZ() - attackerOrHealer->GetPositionZ());
+
     Player* player = attackerOrHealer->GetCharmerOrOwnerPlayerOrPlayerItself();
 
     // dealing damage, send packet
@@ -2426,10 +2425,7 @@ void GameObject::SetDestructibleState(GameObjectDestructibleState state, Player*
         case GO_DESTRUCTIBLE_DAMAGED:
         {
             EventInform(m_goInfo->building.damagedEvent);
-            AI()->Damaged(eventInvoker, m_goInfo->building.damagedEvent);
-#ifdef ELUNA
-            sHookMgr->OnDamaged(this, eventInvoker);
-#endif
+            sScriptMgr->OnGameObjectDamaged(this, eventInvoker);
             if (eventInvoker)
                 if (Battleground* bg = eventInvoker->GetBattleground())
                     bg->EventPlayerDamagedGO(eventInvoker, this, m_goInfo->building.damagedEvent);
@@ -2456,11 +2452,8 @@ void GameObject::SetDestructibleState(GameObjectDestructibleState state, Player*
         }
         case GO_DESTRUCTIBLE_DESTROYED:
         {
+            sScriptMgr->OnGameObjectDestroyed(this, eventInvoker);
             EventInform(m_goInfo->building.destroyedEvent);
-            AI()->Destroyed(eventInvoker, m_goInfo->building.destroyedEvent);
-#ifdef ELUNA
-            sHookMgr->OnDestroyed(this, eventInvoker);
-#endif
             if (eventInvoker)
             {
                 if (Battleground* bg = eventInvoker->GetBattleground())
@@ -2513,20 +2506,14 @@ void GameObject::SetDestructibleState(GameObjectDestructibleState state, Player*
 void GameObject::SetLootState(LootState state, Unit* unit)
 {
     m_lootState = state;
-    AI()->OnLootStateChanged(state, unit);
-#ifdef ELUNA
-    sHookMgr->OnLootStateChanged(this, state, unit);
-#endif
+    AI()->OnStateChanged(state, unit);
+    sScriptMgr->OnGameObjectLootStateChanged(this, state, unit);
 }
 
 void GameObject::SetGoState(GOState state)
 {
     SetByteValue(GAMEOBJECT_BYTES_1, 0, state);
-    if (AI())
-        AI()->OnStateChanged(state);
-#ifdef ELUNA
-    sHookMgr->OnGameObjectStateChanged(this, state);
-#endif
+    sScriptMgr->OnGameObjectStateChanged(this, state);
     if (m_model)
     {
         if (!IsInWorld())
@@ -2731,6 +2718,39 @@ void GameObject::BuildValuesUpdate(uint8 updateType, ByteBuffer* data, Player* t
                     case GAMEOBJECT_TYPE_TRANSPORT:
                     case GAMEOBJECT_TYPE_MO_TRANSPORT:
                     {
+                        // #736: a stop-frame transport (Transport::EnableStopFrames, GO state 25) also sends its
+                        // GO_DYNFLAG_LO_STOPPED, so the client draws it held at the start or at the stop frame
+                        // #851: the elevator encoding (Transport.SotaBoatStopFrames = 2) - TrinityCore type 11: no
+                        // dynamic flags (no GO_DYNFLAG_LO_STOPPED), path progress = PathProgress / period (0 at sea,
+                        // the leg's current progress, the stop frame at the dock); unsigned, as TC writes it
+                        if (GetGoType() == GAMEOBJECT_TYPE_TRANSPORT && GetGUID().IsMOTransport() &&
+                            static_cast<Transport const*>(this)->GetStopFrameMode() == 2)
+                        {
+                            if (uint32 transportPeriod = GetTransportPeriod())
+                            {
+                                double const pct = double(m_goValue.Transport.PathProgress % transportPeriod) / double(transportPeriod);
+                                pathProgress = int16(uint16(uint32(pct * 65535.0)));
+                            }
+                            break;
+                        }
+
+                        bool const stopFrames = GetGoType() == GAMEOBJECT_TYPE_TRANSPORT && GetGoState() == GOState(25);
+                        // #736 A/B (Transport.cpp TransportStopFrameClientEncoding): modes 1/2 encode it as TrinityCore
+                        // 6.x GameObject::BuildValuesUpdate does - no dynamic flags, pathProgress from its absolute
+                        // PathProgress (= GAMEOBJECT_LEVEL, getMSTime() + time to the stop frame) modulo the period
+                        if (stopFrames && TransportStopFrameClientEncoding() != 0)
+                        {
+                            if (uint32 transportPeriod = GetTransportPeriod())
+                            {
+                                float timer = float(GetUInt32Value(GAMEOBJECT_FIELD_LEVEL) % transportPeriod);
+                                pathProgress = int16(timer / float(transportPeriod) * 65535.0f);
+                            }
+                            break;
+                        }
+
+                        if (stopFrames)
+                            dynFlags = uint16(GetUInt32Value(OBJECT_FIELD_DYNAMIC_FLAGS) & 0xFFFF);
+
                         if (uint32 transportPeriod = GetTransportPeriod())
                         {
                             float timer = float(m_goValue.Transport.PathProgress % transportPeriod);

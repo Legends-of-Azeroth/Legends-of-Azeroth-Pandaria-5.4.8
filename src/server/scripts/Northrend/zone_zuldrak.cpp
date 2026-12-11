@@ -17,7 +17,6 @@
 
 #include "ScriptMgr.h"
 #include "ScriptedCreature.h"
-#include "GameObjectAI.h"
 #include "ScriptedGossip.h"
 #include "ScriptedEscortAI.h"
 #include "Player.h"
@@ -88,20 +87,16 @@ public:
             me->setDeathState(DEAD);
         }
 
-        void SpellHit(WorldObject* caster, const SpellInfo* spell) override
+        void SpellHit(Unit* caster, const SpellInfo* spell) override
         {
-                Unit* unitCaster = caster ? caster->ToUnit() : nullptr;
-                if (!unitCaster)
-                    return;
-
             if (spell->Id == SPELL_UNLOCK_SHACKLE)
             {
-                if (unitCaster->ToPlayer()->GetQuestStatus(QUEST_TROLLS_IS_GONE_CRAZY) == QUEST_STATUS_INCOMPLETE)
+                if (caster->ToPlayer()->GetQuestStatus(QUEST_TROLLS_IS_GONE_CRAZY) == QUEST_STATUS_INCOMPLETE)
                 {
                     if (Creature* rageclaw = Unit::GetCreature(*me, _rageclawGUID))
                     {
-                        UnlockRageclaw(unitCaster);
-                        unitCaster->ToPlayer()->KilledMonster(rageclaw->GetCreatureTemplate(), _rageclawGUID);
+                        UnlockRageclaw(caster);
+                        caster->ToPlayer()->KilledMonster(rageclaw->GetCreatureTemplate(), _rageclawGUID);
                         me->DespawnOrUnsummon();
                     }
                     else
@@ -149,7 +144,7 @@ public:
         void MoveInLineOfSight(Unit* /*who*/)override { }
 
 
-        void SpellHit(WorldObject* /*caster*/, const SpellInfo* spell) override
+        void SpellHit(Unit* /*caster*/, const SpellInfo* spell) override
         {
             if (spell->Id == SPELL_FREE_RAGECLAW)
             {
@@ -303,34 +298,21 @@ class go_scourge_enclosure : public GameObjectScript
 public:
     go_scourge_enclosure() : GameObjectScript("go_scourge_enclosure") { }
 
-    
-        struct go_scourge_enclosureAI : public GameObjectAI
+    bool OnGossipHello(Player* player, GameObject* go) override
+    {
+        go->UseDoorOrButton();
+        if (player->GetQuestStatus(QUEST_OUR_ONLY_HOPE) == QUEST_STATUS_INCOMPLETE)
         {
-            go_scourge_enclosureAI(GameObject* go) : GameObjectAI(go) { }
-
-            bool OnGossipHello(Player* player, bool isUse) override
+            Creature* gymerDummy = go->FindNearestCreature(NPC_GYMER_DUMMY, 20.0f);
+            if (gymerDummy)
             {
-
-            me->UseDoorOrButton();
-            if (player->GetQuestStatus(QUEST_OUR_ONLY_HOPE) == QUEST_STATUS_INCOMPLETE)
-            {
-                Creature* gymerDummy = me->FindNearestCreature(NPC_GYMER_DUMMY, 20.0f);
-                if (gymerDummy)
-                {
-                    player->KilledMonsterCredit(gymerDummy->GetEntry(), gymerDummy->GetGUID());
-                    gymerDummy->CastSpell(gymerDummy, SPELL_GYMER_LOCK_EXPLOSION, true);
-                    gymerDummy->DespawnOrUnsummon();
-                }
+                player->KilledMonsterCredit(gymerDummy->GetEntry(), gymerDummy->GetGUID());
+                gymerDummy->CastSpell(gymerDummy, SPELL_GYMER_LOCK_EXPLOSION, true);
+                gymerDummy->DespawnOrUnsummon();
             }
-            return true;
-    
-            }
-        };
-
-        GameObjectAI* GetAI(GameObject* go) const override
-        {
-            return new go_scourge_enclosureAI(go);
         }
+        return true;
+    }
 };
 
 /*######
@@ -587,24 +569,11 @@ class go_finklesteins_cauldron : public GameObjectScript
 public:
     go_finklesteins_cauldron() : GameObjectScript("go_finklesteins_cauldron") { }
 
-    
-        struct go_finklesteins_cauldronAI : public GameObjectAI
-        {
-            go_finklesteins_cauldronAI(GameObject* go) : GameObjectAI(go) { }
-
-            bool OnGossipHello(Player* player, bool isUse) override
-            {
-
-            player->CastSpell(player, SPELL_POT_CHECK);
-            return true;
-    
-            }
-        };
-
-        GameObjectAI* GetAI(GameObject* go) const override
-        {
-            return new go_finklesteins_cauldronAI(go);
-        }
+    bool OnGossipHello(Player* player, GameObject* /*go*/) override
+    {
+        player->CastSpell(player, SPELL_POT_CHECK);
+        return true;
+    }
 };
 
 uint32 const FetchIngredients[21][4] =
@@ -900,20 +869,16 @@ public:
             Reset();
         }
 
-        void SpellHit(WorldObject* caster, const SpellInfo* spell) override
+        void SpellHit(Unit* caster, const SpellInfo* spell) override
         {
-                Unit* unitCaster = caster ? caster->ToUnit() : nullptr;
-                if (!unitCaster)
-                    return;
-
             if (spell->Id != GYMERS_GRAB)
                 return;
 
-            if (Vehicle* veh = unitCaster->GetVehicleKit())
+            if (Vehicle* veh = caster->GetVehicleKit())
                 if (veh->GetAvailableSeatCount() != 0)
             {
-                me->CastSpell(unitCaster, RIDE_VEHICLE, true);
-                me->CastSpell(unitCaster, HEALING_WINDS, true);
+                me->CastSpell(caster, RIDE_VEHICLE, true);
+                me->CastSpell(caster, HEALING_WINDS, true);
             }
         }
     };

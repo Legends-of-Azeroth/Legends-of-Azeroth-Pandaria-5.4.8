@@ -43,26 +43,78 @@
 #ifdef ELUNA
 #include "HookMgr.h"
 #endif
-void WorldSession::HandleMessagechatOpcode(WorldPackets::Chat::ChatMessage& packet)
+void WorldSession::HandleMessagechatOpcode(WorldPacket& recvData)
 {
-    ChatMsg type = packet.SlashCmd;
-    uint32 lang = static_cast<uint32>(packet.Language);
-    std::string msg = packet.Text;
-    std::string to = packet.Target;
-    std::string channel = (type == CHAT_MSG_CHANNEL) ? packet.Target : "";
+    ChatMsg type;
+    uint32 lang;
+
+    switch (recvData.GetOpcode())
+    {
+        case CMSG_MESSAGECHAT_SAY:
+            type = CHAT_MSG_SAY;
+            break;
+        case CMSG_MESSAGECHAT_YELL:
+            type = CHAT_MSG_YELL;
+            break;
+        case CMSG_MESSAGECHAT_PARTY:
+            type = CHAT_MSG_PARTY;
+            break;
+        case CMSG_MESSAGECHAT_RAID:
+            type = CHAT_MSG_RAID;
+            break;
+        case CMSG_MESSAGECHAT_RAID_WARNING:
+            type = CHAT_MSG_RAID_WARNING;
+            break;
+        case CMSG_MESSAGECHAT_GUILD:
+            type = CHAT_MSG_GUILD;
+            break;
+        case CMSG_MESSAGECHAT_OFFICER:
+            type = CHAT_MSG_OFFICER;
+            break;
+        case CMSG_MESSAGECHAT_WHISPER:
+            type = CHAT_MSG_WHISPER;
+            break;
+        case CMSG_MESSAGECHAT_EMOTE:
+            type = CHAT_MSG_EMOTE;
+            break;
+        case CMSG_MESSAGECHAT_CHANNEL:
+            type = CHAT_MSG_CHANNEL;
+            break;
+        case CMSG_MESSAGECHAT_AFK:
+            type = CHAT_MSG_AFK;
+            break;
+        case CMSG_MESSAGECHAT_DND:
+            type = CHAT_MSG_DND;
+            break;
+        case CMSG_MESSAGECHAT_INSTANCE:
+            type = CHAT_MSG_INSTANCE_CHAT;
+            break;
+        /*
+            case CMSG_MESSAGECHAT_BATTLEGROUND:
+            type = CHAT_MSG_BATTLEGROUND;
+            break;
+        */
+        default:
+            TC_LOG_ERROR("network", "HandleMessagechatOpcode : Unknown chat opcode (%u)", recvData.GetOpcode());
+            recvData.hexlike();
+            return;
+    }
 
     Player* sender = GetPlayer();
 
-    //TC_LOG_DEBUG("misc", "CHAT: packet received. type {}, lang {}", type, lang);
+    //TC_LOG_DEBUG("misc", "CHAT: packet received. type %u, lang %u", type, lang);
 
     // no language sent with emote packet.
     if (type != CHAT_MSG_EMOTE && type != CHAT_MSG_AFK && type != CHAT_MSG_DND)
     {
+        recvData >> lang;
+
         // prevent talking at unknown language (cheating)
         LanguageDesc const* langDesc = GetLanguageDescByID(lang);
         if (!langDesc)
         {
             SendNotification(LANG_UNKNOWN_LANGUAGE);
+            recvData.rfinish();
             return;
         }
         if (langDesc->skill_id != 0 && !sender->HasSkill(langDesc->skill_id))
@@ -81,6 +133,7 @@ void WorldSession::HandleMessagechatOpcode(WorldPackets::Chat::ChatMessage& pack
             if (!foundAura)
             {
                 SendNotification(LANG_NOT_LEARNED_LANGUAGE);
+                recvData.rfinish();
                 return;
             }
         }
@@ -96,6 +149,9 @@ void WorldSession::HandleMessagechatOpcode(WorldPackets::Chat::ChatMessage& pack
                 case CHAT_MSG_WHISPER:
                     if (sWorld->getBoolConfig(CONFIG_CHATLOG_ADDON))
                     {
+                        std::string msg = "";
+                        recvData >> msg;
+
                         if (msg.empty())
                             return;
 
@@ -107,9 +163,10 @@ void WorldSession::HandleMessagechatOpcode(WorldPackets::Chat::ChatMessage& pack
                         return;
                     break;
                 default:
-                    TC_LOG_ERROR("network", "Player {} (GUID: {}) sent a chatmessage with an invalid language/message type combination",
+                    TC_LOG_ERROR("network", "Player %s (GUID: %u) sent a chatmessage with an invalid language/message type combination",
                         GetPlayer()->GetName().c_str(), GetPlayer()->GetGUID().GetCounter());
 
+                    recvData.rfinish();
                     return;
             }
         }
@@ -155,6 +212,7 @@ void WorldSession::HandleMessagechatOpcode(WorldPackets::Chat::ChatMessage& pack
             {
                 std::string timeStr = secsToTimeString(m_muteTime - time(NULL));
                 SendNotification(GetTrinityString(LANG_WAIT_BEFORE_SPEAKING), timeStr.c_str());
+                recvData.rfinish(); // Prevent warnings
                 return;
             }
         }
@@ -165,10 +223,47 @@ void WorldSession::HandleMessagechatOpcode(WorldPackets::Chat::ChatMessage& pack
     if (sender->HasAura(1852) && type != CHAT_MSG_WHISPER)
     {
         SendNotification(GetTrinityString(LANG_GM_SILENCE), sender->GetName().c_str());
+        recvData.rfinish();
         return;
     }
 
-    bool ignoreChecks = (type == CHAT_MSG_AFK || type == CHAT_MSG_DND);
+    uint32 textLength = 0;
+    uint32 receiverLength = 0;
+    std::string to, channel, msg;
+    bool ignoreChecks = false;
+    switch (type)
+    {
+        case CHAT_MSG_SAY:
+        case CHAT_MSG_EMOTE:
+        case CHAT_MSG_YELL:
+        case CHAT_MSG_PARTY:
+        case CHAT_MSG_GUILD:
+        case CHAT_MSG_OFFICER:
+        case CHAT_MSG_RAID:
+        case CHAT_MSG_RAID_WARNING:
+        case CHAT_MSG_INSTANCE_CHAT:
+            textLength = recvData.ReadBits(8);
+            msg = recvData.ReadString(textLength);
+            break;
+        case CHAT_MSG_WHISPER:
+            textLength = recvData.ReadBits(8);
+            receiverLength = recvData.ReadBits(9);
+            msg = recvData.ReadString(textLength);
+            to = recvData.ReadString(receiverLength);
+            break;
+        case CHAT_MSG_CHANNEL:
+            textLength = recvData.ReadBits(9);
+            receiverLength = recvData.ReadBits(8);
+            msg = recvData.ReadString(receiverLength);
+            channel = recvData.ReadString(textLength);
+            break;
+        case CHAT_MSG_AFK:
+        case CHAT_MSG_DND:
+            textLength = recvData.ReadBits(8);
+            msg = recvData.ReadString(textLength);
+            ignoreChecks = true;
+            break;
+    }
 
     if (!ignoreChecks)
     {
@@ -202,6 +297,7 @@ void WorldSession::HandleMessagechatOpcode(WorldPackets::Chat::ChatMessage& pack
                         ChatHandler(sender).PSendSysMessage(GetMute().PublicChannelsOnly ? LANG_CHAT_WAS_MUTED_PUBLIC : LANG_CHAT_WAS_MUTED, GetMute().Author.c_str(), GetMute().Reason.c_str());
                         ChatHandler(sender).PSendSysMessage(GetMute().PublicChannelsOnly ? LANG_WAIT_BEFORE_SPEAKING_PUBLIC : LANG_WAIT_BEFORE_SPEAKING, timeStr.c_str());
                         SendNotification(GetMute().PublicChannelsOnly ? LANG_WAIT_BEFORE_SPEAKING_PUBLIC : LANG_WAIT_BEFORE_SPEAKING, timeStr.c_str());
+                        recvData.rfinish();
                         return;
                     }
                 }
@@ -213,7 +309,7 @@ void WorldSession::HandleMessagechatOpcode(WorldPackets::Chat::ChatMessage& pack
 
             if (sWorld->getIntConfig(CONFIG_CHAT_STRICT_LINK_CHECKING_SEVERITY) && !ChatHandler(this).isValidChatMessage(msg.c_str()))
             {
-                TC_LOG_ERROR("network", "Player {} (GUID: {}) sent a chatmessage with an invalid link: {}", GetPlayer()->GetName().c_str(),
+                TC_LOG_ERROR("network", "Player %s (GUID: %u) sent a chatmessage with an invalid link: %s", GetPlayer()->GetName().c_str(),
                     GetPlayer()->GetGUID().GetCounter(), msg.c_str());
 
                 if (sWorld->getIntConfig(CONFIG_CHAT_STRICT_LINK_CHECKING_KICK))
@@ -544,7 +640,7 @@ void WorldSession::HandleMessagechatOpcode(WorldPackets::Chat::ChatMessage& pack
             break;
         }
         default:
-            TC_LOG_ERROR("network", "CHAT: unknown message type {}, lang: {}", type, lang);
+            TC_LOG_ERROR("network", "CHAT: unknown message type %u, lang: %u", type, lang);
             break;
     }
 }
@@ -575,7 +671,7 @@ void WorldSession::HandleAddonMessagechatOpcode(WorldPacket& recvData)
             type = CHAT_MSG_WHISPER;
             break;
         default:
-            TC_LOG_ERROR("network", "HandleAddonMessagechatOpcode: Unknown addon chat opcode ({})", recvData.GetOpcode());
+            TC_LOG_ERROR("network", "HandleAddonMessagechatOpcode: Unknown addon chat opcode (%u)", recvData.GetOpcode());
             recvData.hexlike();
             return;
     }
@@ -691,19 +787,24 @@ void WorldSession::HandleAddonMessagechatOpcode(WorldPacket& recvData)
         }
         default:
         {
-            TC_LOG_ERROR("misc", "HandleAddonMessagechatOpcode: unknown addon message type {}", type);
+            TC_LOG_ERROR("misc", "HandleAddonMessagechatOpcode: unknown addon message type %u", type);
             break;
         }
     }
 }
 
-void WorldSession::HandleEmoteOpcode(WorldPackets::Chat::EmoteClient& packet)
+void WorldSession::HandleEmoteOpcode(WorldPacket& recvData)
 {
     if (!GetPlayer()->IsAlive() || GetPlayer()->HasUnitState(UNIT_STATE_DIED))
+    {
+        recvData.rfinish();
         return;
+    }
 
-    sScriptMgr->OnPlayerEmote(GetPlayer(), packet.EmoteID);
-    GetPlayer()->HandleSwitchEmoteCommand(packet.EmoteID);
+    uint32 emote;
+    recvData >> emote;
+    sScriptMgr->OnPlayerEmote(GetPlayer(), emote);
+    GetPlayer()->HandleSwitchEmoteCommand(emote);
 }
 
 namespace Trinity
@@ -769,21 +870,45 @@ namespace Trinity
     };
 }                                                           // namespace Trinity
 
-void WorldSession::HandleTextEmoteOpcode(WorldPackets::Chat::CTextEmote& packet)
+void WorldSession::HandleTextEmoteOpcode(WorldPacket& recvData)
 {
     if (!GetPlayer()->IsAlive())
+    {
+        recvData.rfinish();
         return;
+    }
 
     if (!GetPlayer()->CanSpeak())
     {
         std::string timeStr = secsToTimeString(m_muteTime - time(NULL));
         SendNotification(GetTrinityString(LANG_WAIT_BEFORE_SPEAKING), timeStr.c_str());
+        recvData.rfinish();
         return;
     }
 
-    ObjectGuid guid = packet.Target;
-    uint32 const text_emote = packet.EmoteID;
-    uint32 const emoteNum = packet.SoundIndex;
+    ObjectGuid guid;
+    uint32 text_emote, emoteNum;
+
+    recvData >> text_emote;
+    recvData >> emoteNum;
+
+    guid[6] = recvData.ReadBit();
+    guid[7] = recvData.ReadBit();
+    guid[3] = recvData.ReadBit();
+    guid[2] = recvData.ReadBit();
+    guid[0] = recvData.ReadBit();
+    guid[5] = recvData.ReadBit();
+    guid[1] = recvData.ReadBit();
+    guid[4] = recvData.ReadBit();
+
+    recvData.ReadByteSeq(guid[0]);
+    recvData.ReadByteSeq(guid[5]);
+    recvData.ReadByteSeq(guid[1]);
+    recvData.ReadByteSeq(guid[4]);
+    recvData.ReadByteSeq(guid[2]);
+    recvData.ReadByteSeq(guid[3]);
+    recvData.ReadByteSeq(guid[7]);
+    recvData.ReadByteSeq(guid[6]);
 
     sScriptMgr->OnPlayerTextEmote(GetPlayer(), text_emote, emoteNum, guid);
 
@@ -829,11 +954,32 @@ void WorldSession::HandleTextEmoteOpcode(WorldPackets::Chat::CTextEmote& packet)
         ((Creature*)unit)->AI()->ReceiveEmote(GetPlayer(), text_emote);
 }
 
-void WorldSession::HandleChatIgnoredOpcode(WorldPackets::Chat::ChatReportIgnored& packet)
+void WorldSession::HandleChatIgnoredOpcode(WorldPacket& recvData)
 {
+    ObjectGuid guid;
+    uint8 unk;
     //TC_LOG_DEBUG("network", "WORLD: Received CMSG_CHAT_IGNORED");
 
-    Player* player = ObjectAccessor::FindPlayer(packet.IgnoredGUID);
+    recvData >> unk;                                       // probably related to spam reporting
+    guid[5] = recvData.ReadBit();
+    guid[0] = recvData.ReadBit();
+    guid[1] = recvData.ReadBit();
+    guid[3] = recvData.ReadBit();
+    guid[6] = recvData.ReadBit();
+    guid[7] = recvData.ReadBit();
+    guid[4] = recvData.ReadBit();
+    guid[2] = recvData.ReadBit();
+
+    recvData.ReadByteSeq(guid[2]);
+    recvData.ReadByteSeq(guid[0]);
+    recvData.ReadByteSeq(guid[3]);
+    recvData.ReadByteSeq(guid[4]);
+    recvData.ReadByteSeq(guid[7]);
+    recvData.ReadByteSeq(guid[6]);
+    recvData.ReadByteSeq(guid[1]);
+    recvData.ReadByteSeq(guid[5]);
+
+    Player* player = ObjectAccessor::FindPlayer(guid);
     if (!player || !player->GetSession())
         return;
 
@@ -844,7 +990,7 @@ void WorldSession::HandleChatIgnoredOpcode(WorldPackets::Chat::ChatReportIgnored
 
 void WorldSession::HandleChannelDeclineInvite(WorldPacket &recvPacket)
 {
-    TC_LOG_DEBUG("network", "Opcode {}", recvPacket.GetOpcode());
+    TC_LOG_DEBUG("network", "Opcode %u", recvPacket.GetOpcode());
 }
 
 void WorldSession::SendPlayerNotFoundNotice(std::string const& name)

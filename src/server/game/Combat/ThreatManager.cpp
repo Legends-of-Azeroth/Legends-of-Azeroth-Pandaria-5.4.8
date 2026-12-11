@@ -25,6 +25,7 @@
 #include "SpellMgr.h"
 #include "Unit.h"
 #include "UnitAI.h"
+#include "Log.h"
 #include <algorithm>
 #include <boost/heap/fibonacci_heap.hpp>
 
@@ -365,6 +366,30 @@ void ThreatManager::EvaluateSuppressed(bool canExpire)
     }
 }
 
+// #770 backstop: the vehicle and personal-spawn redirects below recurse into AddThreat. The owner-rides-target walk stops the
+// known loops; this per-thread hop counter stops any other redirect cycle (several riders/owners) before it overflows the stack.
+// Thread-local because maps update on parallel threads. Legit chains are a few hops (vehicle seats + one owner).
+namespace
+{
+    thread_local uint8 sThreatRedirectDepth = 0;
+    constexpr uint8 MAX_THREAT_REDIRECT_DEPTH = 16;
+
+    struct ThreatRedirectDepthGuard
+    {
+        ThreatRedirectDepthGuard() { ++sThreatRedirectDepth; }
+        ~ThreatRedirectDepthGuard() { --sThreatRedirectDepth; }
+    };
+
+    bool ThreatRedirectDepthExceeded(Unit const* owner, Unit const* target)
+    {
+        if (sThreatRedirectDepth < MAX_THREAT_REDIRECT_DEPTH)
+            return false;
+        TC_LOG_ERROR("entities.unit", "ThreatManager::AddThreat: redirect cycle cut at depth %u (threat owner entry %u, target %s entry %u) - #770",
+            uint32(sThreatRedirectDepth), owner->GetEntry(), target->GetTypeId() == TYPEID_PLAYER ? "player" : "unit", target->GetEntry());
+        return true;
+    }
+}
+
 void ThreatManager::AddThreat(Unit* target, float amount, SpellInfo const* spell, bool ignoreModifiers, bool ignoreRedirects)
 {
     // step 1: we can shortcut if the spell has one of the NO_THREAT attrs set - nothing will happen
@@ -376,9 +401,14 @@ void ThreatManager::AddThreat(Unit* target, float amount, SpellInfo const* spell
             return;
     }
 
+    // #770 backstop: a redirect cycle the checks below do not know - drop this hop instead of recursing until the stack dies
+    if (ThreatRedirectDepthExceeded(_owner, target))
+        return;
+
     // while riding a vehicle, all threat goes to the vehicle, not the pilot
     if (Unit* vehicle = target->GetVehicleBase())
     {
+        ThreatRedirectDepthGuard depthGuard;
         AddThreat(vehicle, amount, spell, ignoreModifiers, ignoreRedirects);
         if (target->HasUnitTypeMask(UNIT_MASK_ACCESSORY))
             return;
@@ -388,15 +418,30 @@ void ThreatManager::AddThreat(Unit* target, float amount, SpellInfo const* spell
     // If victim is personal spawn, redirect all aggro to summoner
     if (target->IsPrivateObject() && (!GetOwner()->IsPrivateObject() || !GetOwner()->CheckPrivateObjectOwnerVisibility(target)))
     {
-        if (Unit* privateObjectOwner = ObjectAccessor::GetUnit(*GetOwner(), target->GetPrivateObjectOwner()))
+        // w29 crash (#770): a personal-spawn vehicle ridden by its own owner (e.g. the Endgame wyvern 43713 from 81779) made
+        // the two redirects call each other forever - pilot -> vehicle (above) -> private owner = the pilot -> vehicle ...
+        // (stack overflow in AddThreat). The threat already reached the vehicle; do not hand it back to its rider.
+        // #770 follow-up: the rider may sit one or more seats away (an accessory turret on the vehicle), so walk the
+        // owner's whole vehicle chain - owner -> turret -> vehicle -> owner looped the same way. Bounded: seats form a tree.
+        Unit* privateObjectOwner = ObjectAccessor::GetUnit(*GetOwner(), target->GetPrivateObjectOwner());
+        bool ownerRidesTarget = false;
+        if (privateObjectOwner)
         {
-            // not when the owner rides this personal vehicle: his threat was sent here by the vehicle
-            // redirect above, sending it back to him never ends (stack overflow)
-            if (privateObjectOwner->GetVehicleBase() != target)
+            uint8 depth = 0;
+            for (Unit* base = privateObjectOwner->GetVehicleBase(); base && depth < 8; base = base->GetVehicleBase(), ++depth)
             {
-                AddThreat(privateObjectOwner, amount, spell, ignoreModifiers, ignoreRedirects);
-                amount = 0.0f;
+                if (base == target)
+                {
+                    ownerRidesTarget = true;
+                    break;
+                }
             }
+        }
+        if (privateObjectOwner && privateObjectOwner != target && !ownerRidesTarget)
+        {
+            ThreatRedirectDepthGuard depthGuard;
+            AddThreat(privateObjectOwner, amount, spell, ignoreModifiers, ignoreRedirects);
+            amount = 0.0f;
         }
     }
 

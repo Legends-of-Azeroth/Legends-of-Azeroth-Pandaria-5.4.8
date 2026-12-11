@@ -768,7 +768,7 @@ class boss_he_softfoot : public CreatureScript
                 _JustEngagedWith();
             }
 
-            void SpellHit(WorldObject* caster, const SpellInfo* spell) override
+            void SpellHit(Unit* caster, const SpellInfo* spell) override
             {
                 if (instance && spell->HasEffect(SPELL_EFFECT_ATTACK_ME))
                 {
@@ -3328,7 +3328,7 @@ void AddSC_fallen_protectors()
     new spell_script<spell_bond_of_the_golden_lotus>("spell_bond_of_the_golden_lotus");
     new spell_script<spell_noxious_poison_missle>("spell_noxious_poison_missle");
     new aura_script<spell_he_instance_poison>("spell_he_instance_poison");
-    RegisterSpellScript(spell_fallen_protectors_shared_torment);
+    new spell_script<spell_fallen_protectors_shared_torment>("spell_fallen_protectors_shared_torment");
     new aura_script<spell_fallen_protectors_debilitation>("spell_fallen_protectors_debilitation");
     new aura_script<spell_he_fixate>("spell_he_fixate");
     new spell_script<spell_rook_corruptiong_chain_eff>("spell_rook_corruptiong_chain_eff");

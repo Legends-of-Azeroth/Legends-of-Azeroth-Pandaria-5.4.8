@@ -1,5 +1,5 @@
 /*
-* This file is part of the Legends of Azeroth Pandaria Project. See THANKS file for Copyright information
+* This file is part of the Pandaria 5.4.8 Project. See THANKS file for Copyright information
 *
 * This program is free software; you can redistribute it and/or modify it
 * under the terms of the GNU General Public License as published by the
@@ -16,7 +16,6 @@
 */
 
 #include "ScriptPCH.h"
-#include "GameObjectAI.h"
 #include "ScriptedEscortAI.h"
 #include "violet_hold.h"
 
@@ -276,9 +275,82 @@ class npc_sinclari_vh : public CreatureScript
     public:
         npc_sinclari_vh() : CreatureScript("npc_sinclari_vh") { }
 
-    
+        bool OnGossipSelect(Player* player, Creature* creature, uint32 /*sender*/, uint32 action) override
+        {
+            player->PlayerTalkClass->ClearMenus();
+            switch (action)
+            {
+                case GOSSIP_ACTION_INFO_DEF + 1:
+                    player->PlayerTalkClass->GetGossipMenu().SetMenuId(GOSSIP_MENU_SINCLARI_START_2);
+                    player->ADD_GOSSIP_ITEM_DB(player->PlayerTalkClass->GetGossipMenu().GetMenuId(), GOSSIP_OPTION_SINCLARI_START_2, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF+2);
+                    player->SEND_GOSSIP_MENU(player->GetGossipTextId(player->PlayerTalkClass->GetGossipMenu().GetMenuId(), creature), creature->GetGUID());
+                    break;
+                case GOSSIP_ACTION_INFO_DEF + 2:
+                    CAST_AI(npc_sinclari_vh::npc_sinclariAI, (creature->AI()))->uiPhase = 1;
+                    creature->RemoveFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP);
+                    player->CLOSE_GOSSIP_MENU();
+                    break;
+                case GOSSIP_ACTION_INFO_DEF + 3:
+                    player->NearTeleportTo(playerTeleportPosition.GetPositionX(),playerTeleportPosition.GetPositionY(),playerTeleportPosition.GetPositionZ(),playerTeleportPosition.GetOrientation(),true);
+                    player->CLOSE_GOSSIP_MENU();
+                    break;
+                case GOSSIP_ACTION_INFO_DEF + 4:
+                case GOSSIP_ACTION_INFO_DEF + 5:
+                case GOSSIP_ACTION_INFO_DEF + 6:
+                case GOSSIP_ACTION_INFO_DEF + 7:
+                case GOSSIP_ACTION_INFO_DEF + 8:
+                case GOSSIP_ACTION_INFO_DEF + 9:
+                case GOSSIP_ACTION_INFO_DEF + 10:
+                    if (InstanceScript* instance = creature->GetInstanceScript())
+                    {
+                        instance->SetData(DATA_MAIN_EVENT_PHASE, IN_PROGRESS);
+                        instance->SetData(DATA_WAVE_COUNT, 6);
+                        instance->SetData(DATA_FIRST_BOSS, action - (GOSSIP_ACTION_INFO_DEF+4));
+                        instance->SetData(DATA_SECOND_BOSS, 0);
+                    }
+                    player->CLOSE_GOSSIP_MENU();
+                    break;
+            }
+            return true;
+        }
 
-    
+        bool OnGossipHello(Player* player, Creature* creature) override
+        {
+            if (creature->IsQuestGiver())
+                player->PrepareQuestMenu(creature->GetGUID());
+
+            if (InstanceScript* instance = creature->GetInstanceScript())
+            {
+                switch (instance->GetData(DATA_MAIN_EVENT_PHASE))
+                {
+                    case NOT_STARTED:
+                    case FAIL: // Allow to start event if not started or wiped
+                        player->PlayerTalkClass->GetGossipMenu().SetMenuId(GOSSIP_MENU_SINCLARI_START_1);
+                        player->ADD_GOSSIP_ITEM_DB(player->PlayerTalkClass->GetGossipMenu().GetMenuId(), GOSSIP_OPTION_SINCLARI_START_1, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF+1);
+                        if (player->IsGameMaster())
+                        {
+                            player->ADD_GOSSIP_ITEM(GOSSIP_ICON_INTERACT_1, "[GM] Quick start with random bosses", GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 4 + 0);
+                            player->ADD_GOSSIP_ITEM(GOSSIP_ICON_INTERACT_1, "[GM] Spawn Moragg",                   GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 4 + 1);
+                            player->ADD_GOSSIP_ITEM(GOSSIP_ICON_INTERACT_1, "[GM] Spawn Erekem",                   GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 4 + 2);
+                            player->ADD_GOSSIP_ITEM(GOSSIP_ICON_INTERACT_1, "[GM] Spawn Ichoron",                  GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 4 + 3);
+                            player->ADD_GOSSIP_ITEM(GOSSIP_ICON_INTERACT_1, "[GM] Spawn Lavanthor",                GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 4 + 4);
+                            player->ADD_GOSSIP_ITEM(GOSSIP_ICON_INTERACT_1, "[GM] Spawn Xevozz",                   GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 4 + 5);
+                            player->ADD_GOSSIP_ITEM(GOSSIP_ICON_INTERACT_1, "[GM] Spawn Zuramat",                  GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 4 + 6);
+                        }
+                        player->SEND_GOSSIP_MENU(player->GetGossipTextId(player->PlayerTalkClass->GetGossipMenu().GetMenuId(), creature), creature->GetGUID());
+                        break;
+                    case IN_PROGRESS: // Allow to teleport inside if event is in progress
+                        player->PlayerTalkClass->GetGossipMenu().SetMenuId(GOSSIP_MENU_SINCLARI_TELEPORT);
+                        player->ADD_GOSSIP_ITEM_DB(player->PlayerTalkClass->GetGossipMenu().GetMenuId(), GOSSIP_OPTION_SINCLARI_TELEPORT, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 3);
+                        player->SEND_GOSSIP_MENU(player->GetGossipTextId(player->PlayerTalkClass->GetGossipMenu().GetMenuId(), creature), creature->GetGUID());
+                        break;
+                    default:
+                        player->PlayerTalkClass->GetGossipMenu().SetMenuId(GOSSIP_MENU_SINCLARI_END);
+                        player->SEND_GOSSIP_MENU(player->GetGossipTextId(player->PlayerTalkClass->GetGossipMenu().GetMenuId(), creature), creature->GetGUID());
+                }
+            }
+            return true;
+        }
 
         struct npc_sinclariAI : public ScriptedAI
         {
@@ -421,97 +493,12 @@ class npc_sinclari_vh : public CreatureScript
 
                 DoMeleeAttackIfReady();
             }
-        
-            bool OnGossipHello(Player* player) override
-            {
-
-                        if (me->IsQuestGiver())
-                            player->PrepareQuestMenu(me->GetGUID());
-
-                        if (InstanceScript* instance = me->GetInstanceScript())
-                        {
-                            switch (instance->GetData(DATA_MAIN_EVENT_PHASE))
-                            {
-                                case NOT_STARTED:
-                                case FAIL: // Allow to start event if not started or wiped
-                                    player->PlayerTalkClass->GetGossipMenu().SetMenuId(GOSSIP_MENU_SINCLARI_START_1);
-                                    player->ADD_GOSSIP_ITEM_DB(player->PlayerTalkClass->GetGossipMenu().GetMenuId(), GOSSIP_OPTION_SINCLARI_START_1, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF+1);
-                                    if (player->IsGameMaster())
-                                    {
-                                        player->ADD_GOSSIP_ITEM(GOSSIP_ICON_INTERACT_1, "[GM] Quick start with random bosses", GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 4 + 0);
-                                        player->ADD_GOSSIP_ITEM(GOSSIP_ICON_INTERACT_1, "[GM] Spawn Moragg",                   GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 4 + 1);
-                                        player->ADD_GOSSIP_ITEM(GOSSIP_ICON_INTERACT_1, "[GM] Spawn Erekem",                   GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 4 + 2);
-                                        player->ADD_GOSSIP_ITEM(GOSSIP_ICON_INTERACT_1, "[GM] Spawn Ichoron",                  GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 4 + 3);
-                                        player->ADD_GOSSIP_ITEM(GOSSIP_ICON_INTERACT_1, "[GM] Spawn Lavanthor",                GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 4 + 4);
-                                        player->ADD_GOSSIP_ITEM(GOSSIP_ICON_INTERACT_1, "[GM] Spawn Xevozz",                   GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 4 + 5);
-                                        player->ADD_GOSSIP_ITEM(GOSSIP_ICON_INTERACT_1, "[GM] Spawn Zuramat",                  GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 4 + 6);
-                                    }
-                                    player->SEND_GOSSIP_MENU(player->GetGossipTextId(player->PlayerTalkClass->GetGossipMenu().GetMenuId(), me), me->GetGUID());
-                                    break;
-                                case IN_PROGRESS: // Allow to teleport inside if event is in progress
-                                    player->PlayerTalkClass->GetGossipMenu().SetMenuId(GOSSIP_MENU_SINCLARI_TELEPORT);
-                                    player->ADD_GOSSIP_ITEM_DB(player->PlayerTalkClass->GetGossipMenu().GetMenuId(), GOSSIP_OPTION_SINCLARI_TELEPORT, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 3);
-                                    player->SEND_GOSSIP_MENU(player->GetGossipTextId(player->PlayerTalkClass->GetGossipMenu().GetMenuId(), me), me->GetGUID());
-                                    break;
-                                default:
-                                    player->PlayerTalkClass->GetGossipMenu().SetMenuId(GOSSIP_MENU_SINCLARI_END);
-                                    player->SEND_GOSSIP_MENU(player->GetGossipTextId(player->PlayerTalkClass->GetGossipMenu().GetMenuId(), me), me->GetGUID());
-                            }
-                        }
-                        return true;
-        
-            }
-        
-            bool OnGossipSelect(Player* player, uint32 sender, uint32 action) override
-            {
-
-                        player->PlayerTalkClass->ClearMenus();
-                        switch (action)
-                        {
-                            case GOSSIP_ACTION_INFO_DEF + 1:
-                                player->PlayerTalkClass->GetGossipMenu().SetMenuId(GOSSIP_MENU_SINCLARI_START_2);
-                                player->ADD_GOSSIP_ITEM_DB(player->PlayerTalkClass->GetGossipMenu().GetMenuId(), GOSSIP_OPTION_SINCLARI_START_2, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF+2);
-                                player->SEND_GOSSIP_MENU(player->GetGossipTextId(player->PlayerTalkClass->GetGossipMenu().GetMenuId(), me), me->GetGUID());
-                                break;
-                            case GOSSIP_ACTION_INFO_DEF + 2:
-                                CAST_AI(npc_sinclari_vh::npc_sinclariAI, (me->AI()))->uiPhase = 1;
-                                me->RemoveFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP);
-                                player->CLOSE_GOSSIP_MENU();
-                                break;
-                            case GOSSIP_ACTION_INFO_DEF + 3:
-                                player->NearTeleportTo(playerTeleportPosition.GetPositionX(),playerTeleportPosition.GetPositionY(),playerTeleportPosition.GetPositionZ(),playerTeleportPosition.GetOrientation(),true);
-                                player->CLOSE_GOSSIP_MENU();
-                                break;
-                            case GOSSIP_ACTION_INFO_DEF + 4:
-                            case GOSSIP_ACTION_INFO_DEF + 5:
-                            case GOSSIP_ACTION_INFO_DEF + 6:
-                            case GOSSIP_ACTION_INFO_DEF + 7:
-                            case GOSSIP_ACTION_INFO_DEF + 8:
-                            case GOSSIP_ACTION_INFO_DEF + 9:
-                            case GOSSIP_ACTION_INFO_DEF + 10:
-                                if (InstanceScript* instance = me->GetInstanceScript())
-                                {
-                                    instance->SetData(DATA_MAIN_EVENT_PHASE, IN_PROGRESS);
-                                    instance->SetData(DATA_WAVE_COUNT, 6);
-                                    instance->SetData(DATA_FIRST_BOSS, action - (GOSSIP_ACTION_INFO_DEF+4));
-                                    instance->SetData(DATA_SECOND_BOSS, 0);
-                                }
-                                player->CLOSE_GOSSIP_MENU();
-                                break;
-                        }
-                        return true;
-        
-            }
-};
+        };
 
         CreatureAI* GetAI(Creature* creature) const override
         {
             return new npc_sinclariAI(creature);
         }
-
-
-
-
 };
 
 class npc_azure_saboteur : public CreatureScript
@@ -519,9 +506,9 @@ class npc_azure_saboteur : public CreatureScript
     public:
         npc_azure_saboteur() : CreatureScript("npc_azure_saboteur") { }
 
-        struct npc_azure_saboteurAI : public EscortAI
+        struct npc_azure_saboteurAI : public npc_escortAI
         {
-            npc_azure_saboteurAI(Creature* creature):EscortAI(creature)
+            npc_azure_saboteurAI(Creature* creature):npc_escortAI(creature)
             {
                 instance = creature->GetInstanceScript();
                 bHasGotMovingPoints = false;
@@ -545,7 +532,7 @@ class npc_azure_saboteur : public CreatureScript
                 me->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE);
             }
 
-            void WaypointReached(uint32 waypointId, uint32 pathId) override
+            void WaypointReached(uint32 waypointId) override
             {
                 switch (uiBoss)
                 {
@@ -581,7 +568,7 @@ class npc_azure_saboteur : public CreatureScript
                 if (instance && instance->GetData(DATA_MAIN_EVENT_PHASE) != IN_PROGRESS)
                     me->CastStop();
 
-                EscortAI::UpdateAI(diff);
+                npc_escortAI::UpdateAI(diff);
 
                 if (!bHasGotMovingPoints)
                 {
@@ -590,36 +577,36 @@ class npc_azure_saboteur : public CreatureScript
                     {
                         case 1:
                             for (int i = 0; i < 3; i++)
-                                AddWaypoint(i, SaboteurFinalPos1[i][0], SaboteurFinalPos1[i][1], SaboteurFinalPos1[i][2], 0.0f, Milliseconds(0), false);
+                                AddWaypoint(i,SaboteurFinalPos1[i][0],SaboteurFinalPos1[i][1],SaboteurFinalPos1[i][2],0);
                             me->SetHomePosition(SaboteurFinalPos1[2][0],SaboteurFinalPos1[2][1],SaboteurFinalPos1[2][2],4.762346f);
                             break;
                         case 2:
                             for (int i = 0; i < 3; i++)
-                                AddWaypoint(i, SaboteurFinalPos2[i][0], SaboteurFinalPos2[i][1], SaboteurFinalPos2[i][2], 0.0f, Milliseconds(0), false);
+                                AddWaypoint(i,SaboteurFinalPos2[i][0],SaboteurFinalPos2[i][1],SaboteurFinalPos2[i][2],0);
                             me->SetHomePosition(SaboteurFinalPos2[2][0],SaboteurFinalPos2[2][1],SaboteurFinalPos2[2][2],1.862674f);
                             break;
                         case 3:
                             for (int i = 0; i < 2 ; i++)
-                                AddWaypoint(i, SaboteurFinalPos3[i][0], SaboteurFinalPos3[i][1], SaboteurFinalPos3[i][2], 0.0f, Milliseconds(0), false);
+                                AddWaypoint(i,SaboteurFinalPos3[i][0],SaboteurFinalPos3[i][1],SaboteurFinalPos3[i][2],0);
                             me->SetHomePosition(SaboteurFinalPos3[1][0],SaboteurFinalPos3[1][1],SaboteurFinalPos3[1][2],5.500638f);
                             break;
                         case 4:
-                            AddWaypoint(0, SaboteurFinalPos4[0], SaboteurFinalPos4[1], SaboteurFinalPos4[2], 0.0f, Milliseconds(0), false);
+                            AddWaypoint(0,SaboteurFinalPos4[0],SaboteurFinalPos4[1],SaboteurFinalPos4[2],0);
                             me->SetHomePosition(SaboteurFinalPos4[0],SaboteurFinalPos4[1],SaboteurFinalPos4[2],3.991108f);
                             break;
                         case 5:
-                            AddWaypoint(0, SaboteurFinalPos5[0], SaboteurFinalPos5[1], SaboteurFinalPos5[2], 0.0f, Milliseconds(0), false);
+                            AddWaypoint(0,SaboteurFinalPos5[0],SaboteurFinalPos5[1],SaboteurFinalPos5[2],0);
                             me->SetHomePosition(SaboteurFinalPos5[0],SaboteurFinalPos5[1],SaboteurFinalPos5[2],1.100841f);
                             break;
                         case 6:
                             for (int i = 0; i < 5; i++)
-                                AddWaypoint(i, SaboteurFinalPos6[i][0], SaboteurFinalPos6[i][1], SaboteurFinalPos6[i][2], 0.0f, Milliseconds(0), false);
+                                AddWaypoint(i,SaboteurFinalPos6[i][0],SaboteurFinalPos6[i][1],SaboteurFinalPos6[i][2],0);
                             me->SetHomePosition(SaboteurFinalPos6[4][0],SaboteurFinalPos6[4][1],SaboteurFinalPos6[4][2],0.983031f);
                             break;
                     }
 
                     SetDespawnAtEnd(false);
-                    SetRun(true); Start(true);
+                    Start(true,true);
                 }
             }
 
@@ -780,9 +767,9 @@ class npc_teleportation_portal_vh : public CreatureScript
         }
 };
 
-struct violet_hold_trashAI : public EscortAI
+struct violet_hold_trashAI : public npc_escortAI
 {
-    violet_hold_trashAI(Creature* creature):EscortAI(creature)
+    violet_hold_trashAI(Creature* creature):npc_escortAI(creature)
     {
         instance = creature->GetInstanceScript();
         bHasGotMovingPoints = false;
@@ -798,32 +785,32 @@ struct violet_hold_trashAI : public EscortAI
         uint32 portalLocationID;
         uint32 secondPortalRouteID;
 
-    void WaypointReached(uint32 waypointId, uint32 pathId) override
+    void WaypointReached(uint32 uiPointId) override
     {
         switch (portalLocationID)
         {
             case 0:
-                if (waypointId == 5)
+                if (uiPointId == 5)
                    CreatureStartAttackDoor();
                 break;
             case 1:
-                if ((waypointId == 8 && secondPortalRouteID == 0) || (waypointId == 7 && secondPortalRouteID == 1))
+                if ((uiPointId == 8 && secondPortalRouteID == 0) || (uiPointId == 7 && secondPortalRouteID == 1))
                     CreatureStartAttackDoor();
                 break;
             case 2:
-                if (waypointId == 7)
+                if (uiPointId == 7)
                    CreatureStartAttackDoor();
                 break;
             case 3:
-                if (waypointId == 8)
+                if (uiPointId == 8)
                     CreatureStartAttackDoor();
                 break;
             case 4:
-                if (waypointId == 5)
+                if (uiPointId == 5)
                     CreatureStartAttackDoor();
                 break;
             case 5:
-                if (waypointId == 3)
+                if (uiPointId == 3)
                     CreatureStartAttackDoor();
                 break;
         }
@@ -841,7 +828,7 @@ struct violet_hold_trashAI : public EscortAI
             {
                 case 0:
                     for (int i = 0; i < 6; i++)
-                        AddWaypoint(i, FirstPortalWPs[i][0]+irand(-1, 1), FirstPortalWPs[i][1]+irand(-1, 1), FirstPortalWPs[i][2]+irand(-1, 1), 0.0f, Milliseconds(0), false);
+                        AddWaypoint(i,FirstPortalWPs[i][0]+irand(-1, 1),FirstPortalWPs[i][1]+irand(-1, 1),FirstPortalWPs[i][2]+irand(-1, 1),0);
                     me->SetHomePosition(FirstPortalWPs[5][0],FirstPortalWPs[5][1],FirstPortalWPs[5][2],3.149439f);
                     break;
                 case 1:
@@ -850,39 +837,39 @@ struct violet_hold_trashAI : public EscortAI
                     {
                         case 0:
                             for (int i = 0 ; i < 9 ; i++)
-                                AddWaypoint(i, SecondPortalFirstWPs[i][0]+irand(-1, 1), SecondPortalFirstWPs[i][1]+irand(-1, 1), SecondPortalFirstWPs[i][2], 0.0f, Milliseconds(0), false);
+                                AddWaypoint(i,SecondPortalFirstWPs[i][0]+irand(-1, 1),SecondPortalFirstWPs[i][1]+irand(-1, 1),SecondPortalFirstWPs[i][2],0);
                             me->SetHomePosition(SecondPortalFirstWPs[8][0]+irand(-1, 1),SecondPortalFirstWPs[8][1]+irand(-1, 1),SecondPortalFirstWPs[8][2]+irand(-1, 1),3.149439f);
                             break;
                         case 1:
                             for (int i = 0; i <8 ; i++)
-                                AddWaypoint(i, SecondPortalSecondWPs[i][0]+irand(-1, 1), SecondPortalSecondWPs[i][1]+irand(-1, 1), SecondPortalSecondWPs[i][2], 0.0f, Milliseconds(0), false);
+                                AddWaypoint(i,SecondPortalSecondWPs[i][0]+irand(-1, 1),SecondPortalSecondWPs[i][1]+irand(-1, 1),SecondPortalSecondWPs[i][2],0);
                             me->SetHomePosition(SecondPortalSecondWPs[7][0],SecondPortalSecondWPs[7][1],SecondPortalSecondWPs[7][2],3.149439f);
                             break;
                     }
                     break;
                 case 2:
                     for (int i = 0; i < 8; i++)
-                        AddWaypoint(i, ThirdPortalWPs[i][0]+irand(-1, 1), ThirdPortalWPs[i][1]+irand(-1, 1), ThirdPortalWPs[i][2], 0.0f, Milliseconds(0), false);
+                        AddWaypoint(i,ThirdPortalWPs[i][0]+irand(-1, 1),ThirdPortalWPs[i][1]+irand(-1, 1),ThirdPortalWPs[i][2],0);
                         me->SetHomePosition(ThirdPortalWPs[7][0],ThirdPortalWPs[7][1],ThirdPortalWPs[7][2],3.149439f);
                     break;
                 case 3:
                     for (int i = 0; i < 9; i++)
-                        AddWaypoint(i, FourthPortalWPs[i][0]+irand(-1, 1), FourthPortalWPs[i][1]+irand(-1, 1), FourthPortalWPs[i][2], 0.0f, Milliseconds(0), false);
+                        AddWaypoint(i,FourthPortalWPs[i][0]+irand(-1, 1),FourthPortalWPs[i][1]+irand(-1, 1),FourthPortalWPs[i][2],0);
                     me->SetHomePosition(FourthPortalWPs[8][0],FourthPortalWPs[8][1],FourthPortalWPs[8][2],3.149439f);
                     break;
                 case 4:
                     for (int i = 0; i < 6; i++)
-                        AddWaypoint(i, FifthPortalWPs[i][0]+irand(-1, 1), FifthPortalWPs[i][1]+irand(-1, 1), FifthPortalWPs[i][2], 0.0f, Milliseconds(0), false);
+                        AddWaypoint(i,FifthPortalWPs[i][0]+irand(-1, 1),FifthPortalWPs[i][1]+irand(-1, 1),FifthPortalWPs[i][2],0);
                     me->SetHomePosition(FifthPortalWPs[5][0],FifthPortalWPs[5][1],FifthPortalWPs[5][2],3.149439f);
                     break;
                 case 5:
                     for (int i = 0; i < 4; i++)
-                        AddWaypoint(i, SixthPoralWPs[i][0]+irand(-1, 1), SixthPoralWPs[i][1]+irand(-1, 1), SixthPoralWPs[i][2], 0.0f, Milliseconds(0), false);
+                        AddWaypoint(i,SixthPoralWPs[i][0]+irand(-1, 1),SixthPoralWPs[i][1]+irand(-1, 1),SixthPoralWPs[i][2],0);
                     me->SetHomePosition(SixthPoralWPs[3][0],SixthPoralWPs[3][1],SixthPoralWPs[3][2],3.149439f);
                     break;
             }
             SetDespawnAtEnd(false);
-            SetRun(true); Start(true);
+            Start(true,true);
         }
     }
 
@@ -927,7 +914,7 @@ class npc_azure_invader : public CreatureScript
             void UpdateAI(uint32 diff) override
             {
                 violet_hold_trashAI::UpdateAI(diff);
-                EscortAI::UpdateAI(diff);
+                npc_escortAI::UpdateAI(diff);
 
                 if (!UpdateVictim())
                     return;
@@ -1000,7 +987,7 @@ class npc_azure_binder : public CreatureScript
             void UpdateAI(uint32 diff) override
             {
                 violet_hold_trashAI::UpdateAI(diff);
-                EscortAI::UpdateAI(diff);
+                npc_escortAI::UpdateAI(diff);
 
                 if (!UpdateVictim())
                     return;
@@ -1068,7 +1055,7 @@ class npc_azure_mage_slayer : public CreatureScript
             void UpdateAI(uint32 diff) override
             {
                 violet_hold_trashAI::UpdateAI(diff);
-                EscortAI::UpdateAI(diff);
+                npc_escortAI::UpdateAI(diff);
 
                 if (!UpdateVictim())
                     return;
@@ -1123,7 +1110,7 @@ class npc_azure_raider : public CreatureScript
             void UpdateAI(uint32 diff) override
             {
                 violet_hold_trashAI::UpdateAI(diff);
-                EscortAI::UpdateAI(diff);
+                npc_escortAI::UpdateAI(diff);
 
                 if (!UpdateVictim())
                     return;
@@ -1173,7 +1160,7 @@ class npc_azure_stalker : public CreatureScript
             void UpdateAI(uint32 diff) override
             {
                 violet_hold_trashAI::UpdateAI(diff);
-                EscortAI::UpdateAI(diff);
+                npc_escortAI::UpdateAI(diff);
 
                 if (!UpdateVictim())
                     return;
@@ -1235,7 +1222,7 @@ class npc_azure_spellbreaker : public CreatureScript
             void UpdateAI(uint32 diff) override
             {
                 violet_hold_trashAI::UpdateAI(diff);
-                EscortAI::UpdateAI(diff);
+                npc_escortAI::UpdateAI(diff);
 
                 if (!UpdateVictim())
                     return;
@@ -1304,7 +1291,7 @@ class npc_azure_captain : public CreatureScript
             void UpdateAI(uint32 diff) override
             {
                 violet_hold_trashAI::UpdateAI(diff);
-                EscortAI::UpdateAI(diff);
+                npc_escortAI::UpdateAI(diff);
 
                 if (!UpdateVictim())
                     return;
@@ -1354,7 +1341,7 @@ class npc_azure_sorceror : public CreatureScript
             void UpdateAI(uint32 diff) override
             {
                 violet_hold_trashAI::UpdateAI(diff);
-                EscortAI::UpdateAI(diff);
+                npc_escortAI::UpdateAI(diff);
 
                 if (!UpdateVictim())
                     return;
@@ -1413,26 +1400,12 @@ class go_activation_crystal : public GameObjectScript
     public:
         go_activation_crystal() : GameObjectScript("go_activation_crystal") { }
 
-    
-
-        struct go_activation_crystalAI : public GameObjectAI
+        bool OnGossipHello(Player* /*player*/, GameObject* go) override
         {
-            go_activation_crystalAI(GameObject* go) : GameObjectAI(go) { }
+            if (InstanceScript* instance = go->GetInstanceScript())
+                instance->SetData(DATA_ACTIVATE_CRYSTAL, 1);
 
-            bool OnGossipHello(Player* player, bool isUse) override
-            {
-
-                        if (InstanceScript* instance = me->GetInstanceScript())
-                            instance->SetData(DATA_ACTIVATE_CRYSTAL, 1);
-
-                        return false;
-        
-            }
-        };
-
-        GameObjectAI* GetAI(GameObject* go) const override
-        {
-            return new go_activation_crystalAI(go);
+            return false;
         }
 };
 

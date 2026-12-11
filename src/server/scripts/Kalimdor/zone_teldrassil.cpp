@@ -1,5 +1,5 @@
 /*
-* This file is part of the Legends of Azeroth Pandaria Project. See THANKS file for Copyright information
+* This file is part of the Pandaria 5.4.8 Project. See THANKS file for Copyright information
 *
 * This program is free software; you can redistribute it and/or modify it
 * under the terms of the GNU General Public License as published by the
@@ -18,7 +18,7 @@
 /* ScriptData
 SDName: Teldrassil
 SD%Complete: 100
-SDComment: Quest support: 938, 28727, 2561
+SDComment: Quest support: 938
 SDCategory: Teldrassil
 EndScriptData */
 
@@ -30,109 +30,6 @@ EndContentData */
 #include "ScriptedCreature.h"
 #include "ScriptedFollowerAI.h"
 #include "Player.h"
-
-/*####
-# npc_tarindrella
-####*/
-
-enum VileTouch
-{
-    QUEST_VILE_TOUCH = 28727,
-
-    EVENT_CLEANSE_SPIRIT = 1,
-    EVENT_ENTANGLING_ROOTS = 2,
-    EVENT_SUMMON_NATURES_BITE = 3,
-
-    SPELL_ENTANGLING_ROOTS = 33844,
-    SPELL_SUMMON_NATURES_BITE = 92573,
-    SPELL_CLEANSE_SPIRIT = 66056
-};
-
-enum VileTouchSays
-{
-    SAY_ON_COMPLETE = 0,
-    SAY_ON_SPAWN = 1,
-    SAY_ON_KILL = 2
-};
-struct npc_tarindrellaAI : public ScriptedAI
-{
-    npc_tarindrellaAI(Creature* creature) : ScriptedAI(creature) { }
-
-    void IsSummonedBy(Unit* unit) override
-    {
-        Talk(SAY_ON_SPAWN, unit);
-    }
-
-    void KilledUnit(Unit* /*victim*/) override
-    {
-        Talk(SAY_ON_KILL, me->GetOwner());
-    }
-
-    void OnQuestReward(Player* player, Quest const* quest, uint32 /*opt*/) override
-    {
-        if (quest->GetQuestId() == QUEST_VILE_TOUCH)
-        {
-            Talk(SAY_ON_COMPLETE, player);
-            me->DespawnOrUnsummon();
-        }
-    }
-
-    void Reset() override
-    {
-        events.ScheduleEvent(EVENT_ENTANGLING_ROOTS, 2000);
-        events.ScheduleEvent(EVENT_SUMMON_NATURES_BITE, 6000);
-        events.ScheduleEvent(EVENT_CLEANSE_SPIRIT, 10000);
-    }
-
-    void UpdateAI(uint32 diff) override
-    {
-        if (!UpdateVictim())
-            return;
-
-        events.Update(diff);
-
-        while (uint32 eventId = events.ExecuteEvent())
-        {
-            switch (eventId)
-            {
-                case EVENT_ENTANGLING_ROOTS:
-                {
-                    DoCast(me->GetVictim(), SPELL_ENTANGLING_ROOTS);
-                    events.ScheduleEvent(EVENT_ENTANGLING_ROOTS, 10000);
-                    break;
-                }
-                case EVENT_CLEANSE_SPIRIT:
-                {
-                    if (me->HasAura(6751))
-                    {
-                        DoCast(me, SPELL_ENTANGLING_ROOTS);
-                        events.ScheduleEvent(EVENT_CLEANSE_SPIRIT, 10000);
-                    }
-                    else if (me->GetOwner()->HasAura(6751))
-                    {
-                        DoCast(me->GetOwner(), SPELL_ENTANGLING_ROOTS);
-                        events.ScheduleEvent(EVENT_CLEANSE_SPIRIT, 10000);
-                    }
-                    else
-                    {
-                        events.ScheduleEvent(EVENT_CLEANSE_SPIRIT, 10000);
-                    }
-                    break;
-                }
-                case EVENT_SUMMON_NATURES_BITE:
-                {
-                    DoCast(me->GetVictim(), SPELL_SUMMON_NATURES_BITE);
-                    events.ScheduleEvent(EVENT_SUMMON_NATURES_BITE, 10000);
-                    break;
-                }
-                default:
-                    break;
-            }
-        }
-        DoMeleeAttackIfReady();
-    }
-    EventMap events;
-};
 
 /*####
 # npc_mist
@@ -152,7 +49,14 @@ class npc_mist : public CreatureScript
 public:
     npc_mist() : CreatureScript("npc_mist") { }
 
-    
+    bool OnQuestAccept(Player* player, Creature* creature, Quest const* quest) override
+    {
+        if (quest->GetQuestId() == QUEST_MIST)
+            if (npc_mistAI* pMistAI = CAST_AI(npc_mist::npc_mistAI, creature->AI()))
+                pMistAI->StartFollow(player, FACTION_DARNASSUS, quest);
+
+        return true;
+    }
 
     CreatureAI* GetAI(Creature* creature) const override
     {
@@ -200,17 +104,7 @@ public:
 
             DoMeleeAttackIfReady();
         }*/
-                void OnQuestAccept(Player* player, Quest const* quest) override
-            {
-
-            if (quest->GetQuestId() == QUEST_MIST)
-                if (npc_mistAI* pMistAI = this)
-                    pMistAI->StartFollow(player, FACTION_DARNASSUS, quest);
-
-            return;
-    
-            }
-        };
+    };
 };
 
 enum
@@ -236,7 +130,6 @@ class at_barrow_den_door : public AreaTriggerScript
 
 void AddSC_teldrassil()
 {
-    RegisterCreatureAI(npc_tarindrellaAI);
     new npc_mist();
     new at_barrow_den_door();
 }

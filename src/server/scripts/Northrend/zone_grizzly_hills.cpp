@@ -1,5 +1,5 @@
 /*
-* This file is part of the Legends of Azeroth Pandaria Project. See THANKS file for Copyright information
+* This file is part of the Pandaria 5.4.8 Project. See THANKS file for Copyright information
 *
 * This program is free software; you can redistribute it and/or modify it
 * under the terms of the GNU General Public License as published by the
@@ -59,9 +59,9 @@ class npc_emily : public CreatureScript
 public:
     npc_emily() : CreatureScript("npc_emily") { }
 
-    struct npc_emilyAI : public EscortAI
+    struct npc_emilyAI : public npc_escortAI
     {
-        npc_emilyAI(Creature* creature) : EscortAI(creature) { }
+        npc_emilyAI(Creature* creature) : npc_escortAI(creature) { }
 
         void JustSummoned(Creature* summoned) override
         {
@@ -71,7 +71,7 @@ public:
                 summoned->AI()->AttackStart(me->GetVictim());
         }
 
-        void WaypointReached(uint32 waypointId, uint32 pathId) override
+        void WaypointReached(uint32 waypointId) override
         {
             Player* player = GetPlayerForEscort();
             if (!player)
@@ -186,24 +186,21 @@ public:
         private:
             ObjectGuid   _RavenousworgGUID;
             ObjectGuid   _mrfloppyGUID;
-                void OnQuestAccept(Player* player, Quest const* quest) override
-            {
+    };
 
-            if (quest->GetQuestId() == QUEST_PERILOUS_ADVENTURE)
-            {
-                Talk(SAY_QUEST_ACCEPT);
-                if (Creature* Mrfloppy = GetClosestCreatureWithEntry(me, NPC_MRFLOPPY, 180.0f))
-                    Mrfloppy->GetMotionMaster()->MoveFollow(me, PET_FOLLOW_DIST, PET_FOLLOW_ANGLE);
+    bool OnQuestAccept(Player* player, Creature* creature, Quest const* quest) override
+    {
+        if (quest->GetQuestId() == QUEST_PERILOUS_ADVENTURE)
+        {
+            creature->AI()->Talk(SAY_QUEST_ACCEPT);
+            if (Creature* Mrfloppy = GetClosestCreatureWithEntry(creature, NPC_MRFLOPPY, 180.0f))
+                Mrfloppy->GetMotionMaster()->MoveFollow(creature, PET_FOLLOW_DIST, PET_FOLLOW_ANGLE);
 
-                if (EscortAI* pEscortAI = this)
-                    pEscortAI->Start(true, player->GetGUID());
-            }
-            return;
-    
-            }
-        };
-
-    
+            if (npc_escortAI* pEscortAI = CAST_AI(npc_emily::npc_emilyAI, (creature->AI())))
+                pEscortAI->Start(true, false, player->GetGUID());
+        }
+        return true;
+    }
 
     CreatureAI* GetAI(Creature* creature) const override
     {
@@ -295,17 +292,13 @@ public:
                 _gender = Data;
         }
 
-        void SpellHit(WorldObject* Caster, const SpellInfo* Spell) override
+        void SpellHit(Unit* Caster, const SpellInfo* Spell) override
         {
-                Unit* unitCaster = Caster ? Caster->ToUnit() : nullptr;
-                if (!unitCaster)
-                    return;
-
              if (Spell->Id == SPELL_OUTHOUSE_GROANS)
              {
                 ++_counter;
                 if (_counter < 5)
-                    DoCast(unitCaster, SPELL_CAMERA_SHAKE, true);
+                    DoCast(Caster, SPELL_CAMERA_SHAKE, true);
                 else
                     _counter = 0;
                 DoCast(me, SPELL_DUST_FIELD, true);
@@ -477,16 +470,12 @@ public:
                 me->DespawnOrUnsummon(_despawnTimer);
         }
 
-        void SpellHit(WorldObject* caster, const SpellInfo* spell) override
+        void SpellHit(Unit* caster, const SpellInfo* spell) override
         {
-                Unit* unitCaster = caster ? caster->ToUnit() : nullptr;
-                if (!unitCaster)
-                    return;
-
-            if (spell->Id == SPELL_RENEW_SKIRMISHER && unitCaster->GetTypeId() == TYPEID_PLAYER
-                && unitCaster->ToPlayer()->GetQuestStatus(QUEST_OVERWHELMED) == QUEST_STATUS_INCOMPLETE)
+            if (spell->Id == SPELL_RENEW_SKIRMISHER && caster->GetTypeId() == TYPEID_PLAYER
+                && caster->ToPlayer()->GetQuestStatus(QUEST_OVERWHELMED) == QUEST_STATUS_INCOMPLETE)
             {
-                DoCast(unitCaster, SPELL_KILL_CREDIT);
+                DoCast(caster, SPELL_KILL_CREDIT);
                 Talk(SAY_RANDOM);
                 if (me->IsStandState())
                     me->GetMotionMaster()->MovePoint(1, me->GetPositionX()+7, me->GetPositionY()+7, me->GetPositionZ());
@@ -598,18 +587,14 @@ public:
             DoMeleeAttackIfReady();
         }
 
-        void SpellHit(WorldObject* caster, SpellInfo const* spell) override
+        void SpellHit(Unit* caster, SpellInfo const* spell) override
         {
-                Unit* unitCaster = caster ? caster->ToUnit() : nullptr;
-                if (!unitCaster)
-                    return;
-
-            if (spell->Id == SPELL_SMOKE_BOMB && unitCaster->GetTypeId() == TYPEID_PLAYER)
+            if (spell->Id == SPELL_SMOKE_BOMB && caster->GetTypeId() == TYPEID_PLAYER)
             {
                 me->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE | UNIT_FLAG_IMMUNE_TO_PC);
                 me->SetReactState(REACT_PASSIVE);
                 me->CombatStop(false);
-                _playerGUID = unitCaster->GetGUID();
+                _playerGUID = caster->GetGUID();
                 _events.ScheduleEvent(EVENT_STRAGGLER_1, 3500);
             }
         }

@@ -84,7 +84,7 @@ enum Adds
     NPC_ROARING_FLAME                   = 41807,
     NPC_ROARING_FLAME_TARGET            = 42121,
     NPC_ABNOXIOUS_FIEND                 = 49740,
-    NPC_LORD_VICTOR_NEFARIUS_A          = 43396, // пїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅ
+    NPC_LORD_VICTOR_NEFARIUS_A          = 43396, // не уверен
 
     NPC_IMP_PORTAL_STALKER              = 49801,
     NPC_BLIND_DRAGON_TAIL               = 42356,
@@ -150,15 +150,15 @@ const Position dwarvenshieldsPos[8] =
 
 const Position atramedesnefariusspawnPos = {96.54f, -220.32f, 94.90f, 0.06f};
 
-Unit* atramedesTarget; // пїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ
-Creature* atramedesShield; // пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅ
+Unit* atramedesTarget; // цель луча атрамеда
+Creature* atramedesShield; // последний использованный щит
 Creature* roaringsummon;
 Creature* _shields[8];
 
 //
-// пїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅ:
+// ротация заклинаний при наземной фазе:
 // pulse, breath, pulse, breath, flame, pulse, breath, pulse
-// пїЅпїЅпїЅпїЅ 80пїЅпїЅпїЅ, пїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅ 13 пїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅ-пїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ, пїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅ
+// фаза 80сек, значит примерно каждые 13 секунд что-то должно кастоваться, позже настрою таймеры точнее
 //
 
 class boss_atramedes : public CreatureScript
@@ -257,7 +257,7 @@ class boss_atramedes : public CreatureScript
                 switch (summon->GetEntry())
                 {
                     case NPC_TRACKING_FLAMES:
-                        //todo: пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ
+                        //todo: реализовать передвижение
                         DoCast(summon, SPELL_SONIC_BREATH);
                         break;
                     case NPC_ROARING_FLAME_TARGET:
@@ -350,7 +350,7 @@ class boss_atramedes : public CreatureScript
                             me->GetMotionMaster()->MovePoint(2, groundPos);
                             break;
                         case EVENT_NEXT_SPELL:
-                            // пїЅпїЅ пїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ 7 пїЅпїЅпїЅпїЅпїЅпїЅпїЅ
+                            // За одну фазу будет скастовано 7 скиллов
                             if (nextspell > 7)
                                 break;
                             switch (nextspell)
@@ -487,7 +487,7 @@ class npc_sonar_pulse : public CreatureScript
             {
                 if (type == POINT_MOTION_TYPE)
                 {
-                    // пїЅпїЅпїЅпїЅ пїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅ, пїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅ
+                    // Если нпц достиг конечной точки, то деспавн
                     if (pointId == 1)
                     {
                         me->DespawnOrUnsummon();
@@ -505,7 +505,7 @@ class npc_sonar_pulse : public CreatureScript
                 {
                     switch (eventId)
                     {
-                        // пїЅпїЅпїЅпїЅпїЅ 1пїЅпїЅпїЅ пїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ
+                        // Через 1сек нпц начинает движение
                         case EVENT_SONAR_PULSE_MOVE:
                             if (target)
                                 pos = me->GetNearPosition(50.0f, me->GetAngle(target->GetPositionX(), target->GetPositionY()));
@@ -575,36 +575,23 @@ class npc_atramedes_gong : public CreatureScript
     public:
         npc_atramedes_gong() : CreatureScript("npc_atramedes_gong") { }
 
-        
-        struct npc_atramedes_gongAI : public ScriptedAI
+        bool OnGossipHello(Player* player, Creature* creature) override
         {
-            npc_atramedes_gongAI(Creature* creature) : ScriptedAI(creature) { }
+            InstanceScript* instance = creature->GetInstanceScript();
+            if (!instance)
+                return false;
 
-            bool OnGossipHello(Player* player) override
-            {
-
-                InstanceScript* instance = me->GetInstanceScript();
-                if (!instance)
-                    return false;
-
-                if (instance->GetBossState(DATA_ATRAMEDES) != IN_PROGRESS)
-                    return true;
-
-                if (Creature* atramedes = me->FindNearestCreature(NPC_ATRAMEDES, 200.0f))
-                {
-                    me->RemoveFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP);
-                    atramedesShield = me;
-                    atramedesTarget = player;
-                    atramedes->AI()->DoAction(ACTION_SHIELD);
-                }
+            if (instance->GetBossState(DATA_ATRAMEDES) != IN_PROGRESS)
                 return true;
-        
-            }
-        };
 
-        CreatureAI* GetAI(Creature* creature) const override
-        {
-            return new npc_atramedes_gongAI(creature);
+            if (Creature* atramedes = creature->FindNearestCreature(NPC_ATRAMEDES, 200.0f))
+            {
+                creature->RemoveFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP);
+                atramedesShield = creature;
+                atramedesTarget = player;
+                atramedes->AI()->DoAction(ACTION_SHIELD);
+            }
+            return true;
         }
 };
 

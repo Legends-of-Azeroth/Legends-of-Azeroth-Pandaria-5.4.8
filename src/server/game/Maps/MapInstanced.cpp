@@ -17,6 +17,7 @@
 
 #include "MapInstanced.h"
 #include "Battleground.h"
+#include "ArenaAnyLevel.h"  // #702 P5 (#832): Arena.AnyLevel.* (off by default)
 #include "DB2Stores.h"
 #include "Group.h"
 #include "InstanceSaveMgr.h"
@@ -46,10 +47,10 @@ void MapInstanced::InitVisibilityDistance()
     }
 }
 
-void MapInstanced::Update(const uint32 t)
+void MapInstanced::Update(const uint32 t, const uint32 s_diff)
 {
     // take care of loaded GridMaps (when unused, unload it!)
-    Map::Update(t);
+    Map::Update(t, s_diff);
 
     // update the instanced maps
     InstancedMaps::iterator i = m_InstancedMaps.begin();
@@ -67,9 +68,9 @@ void MapInstanced::Update(const uint32 t)
         {
             // update only here, because it may schedule some bad things before delete
             if (sMapMgr->GetMapUpdater()->activated())
-                sMapMgr->GetMapUpdater()->schedule_update(*i->second, t);
+                sMapMgr->GetMapUpdater()->schedule_update(*i->second, t, s_diff);
             else
-                i->second->Update(t);
+                i->second->Update(t, s_diff);
             ++i;
         }
     }
@@ -196,20 +197,20 @@ InstanceMap* MapInstanced::CreateInstance(uint32 InstanceId, InstanceSave* save,
     const MapEntry* entry = sMapStore.LookupEntry(GetId());
     if (!entry)
     {
-        TC_LOG_ERROR("maps", "CreateInstance: no entry for map {}", GetId());
+        TC_LOG_ERROR("maps", "CreateInstance: no entry for map %d", GetId());
         ASSERT(false);
     }
     const InstanceTemplate* iTemplate = sObjectMgr->GetInstanceTemplate(GetId());
     if (!iTemplate)
     {
-        TC_LOG_ERROR("maps", "CreateInstance: no instance template for map {}", GetId());
+        TC_LOG_ERROR("maps", "CreateInstance: no instance template for map %d", GetId());
         ASSERT(false);
     }
 
     // some instances only have one difficulty
     sDBCManager.GetDownscaledMapDifficultyData(GetId(), difficulty);
 
-    TC_LOG_DEBUG("maps", "MapInstanced::CreateInstance: {} map instance {} for {} created with difficulty {}", save?"":"new ", InstanceId, GetId(), difficulty?"heroic":"normal");
+    TC_LOG_DEBUG("maps", "MapInstanced::CreateInstance: %s map instance %d for %d created with difficulty %s", save?"":"new ", InstanceId, GetId(), difficulty?"heroic":"normal");
 
     InstanceMap* map = new InstanceMap(GetId(), GetGridExpiry(), InstanceId, difficulty, this);
     ASSERT(map->IsDungeon() || map->IsScenario());
@@ -232,9 +233,13 @@ BattlegroundMap* MapInstanced::CreateBattleground(uint32 InstanceId, Battlegroun
     // load/create a map
     std::lock_guard<std::mutex> guard(Lock);
 
-    TC_LOG_DEBUG("maps", "MapInstanced::CreateBattleground: map bg {} for {} created.", InstanceId, GetId());
+    TC_LOG_DEBUG("maps", "MapInstanced::CreateBattleground: map bg %d for %d created.", InstanceId, GetId());
 
     PvPDifficultyEntry const* bracketEntry = sDBCManager.GetBattlegroundBracketByLevel(bg->GetMapId(), bg->GetMinLevel());
+    // #702 P5 (#832): an unrated arena drawn on a map without its level's bracket (Arena.AnyLevel; off: MapBracket returns
+    // nullptr) is created with that map's own row, the spawn mode a level-90 match there gets.
+    if (!bracketEntry)
+        bracketEntry = ArenaAnyLevel::MapBracket(bg);
 
     uint8 spawnMode;
 

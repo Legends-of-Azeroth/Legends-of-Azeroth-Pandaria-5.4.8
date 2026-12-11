@@ -39,7 +39,7 @@
 // Anachronos (15192) gossip is configured in the database:
 //   creature_template.gossip_menu_id = 6539
 //   gossip_menu (MenuID 6539) + gossip_menu_option (OptionID 16, 17)
-//   conditions gate each option by quest state (see sql/updates/world/2026_11_13_00_world.sql)
+//   conditions gate each option by quest state (see sql/updates/world/2026_11_17_02_world.sql)
 // The values below must match the OptionID column in gossip_menu_option.
 enum AnachronosGossipOption
 {

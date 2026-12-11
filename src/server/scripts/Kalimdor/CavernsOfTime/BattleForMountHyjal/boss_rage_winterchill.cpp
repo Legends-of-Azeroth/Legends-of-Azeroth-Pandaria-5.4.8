@@ -85,9 +85,8 @@ public:
             Talk(SAY_ONSLAY);
         }
 
-        void MovementInform(uint32 type, uint32 waypointId) override
+        void WaypointReached(uint32 waypointId) override
         {
-            EscortAI::MovementInform(type, waypointId);
             if (waypointId == 7 && instance)
             {
                 Unit* target = Unit::GetUnit(*me, instance->GetGuidData(DATA_JAINAPROUDMOORE));
@@ -108,8 +107,8 @@ public:
         {
             if (IsEvent)
             {
-                //Must update EscortAI
-                EscortAI::UpdateAI(diff);
+                //Must update npc_escortAI
+                npc_escortAI::UpdateAI(diff);
                 if (!go)
                 {
                     go = true;
@@ -123,7 +122,7 @@ public:
                         AddWaypoint(5, 5026.27f,    -1736.89f,    1323.02f);
                         AddWaypoint(6, 5037.77f,    -1770.56f,    1324.36f);
                         AddWaypoint(7, 5067.23f,    -1789.95f,    1321.17f);
-                        SetRun(true); Start(false);
+                        Start(false, true);
                         SetDespawnAtEnd(false);
                     }
                 }

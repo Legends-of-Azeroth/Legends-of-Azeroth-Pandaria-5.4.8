@@ -1,5 +1,5 @@
 /*
-* This file is part of the Legends of Azeroth Pandaria Project. See THANKS file for Copyright information
+* This file is part of the Pandaria 5.4.8 Project. See THANKS file for Copyright information
 *
 * This program is free software; you can redistribute it and/or modify it
 * under the terms of the GNU General Public License as published by the
@@ -44,11 +44,11 @@ class npc_injured_goblin : public CreatureScript
 public:
     npc_injured_goblin() : CreatureScript("npc_injured_goblin") { }
 
-    struct npc_injured_goblinAI : public EscortAI
+    struct npc_injured_goblinAI : public npc_escortAI
     {
-        npc_injured_goblinAI(Creature* creature) : EscortAI(creature) { }
+        npc_injured_goblinAI(Creature* creature) : npc_escortAI(creature) { }
 
-        void WaypointReached(uint32 waypointId, uint32 pathId) override
+        void WaypointReached(uint32 waypointId) override
         {
             Player* player = GetPlayerForEscort();
             if (!player)
@@ -78,7 +78,7 @@ public:
 
        void UpdateAI(uint32 uiDiff) override
         {
-            EscortAI::UpdateAI(uiDiff);
+            npc_escortAI::UpdateAI(uiDiff);
             if (!UpdateVictim())
                 return;
             DoMeleeAttackIfReady();
@@ -90,27 +90,24 @@ public:
             {
                 player->CLOSE_GOSSIP_MENU();
                 me->SetFaction(113);
-                EscortAI::SetRun(true); Start(true, player->GetGUID());
+                npc_escortAI::Start(true, true, player->GetGUID());
             }
             return true;
         }
-                void OnQuestAccept(Player* player, Quest const* quest) override
-            {
-
-            if (quest->GetQuestId() == QUEST_BITTER_DEPARTURE)
-                Talk(SAY_QUEST_ACCEPT);
-
-            return;
-    
-            }
-        };
+    };
 
     CreatureAI* GetAI(Creature* creature) const override
     {
         return new npc_injured_goblinAI(creature);
     }
 
-    
+    bool OnQuestAccept(Player* /*player*/, Creature* creature, Quest const* quest) override
+    {
+        if (quest->GetQuestId() == QUEST_BITTER_DEPARTURE)
+            creature->AI()->Talk(SAY_QUEST_ACCEPT);
+
+        return false;
+    }
 };
 
 /*######
@@ -128,56 +125,39 @@ class npc_roxi_ramrocket : public CreatureScript
 public:
     npc_roxi_ramrocket() : CreatureScript("npc_roxi_ramrocket") { }
 
-    
+    bool OnGossipHello(Player* player, Creature* creature) override
+    {
+        //Quest Menu
+        if (creature->IsQuestGiver())
+            player->PrepareQuestMenu(creature->GetGUID());
 
+        //Trainer Menu
+        if ( creature->IsTrainer() )
+            player->ADD_GOSSIP_ITEM(GOSSIP_ICON_TRAINER, GOSSIP_TEXT_TRAIN, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_TRAIN);
 
-        struct npc_roxi_ramrocketAI : public ScriptedAI
+        //Vendor Menu
+        if ( creature->IsVendor() )
+            if (player->HasSpell(SPELL_MECHANO_HOG) || player->HasSpell(SPELL_MEKGINEERS_CHOPPER))
+                player->ADD_GOSSIP_ITEM(GOSSIP_ICON_VENDOR, GOSSIP_TEXT_BROWSE_GOODS, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_TRADE);
+
+        player->SEND_GOSSIP_MENU(player->GetGossipTextId(creature), creature->GetGUID());
+        return true;
+    }
+
+    bool OnGossipSelect(Player* player, Creature* creature, uint32 /*sender*/, uint32 action) override
+    {
+        player->PlayerTalkClass->ClearMenus();
+        switch (action)
         {
-            npc_roxi_ramrocketAI(Creature* creature) : ScriptedAI(creature) { }
-
-            bool OnGossipHello(Player* player) override
-            {
-
-            //Quest Menu
-            if (me->IsQuestGiver())
-                player->PrepareQuestMenu(me->GetGUID());
-
-            //Trainer Menu
-            if ( me->IsTrainer() )
-                player->ADD_GOSSIP_ITEM(GOSSIP_ICON_TRAINER, GOSSIP_TEXT_TRAIN, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_TRAIN);
-
-            //Vendor Menu
-            if ( me->IsVendor() )
-                if (player->HasSpell(SPELL_MECHANO_HOG) || player->HasSpell(SPELL_MEKGINEERS_CHOPPER))
-                    player->ADD_GOSSIP_ITEM(GOSSIP_ICON_VENDOR, GOSSIP_TEXT_BROWSE_GOODS, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_TRADE);
-
-            player->SEND_GOSSIP_MENU(player->GetGossipTextId(me), me->GetGUID());
-            return true;
-    
-            }
-        
-            bool OnGossipSelect(Player* player, uint32 sender, uint32 action) override
-            {
-
-                    player->PlayerTalkClass->ClearMenus();
-                    switch (action)
-                    {
-                    case GOSSIP_ACTION_TRAIN:
-                        player->GetSession()->SendTrainerList(me->GetGUID());
-                        break;
-                    case GOSSIP_ACTION_TRADE:
-                        player->GetSession()->SendListInventory(me->GetGUID());
-                        break;
-                    }
-                    return true;
-    
-            }
-};
-
-        CreatureAI* GetAI(Creature* creature) const override
-        {
-            return new npc_roxi_ramrocketAI(creature);
+        case GOSSIP_ACTION_TRAIN:
+            player->GetSession()->SendTrainerList(creature->GetGUID());
+            break;
+        case GOSSIP_ACTION_TRADE:
+            player->GetSession()->SendListInventory(creature->GetGUID());
+            break;
         }
+        return true;
+    }
 };
 
 /*######
@@ -223,19 +203,15 @@ public:
                 me->DespawnOrUnsummon();
         }
 
-        void SpellHit(WorldObject* caster, const SpellInfo* spell) override
+        void SpellHit(Unit* caster, const SpellInfo* spell) override
         {
-                Unit* unitCaster = caster ? caster->ToUnit() : nullptr;
-                if (!unitCaster)
-                    return;
-
             if (spell->Id != SPELL_ICE_LANCE)
                 return;
 
-            if (unitCaster->GetVehicleKit()->GetAvailableSeatCount() != 0)
+            if (caster->GetVehicleKit()->GetAvailableSeatCount() != 0)
             {
                 me->CastSpell(me, SPELL_FREE_PRISONER, true);
-                me->CastSpell(unitCaster, SPELL_RIDE_DRAKE, true);
+                me->CastSpell(caster, SPELL_RIDE_DRAKE, true);
                 me->CastSpell(me, SPELL_SHARD_IMPACT, true);
                 freed = true;
             }
@@ -346,9 +322,9 @@ class npc_icefang : public CreatureScript
 public:
     npc_icefang() : CreatureScript("npc_icefang") { }
 
-    struct npc_icefangAI : public EscortAI
+    struct npc_icefangAI : public npc_escortAI
     {
-        npc_icefangAI(Creature* creature) : EscortAI(creature) { }
+        npc_icefangAI(Creature* creature) : npc_escortAI(creature) { }
 
         void AttackStart(Unit* /*who*/) override { }
         void JustEngagedWith(Unit* /*who*/) override { }
@@ -359,14 +335,11 @@ public:
             if (who->GetTypeId() == TYPEID_PLAYER)
             {
                 if (apply)
-                {
-                    SetRun(true);
-                    Start(false, who->GetGUID());
-                }
+                    Start(false, true, who->GetGUID());
             }
         }
 
-        void WaypointReached(uint32 waypointId, uint32 pathId) override
+        void WaypointReached(uint32 /*waypointId*/) override
         {
         }
 
@@ -380,7 +353,7 @@ public:
 
         void UpdateAI(uint32 diff) override
         {
-            EscortAI::UpdateAI(diff);
+            npc_escortAI::UpdateAI(diff);
 
             if (!UpdateVictim())
                 return;
@@ -452,23 +425,19 @@ struct npc_dead_irongiant : public ScriptedAI
 {
     npc_dead_irongiant(Creature *pCreature) : ScriptedAI(pCreature) {}
 
-    void SpellHit(WorldObject* caster, const SpellInfo* spell) override
+    void SpellHit(Unit* caster, const SpellInfo* spell) override
     {
-                Unit* unitCaster = caster ? caster->ToUnit() : nullptr;
-                if (!unitCaster)
-                    return;
-
         if (spell->Id == SPELL_SALVAGE_CORPSE)
         {
             if (!urand(0, 2))
             {
                 for (uint8 i = 0; i < 3; ++i)
                     if (Creature* temp = me->SummonCreature(ENTRY_AMBUSHER, 0, 0, 0, 0, TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT, Milliseconds(60 * IN_MILLISECONDS)))
-                        temp->AI()->AttackStart(unitCaster);
+                        temp->AI()->AttackStart(caster);
             }
             else
             {
-                me->CastSpell(unitCaster, SPELL_CREATE_EYES, true);
+                me->CastSpell(caster, SPELL_CREATE_EYES, true);
             }
 
             me->DespawnOrUnsummon(500);

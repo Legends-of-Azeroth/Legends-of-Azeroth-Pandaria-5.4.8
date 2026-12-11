@@ -1,5 +1,5 @@
 /*
-* This file is part of the Legends of Azeroth Pandaria Project. See THANKS file for Copyright information
+* This file is part of the Pandaria 5.4.8 Project. See THANKS file for Copyright information
 *
 * This program is free software; you can redistribute it and/or modify it
 * under the terms of the GNU General Public License as published by the
@@ -17,7 +17,6 @@
 
 #include "ScriptMgr.h"
 #include "ScriptedCreature.h"
-#include "GameObjectAI.h"
 #include "heart_of_fear.h"
 
 enum Yells
@@ -851,7 +850,7 @@ class npc_meljarak_swarm : public CreatureScript
                 DoMeleeAttackIfReady();
             }
 
-            void SpellHit(WorldObject*, SpellInfo const* spell) override
+            void SpellHit(Unit*, SpellInfo const* spell) override
             {
                 if (!_instance)
                     return;
@@ -1254,33 +1253,20 @@ class go_mantid_weapon_rack : public GameObjectScript
     public:
         go_mantid_weapon_rack() : GameObjectScript("go_mantid_weapon_rack") { }
 
-        
-        struct go_mantid_weapon_rackAI : public GameObjectAI
+        bool OnGossipHello(Player* player, GameObject* go) override
         {
-            go_mantid_weapon_rackAI(GameObject* go) : GameObjectAI(go) { }
+            InstanceScript* instance = go->GetInstanceScript();
 
-            bool OnGossipHello(Player* player, bool isUse) override
+            if (instance && player)
             {
+                if (player->HasAura(SPELL_IMP_SPEAR_ABIL))
+                    return false;
 
-                InstanceScript* instance = me->GetInstanceScript();
-
-                if (instance && player)
-                {
-                    if (player->HasAura(SPELL_IMP_SPEAR_ABIL))
-                        return false;
-
-                    player->AddAura(SPELL_IMP_SPEAR_ABIL, player);
-                    return true;
-                }
-
-                return false;
-        
+                player->AddAura(SPELL_IMP_SPEAR_ABIL, player);
+                return true;
             }
-        };
 
-        GameObjectAI* GetAI(GameObject* go) const override
-        {
-            return new go_mantid_weapon_rackAI(go);
+            return false;
         }
 };
 

@@ -1,10 +1,10 @@
--- npc_tarindrella (Gnarlpine Corruption Totem, 49598) - quest 28727 (Vile Touch)
--- Attach script and creature texts
+-- Kaja'mite Deposit decoration (195489), Kezan: the decor crystal is visible on top of the bombable deposit (195488) during
+-- Liberate the Kaja'mite (14124), so the deposit looks as if it never goes away after it is blown up.
+-- The decoration spawns use phaseMask 223 (1+2+4+8+16+64+128). Kezan phase definition 5 (zone 4737) is mask 96 (32+64) while
+-- quest 14120 is rewarded and 14125 is not taken; the deposit 195488 is in phase 32. Bit 64 is shared, so a player on 14124 sees
+-- both objects. The decoration is now 159 (223 without bit 64): that player sees only the bombable deposit, and the decoration is
+-- shown as before in phases 1, 2, 4, 8, 16 and 128.
+-- Rollback:
+--   UPDATE `gameobject` SET `phaseMask` = 223 WHERE `id` = 195489 AND `phaseMask` = 159;
 
-UPDATE `creature_template` SET `AIName`='npc_tarindrellaAI', `ScriptName`='' WHERE `entry`=49598;
-
-DELETE FROM `creature_text` WHERE `CreatureID`=49598;
-INSERT INTO `creature_text` (`CreatureID`, `GroupID`, `ID`, `Text`, `Type`, `Language`, `Probability`, `Emote`, `Duration`, `Sound`, `SoundType`, `BroadcastTextId`, `TextRange`, `comment`) VALUES
-(49598, 0, 0, 'This totem has been corrupting the eggs! It seems a greater threat looms. The Gnarlpine remain tainted by something most foul.', 14, 0, 100, 0, 0, 0, 0, 49697, 0, 'Gnarlpine Corruption Totem'),
-(49598, 1, 0, 'You\'ve come to help, $c? Let us stay together for a while.', 14, 0, 100, 0, 0, 0, 0, 49550, 0, 'Gnarlpine Corruption Totem'),
-(49598, 2, 0, 'My dear friends... I\'m so sorry...', 14, 0, 100, 0, 0, 0, 0, 49671, 0, 'Gnarlpine Corruption Totem');
+UPDATE `gameobject` SET `phaseMask` = 159 WHERE `id` = 195489 AND `phaseMask` = 223;

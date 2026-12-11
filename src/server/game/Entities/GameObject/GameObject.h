@@ -1,5 +1,5 @@
 /*
-* This file is part of the Legends of Azeroth Pandaria Project. See THANKS file for Copyright information
+* This file is part of the Pandaria 5.4.8 Project. See THANKS file for Copyright information
 *
 * This program is free software; you can redistribute it and/or modify it
 * under the terms of the GNU General Public License as published by the
@@ -94,22 +94,22 @@ enum GOState
 struct GameObjectData
 {
     explicit GameObjectData() : dbData(true) { }
-    uint32 id;                                              // entry in gamobject_template
-    uint16 mapid;
-    uint32 phaseMask;
-    uint32 phaseid;
-    uint32 phaseGroup;
-    float posX;
-    float posY;
-    float posZ;
-    float orientation;
+    uint32 id{};                                              // entry in gamobject_template
+    uint16 mapid{};
+    uint32 phaseMask{};
+    uint32 phaseid{};
+    uint32 phaseGroup{};
+    float posX{};
+    float posY{};
+    float posZ{};
+    float orientation{};
     G3D::Quat rotation;
-    int32  spawntimesecs;
-    uint32 animprogress;
-    GOState go_state;
-    uint16 spawnMask;
-    uint8 artKit;
-    uint32 ScriptId;
+    int32  spawntimesecs{};
+    uint32 animprogress{};
+    GOState go_state{};
+    uint16 spawnMask{};
+    uint8 artKit{};
+    uint32 ScriptId{};
     bool dbData;
     uint32 gameEventId = 0;
 };
@@ -225,7 +225,6 @@ class TC_GAME_API GameObject : public WorldObject, public GridObject<GameObject>
         void Refresh();
         void Delete();
         void getFishLoot(Loot* loot, Player* loot_owner);
-        void getFishLootJunk(Loot* loot, Player* loot_owner);
         GOState GetGoState() const { return GOState(GetByteValue(GAMEOBJECT_BYTES_1, 0)); }
         void SetGoState(GOState state);
         GameobjectTypes GetGoType() const { return GameobjectTypes(GetByteValue(GAMEOBJECT_BYTES_1, 1)); }
@@ -250,8 +249,8 @@ class TC_GAME_API GameObject : public WorldObject, public GridObject<GameObject>
         // Note: unit is only used when s = GO_ACTIVATED
         void SetLootState(LootState s, Unit* unit = NULL);
 
-        uint16 GetLootMode() const { return m_LootMode; }
-        bool HasLootMode(uint16 lootMode) const { return m_LootMode & lootMode; }
+        uint16 GetLootMode() { return m_LootMode; }
+        bool HasLootMode(uint16 lootMode) { return m_LootMode & lootMode; }
         void SetLootMode(uint16 lootMode) { m_LootMode = lootMode; }
         void AddLootMode(uint16 lootMode) { m_LootMode |= lootMode; }
         void RemoveLootMode(uint16 lootMode) { m_LootMode &= ~lootMode; }

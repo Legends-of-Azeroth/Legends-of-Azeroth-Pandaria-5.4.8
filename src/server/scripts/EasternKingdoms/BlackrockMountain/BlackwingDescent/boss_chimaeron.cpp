@@ -1,5 +1,5 @@
 /*
-* This file is part of the Legends of Azeroth Pandaria Project. See THANKS file for Copyright information
+* This file is part of the Pandaria 5.4.8 Project. See THANKS file for Copyright information
 *
 * This program is free software; you can redistribute it and/or modify it
 * under the terms of the GNU General Public License as published by the
@@ -19,7 +19,7 @@
 #include"Spell.h"
 #include"blackwing_descent.h"
 
-//todo: реализовать reroure power, low health, корректный double attack
+//todo: implement reroute power, low health, correct double attack
 enum ScriptTexts
 {
     // Chimaeron
@@ -223,7 +223,7 @@ class boss_chimaeron : public CreatureScript
                     pNefarius->AI()->DoAction(ACTION_CHIMAERON_DEATH);
             }
 
-            void SpellHit(WorldObject* /*caster*/, const SpellInfo* spell) override
+            void SpellHit(Unit* /*caster*/, const SpellInfo* spell) override
             {
                 if (spell->Id == SPELL_SHADOW_WHIP)
                 {
@@ -359,19 +359,19 @@ class boss_chimaeron : public CreatureScript
 
 #define GOSSIP_MENU_1 16565
 #define GOSSIP_OPTION_1 "I suppose you'll be needing a key for this cage? Wait, don't tell me. The horrific gibbering monster behind me ate it, right?"
-#define GOSSIP_OPTION_1_RU "Я полагаю, тебе нужен ключ от этой клетки? Погоди, ничего не говори. Невероятно ужасный монстр позади меня съел его, не так ли?"
+#define GOSSIP_OPTION_1_RU "I suppose you'll be needing a key for this cage? Wait, don't tell me. The horrific gibbering monster behind me ate it, right?"
 #define GOSSIP_MENU_2 16593
 #define GOSSIP_OPTION_2 "You were trapped, as I recall. This situation seems oddly similar."
-#define GOSSIP_OPTION_2_RU "Ты оказался в ловушке, как я понимаю. Эта ситуация кажется подозрительно похожей."
+#define GOSSIP_OPTION_2_RU "You were trapped, as I recall. This situation seems oddly similar."
 #define GOSSIP_MENU_3 16594
 #define GOSSIP_OPTION_3 "Gnomes in Lava Suits, for example."
-#define GOSSIP_OPTION_3_RU "Гнома в лава-костюме, например."
+#define GOSSIP_OPTION_3_RU "Gnomes in Lava Suits, for example."
 #define GOSSIP_MENU_4 16595
 #define GOSSIP_OPTION_4 "No, I, uh, haven't seen it. You were saying?"
-#define GOSSIP_OPTION_4_RU "Нет, я, э-э, не видел его. Так что ты говорил?"
+#define GOSSIP_OPTION_4_RU "No, I, uh, haven't seen it. You were saying?"
 #define GOSSIP_MENU_5 16596
 #define GOSSIP_OPTION_5 "Restrictions? What restrictions?"
-#define GOSSIP_OPTION_5_RU "Условия? Что за условия?"
+#define GOSSIP_OPTION_5_RU "Restrictions? What restrictions?"
 #define GOSSIP_MENU_6 16597
 
 class npc_finkle_einhorn : public CreatureScript
@@ -379,71 +379,54 @@ class npc_finkle_einhorn : public CreatureScript
     public:
         npc_finkle_einhorn() : CreatureScript("npc_finkle_einhorn") { }
 
-        
-
-    
-        struct npc_finkle_einhornAI : public ScriptedAI
+        bool OnGossipHello(Player* player, Creature* creature) override
         {
-            npc_finkle_einhornAI(Creature* creature) : ScriptedAI(creature) { }
-
-            bool OnGossipHello(Player* player) override
-            {
-
-                bool ru = player->GetSession()->GetSessionDbLocaleIndex() == LOCALE_ruRU;
+            bool ru = false; // Disabled Russian locale - use English by default
           
-                InstanceScript* instance = me->GetInstanceScript();
-                if (!instance)
-                    return false;
-                if (instance->GetData(DATA_CHIMAERON) == IN_PROGRESS || instance->GetData(DATA_BILE_O_TRON_800) == 1)
-                    return false;
-                player->ADD_GOSSIP_ITEM(0, ru ? GOSSIP_OPTION_1_RU : GOSSIP_OPTION_1, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF+1);
-                player->SEND_GOSSIP_MENU(GOSSIP_MENU_1, me->GetGUID());
-                return true;
-        
-            }
-        
-            bool OnGossipSelect(Player* player, uint32 sender, uint32 action) override
-            {
+            InstanceScript* instance = creature->GetInstanceScript();
+            if (!instance)
+                return false;
+            if (instance->GetData(DATA_CHIMAERON) == IN_PROGRESS || instance->GetData(DATA_BILE_O_TRON_800) == 1)
+                return false;
+            player->ADD_GOSSIP_ITEM(0, ru ? GOSSIP_OPTION_1_RU : GOSSIP_OPTION_1, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF+1);
+            player->SEND_GOSSIP_MENU(GOSSIP_MENU_1, creature->GetGUID());
+            return true;
+        }
 
-                        bool ru = player->GetSession()->GetSessionDbLocaleIndex() == LOCALE_ruRU;
-        
-                        InstanceScript* instance = me->GetInstanceScript();
-                        if (!instance)
-                            return false;
-                        player->PlayerTalkClass->ClearMenus();
-                        switch (action)
-                        {
-                            case GOSSIP_ACTION_INFO_DEF+1:
-                                player->ADD_GOSSIP_ITEM(0, ru ? GOSSIP_OPTION_2_RU : GOSSIP_OPTION_2, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF+2);
-                                player->SEND_GOSSIP_MENU(GOSSIP_MENU_2, me->GetGUID());
-                                break;
-                            case GOSSIP_ACTION_INFO_DEF+2:
-                                player->ADD_GOSSIP_ITEM(0, ru ? GOSSIP_OPTION_3_RU : GOSSIP_OPTION_3, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF+3);
-                                player->SEND_GOSSIP_MENU(GOSSIP_MENU_3, me->GetGUID());
-                                break;
-                            case GOSSIP_ACTION_INFO_DEF+3:
-                                player->ADD_GOSSIP_ITEM(0, ru ? GOSSIP_OPTION_4_RU : GOSSIP_OPTION_4, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF+4);
-                                player->SEND_GOSSIP_MENU(GOSSIP_MENU_4, me->GetGUID());
-                                break;
-                            case GOSSIP_ACTION_INFO_DEF+4:
-                                player->ADD_GOSSIP_ITEM(0, ru ? GOSSIP_OPTION_5_RU : GOSSIP_OPTION_5, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF+5);
-                                player->SEND_GOSSIP_MENU(GOSSIP_MENU_5, me->GetGUID());
-                                break;
-                            case GOSSIP_ACTION_INFO_DEF+5:
-                                player->SEND_GOSSIP_MENU(GOSSIP_MENU_6, me->GetGUID());
-                                instance->SetData(DATA_BILE_O_TRON_800, 1);
-                                if (Creature* pBileotron = ObjectAccessor::GetCreature(*me, instance->GetGuidData(DATA_BILE_O_TRON_800)))
-                                    pBileotron->AI()->DoAction(ACTION_BILE_O_TRON_START);
-                                break;
-                        }
-                        return true;
-        
-            }
-};
-
-        CreatureAI* GetAI(Creature* creature) const override
+        bool OnGossipSelect(Player* player, Creature* creature, uint32 /*sender*/, uint32 action) override
         {
-            return new npc_finkle_einhornAI(creature);
+            bool ru = false; // Disabled Russian locale - use English by default
+        
+            InstanceScript* instance = creature->GetInstanceScript();
+            if (!instance)
+                return false;
+            player->PlayerTalkClass->ClearMenus();
+            switch (action)
+            {
+                case GOSSIP_ACTION_INFO_DEF+1:
+                    player->ADD_GOSSIP_ITEM(0, ru ? GOSSIP_OPTION_2_RU : GOSSIP_OPTION_2, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF+2);
+                    player->SEND_GOSSIP_MENU(GOSSIP_MENU_2, creature->GetGUID());
+                    break;
+                case GOSSIP_ACTION_INFO_DEF+2:
+                    player->ADD_GOSSIP_ITEM(0, ru ? GOSSIP_OPTION_3_RU : GOSSIP_OPTION_3, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF+3);
+                    player->SEND_GOSSIP_MENU(GOSSIP_MENU_3, creature->GetGUID());
+                    break;
+                case GOSSIP_ACTION_INFO_DEF+3:
+                    player->ADD_GOSSIP_ITEM(0, ru ? GOSSIP_OPTION_4_RU : GOSSIP_OPTION_4, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF+4);
+                    player->SEND_GOSSIP_MENU(GOSSIP_MENU_4, creature->GetGUID());
+                    break;
+                case GOSSIP_ACTION_INFO_DEF+4:
+                    player->ADD_GOSSIP_ITEM(0, ru ? GOSSIP_OPTION_5_RU : GOSSIP_OPTION_5, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF+5);
+                    player->SEND_GOSSIP_MENU(GOSSIP_MENU_5, creature->GetGUID());
+                    break;
+                case GOSSIP_ACTION_INFO_DEF+5:
+                    player->SEND_GOSSIP_MENU(GOSSIP_MENU_6, creature->GetGUID());
+                    instance->SetData(DATA_BILE_O_TRON_800, 1);
+                    if (Creature* pBileotron = ObjectAccessor::GetCreature(*creature, instance->GetGuidData(DATA_BILE_O_TRON_800)))
+                        pBileotron->AI()->DoAction(ACTION_BILE_O_TRON_START);
+                    break;
+            }
+            return true;
         }
 };
 

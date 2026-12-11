@@ -1,7 +1,12 @@
--- Ashenvale, Splintertree Post, quest 13798 "Rain of Destruction": the siege attackers (Ashenvale Assailant 33945, Ashenvale Bowman 33914,
--- Raging Ancient 33912; 39 spawns) are in phase mask 1 while the defenders (Splintertree Guard, Demolisher, Draaka, Durak and 6 bowmen) are
--- already in phase mask 2. Players without the quest see the attackers standing around without defenders; players wearing the quest disguise
--- (Imp Disguise 63704, which swaps the phase) do not see the attackers at all, so the quest targets are missing.
--- Move the attackers to phase mask 2 like the defenders.
--- Source: Wowhead quest 13798 (the siege of Splintertree Post is seen during the quest).
-UPDATE `creature` SET `phaseMask` = 2 WHERE `id` IN (33945,33914,33912) AND `phaseMask` = 1 AND `guid` IN (311142,311143,311144,311145,311189,311196,311197,311198,311199,311200,311201,311202,311179,311180,311182,311183,311184,311186,311187,311188,311190,311191,311192,311193,311194,311227,311228,311230,311231,311232,311233,311236,311237,311239,311242,311229,311234,311235,311240);
+-- Hillsbrad Foothills, Purgation Isle: the Stormpike Mountaineers 48482 and Bloodfang Sentries 48484 stand on their posts, as in
+-- the Cataclysm Classic sniff (TDB 442 guids 323938-323954 and 324287-324299: all MovementType 0, wander 0, on the spots of
+-- these spawns to 0.1 yd; that TDB marks 68000 other spawns as random movers, so its 0 is what the sniff saw). mop had every
+-- one wandering 3 yd, so the sniffed pairs (2 yd apart) walked into each other. Wowhead pins agree (7 for the 8 Mountaineers,
+-- 15 for the 18 Sentries: the pairs share a pin). The Stormpike Ram Riders 48483 keep their movement: Wowhead has 13 pins for
+-- the 4 of them, so they do move on retail.
+-- The landed Kasha 48471 (guid 312259, LoA's spawn: neither TDB has her, one Wowhead pin 6 yd off) waits for Orkus where Kasha's
+-- flight in The Road to Purgation comes down and hands over to her: she stays put (ours).
+UPDATE `creature` SET `MovementType` = 0, `wander_distance` = 0 WHERE `id` IN (48482, 48484) AND `guid` IN
+(219124, 219125, 219129, 219130, 219131, 219132, 219137, 219138,
+ 219105, 219109, 219116, 219117, 219118, 219119, 219120, 219121, 219122, 219123, 219128, 219133, 219135, 219139, 219140, 219141, 219142, 219143);
+UPDATE `creature` SET `MovementType` = 0, `wander_distance` = 0 WHERE `guid` = 312259 AND `id` = 48471;

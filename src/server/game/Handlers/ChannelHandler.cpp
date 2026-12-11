@@ -35,14 +35,19 @@ bool WorldSession::ChannelCheck(std::string channel)
     return true;
 }
 
-void WorldSession::HandleJoinChannel(WorldPackets::Channel::JoinChannel& packet)
+void WorldSession::HandleJoinChannel(WorldPacket& recvPacket)
 {
 
-    uint32 channelId = packet.ChannelId;
-    std::string password = packet.Password;
-    std::string channelName = packet.ChannelName;
+    uint32 channelId = recvPacket.read<uint32>();
+    recvPacket.ReadBit(); // unk bit
+    uint32 channelLength = recvPacket.ReadBits(7);
+    uint32 passLength = recvPacket.ReadBits(7);
+    recvPacket.ReadBit(); // unk bit
 
-    TC_LOG_DEBUG("chat.system", "CMSG_JOIN_CHANNEL {} Channel: {}, channel: {}, password: {}",
+    std::string password = recvPacket.ReadString(passLength);
+    std::string channelName = recvPacket.ReadString(channelLength);
+
+    TC_LOG_DEBUG("chat.system", "CMSG_JOIN_CHANNEL %s Channel: %u, channel: %s, password: %s",
         GetPlayerInfo().c_str(), channelId, channelName.c_str(), password.c_str());
 
     if (channelId)
@@ -109,7 +114,7 @@ void WorldSession::HandleJoinChannel(WorldPackets::Channel::JoinChannel& packet)
                         if (converted && Utf8toWStr(dbcName, dbcNameUpper) ? wstrToUpper(dbcNameUpper), !channelNameUpper.compare(dbcNameUpper) : !channelName.compare(dbcName))
                         {
                             if (GetSessionDbLocaleIndex() == LOCALE_ruRU)
-                                ChatHandler(this).PSendSysMessage("|cFFFF0000Вы пытаетесь создать пользовательский канал чата с зарезервированным названием. Для входа в желаемый канал используйте команду \"/войти %s\".|r", channel->name);
+                                ChatHandler(this).PSendSysMessage("|cFFFF0000You are trying to create a custom chat channel with a reserved name. To join the desired channel, use the command \"/join %s\".|r", channel->name);
                             else if (channel->flags & CHANNEL_DBC_FLAG_LFG)
                                 ChatHandler(this).PSendSysMessage("|cFFFF0000You are trying to create a custom chat channel with a reserved name. Please use \"/join %s\" command to enter the desired channel. If you are using a patch, that translates the name of the channel to \"%s\", be aware that it is no longer required and can be deleted, but if you're still using it, the command you want to use is \"/join %s\".|r", channel->name, channel->name, channel->name);
                             else
@@ -142,12 +147,15 @@ void WorldSession::HandleJoinChannel(WorldPackets::Channel::JoinChannel& packet)
     }
 }
 
-void WorldSession::HandleLeaveChannel(WorldPackets::Channel::LeaveChannel& packet)
+void WorldSession::HandleLeaveChannel(WorldPacket& recvPacket)
 {
-    uint32 unk = packet.Unk;
-    std::string channelName = packet.ChannelName;
+    uint32 unk;
+    std::string channelName;
+    recvPacket >> unk;                                      // channel id?
+    uint32 length = recvPacket.ReadBits(7);
+    channelName = recvPacket.ReadString(length);
 
-    TC_LOG_DEBUG("chat.system", "CMSG_LEAVE_CHANNEL {} Channel: {}, unk1: {}",
+    TC_LOG_DEBUG("chat.system", "CMSG_LEAVE_CHANNEL %s Channel: %s, unk1: %u",
         GetPlayerInfo().c_str(), channelName.c_str(), unk);
 
     if (channelName.empty())
@@ -161,11 +169,12 @@ void WorldSession::HandleLeaveChannel(WorldPackets::Channel::LeaveChannel& packe
     }
 }
 
-void WorldSession::HandleChannelList(WorldPackets::Channel::ChannelList& packet)
+void WorldSession::HandleChannelList(WorldPacket& recvPacket)
 {
-    std::string channelName = packet.ChannelName;
+    uint32 length = recvPacket.ReadBits(7);
+    std::string channelName = recvPacket.ReadString(length);
 
-    TC_LOG_DEBUG("chat.system", "{} {} Channel: {}",
+    TC_LOG_DEBUG("chat.system", "%s %s Channel: %s",
         "CMSG_CHANNEL_LIST",
         GetPlayerInfo().c_str(), channelName.c_str()); // recvPacket.GetOpcode() == CMSG_CHANNEL_DISPLAY_LIST ? "CMSG_CHANNEL_DISPLAY_LIST" : "CMSG_CHANNEL_LIST"
 
@@ -174,12 +183,15 @@ void WorldSession::HandleChannelList(WorldPackets::Channel::ChannelList& packet)
             channel->List(GetPlayer());
 }
 
-void WorldSession::HandleChannelPassword(WorldPackets::Channel::ChannelPassword& packet)
+void WorldSession::HandleChannelPassword(WorldPacket& recvPacket)
 {
-    std::string password = packet.Password;
-    std::string channelName = packet.ChannelName;
+    uint32 passLength = recvPacket.ReadBits(7);
+    uint32 nameLength = recvPacket.ReadBits(7);
 
-    TC_LOG_DEBUG("chat.system", "CMSG_CHANNEL_PASSWORD {} Channel: {}, Password: {}",
+    std::string password = recvPacket.ReadString(passLength);
+    std::string channelName = recvPacket.ReadString(nameLength);
+
+    TC_LOG_DEBUG("chat.system", "CMSG_CHANNEL_PASSWORD %s Channel: %s, Password: %s",
         GetPlayerInfo().c_str(), channelName.c_str(), password.c_str());
 
     if (ChannelMgr* cMgr = ChannelMgr::forTeam(GetPlayer()->GetTeam()))
@@ -187,12 +199,16 @@ void WorldSession::HandleChannelPassword(WorldPackets::Channel::ChannelPassword&
             channel->Password(GetPlayer(), password);
 }
 
-void WorldSession::HandleChannelSetOwner(WorldPackets::Channel::ChannelSetOwner& packet)
+void WorldSession::HandleChannelSetOwner(WorldPacket& recvPacket)
 {
-    std::string channelName = packet.ChannelName;
-    std::string targetName = packet.TargetName;
+    uint32 nameLength = recvPacket.ReadBits(8) << 1;
+    nameLength += recvPacket.ReadBit();
+    uint32 channelLength = recvPacket.ReadBits(7);
 
-    TC_LOG_DEBUG("chat.system", "CMSG_CHANNEL_SET_OWNER {} Channel: {}, Target: {}",
+    std::string channelName = recvPacket.ReadString(channelLength);
+    std::string targetName = recvPacket.ReadString(nameLength);
+
+    TC_LOG_DEBUG("chat.system", "CMSG_CHANNEL_SET_OWNER %s Channel: %s, Target: %s",
         GetPlayerInfo().c_str(), channelName.c_str(), targetName.c_str());
 
     if (!normalizePlayerName(targetName))
@@ -203,11 +219,12 @@ void WorldSession::HandleChannelSetOwner(WorldPackets::Channel::ChannelSetOwner&
             channel->SetOwner(GetPlayer(), targetName);
 }
 
-void WorldSession::HandleChannelOwner(WorldPackets::Channel::ChannelOwner& packet)
+void WorldSession::HandleChannelOwner(WorldPacket& recvPacket)
 {
-    std::string channelName = packet.ChannelName;
+    uint32 length = recvPacket.ReadBits(7);
+    std::string channelName = recvPacket.ReadString(length);
 
-    TC_LOG_DEBUG("chat.system", "CMSG_CHANNEL_OWNER {} Channel: {}",
+    TC_LOG_DEBUG("chat.system", "CMSG_CHANNEL_OWNER %s Channel: %s",
         GetPlayerInfo().c_str(), channelName.c_str());
 
     if (ChannelMgr* cMgr = ChannelMgr::forTeam(GetPlayer()->GetTeam()))
@@ -215,12 +232,16 @@ void WorldSession::HandleChannelOwner(WorldPackets::Channel::ChannelOwner& packe
             channel->SendWhoOwner(GetPlayer()->GetGUID());
 }
 
-void WorldSession::HandleChannelModerator(WorldPackets::Channel::ChannelModerator& packet)
+void WorldSession::HandleChannelModerator(WorldPacket& recvPacket)
 {
-    std::string channelName = packet.ChannelName;
-    std::string targetName = packet.TargetName;
+    uint32 channelLength = recvPacket.ReadBits(7);
+    uint32 nameLength = recvPacket.ReadBits(8) << 1;
+    nameLength += recvPacket.ReadBit();
 
-    TC_LOG_DEBUG("chat.system", "CMSG_CHANNEL_MODERATOR {} Channel: {}, Target: {}",
+    std::string channelName = recvPacket.ReadString(channelLength);
+    std::string targetName = recvPacket.ReadString(nameLength);
+
+    TC_LOG_DEBUG("chat.system", "CMSG_CHANNEL_MODERATOR %s Channel: %s, Target: %s",
         GetPlayerInfo().c_str(), channelName.c_str(), targetName.c_str());
 
     if (!normalizePlayerName(targetName))
@@ -231,12 +252,16 @@ void WorldSession::HandleChannelModerator(WorldPackets::Channel::ChannelModerato
             channel->SetModerator(GetPlayer(), targetName);
 }
 
-void WorldSession::HandleChannelUnmoderator(WorldPackets::Channel::ChannelUnmoderator& packet)
+void WorldSession::HandleChannelUnmoderator(WorldPacket& recvPacket)
 {
-    std::string targetName = packet.TargetName;
-    std::string channelName = packet.ChannelName;
+    uint32 channelLength = recvPacket.ReadBits(7);
+    uint32 nameLength = recvPacket.ReadBits(8) << 1;
+    nameLength += recvPacket.ReadBit();
 
-    TC_LOG_DEBUG("chat.system", "CMSG_CHANNEL_UNMODERATOR {} Channel: {}, Target: {}",
+    std::string targetName = recvPacket.ReadString(nameLength);
+    std::string channelName = recvPacket.ReadString(channelLength);
+
+    TC_LOG_DEBUG("chat.system", "CMSG_CHANNEL_UNMODERATOR %s Channel: %s, Target: %s",
         GetPlayerInfo().c_str(), channelName.c_str(), targetName.c_str());
 
     if (!normalizePlayerName(targetName))
@@ -247,12 +272,16 @@ void WorldSession::HandleChannelUnmoderator(WorldPackets::Channel::ChannelUnmode
             channel->UnsetModerator(GetPlayer(), targetName);
 }
 
-void WorldSession::HandleChannelMute(WorldPackets::Channel::ChannelMute& packet)
+void WorldSession::HandleChannelMute(WorldPacket& recvPacket)
 {
-    std::string targetName = packet.TargetName;
-    std::string channelName = packet.ChannelName;
+    uint32 channelLength = recvPacket.ReadBits(7);
+    uint32 nameLength = recvPacket.ReadBits(8) << 1;
+    nameLength += recvPacket.ReadBit();
 
-    TC_LOG_DEBUG("chat.system", "CMSG_CHANNEL_MUTE {} Channel: {}, Target: {}",
+    std::string targetName = recvPacket.ReadString(nameLength);
+    std::string channelName = recvPacket.ReadString(channelLength);
+
+    TC_LOG_DEBUG("chat.system", "CMSG_CHANNEL_MUTE %s Channel: %s, Target: %s",
         GetPlayerInfo().c_str(), channelName.c_str(), targetName.c_str());
 
     if (!normalizePlayerName(targetName))
@@ -263,12 +292,16 @@ void WorldSession::HandleChannelMute(WorldPackets::Channel::ChannelMute& packet)
             channel->SetMute(GetPlayer(), targetName);
 }
 
-void WorldSession::HandleChannelUnmute(WorldPackets::Channel::ChannelUnmute& packet)
+void WorldSession::HandleChannelUnmute(WorldPacket& recvPacket)
 {
-    std::string targetName = packet.TargetName;
-    std::string channelName = packet.ChannelName;
+    uint32 nameLength = recvPacket.ReadBits(8) << 1;
+    nameLength += recvPacket.ReadBit();
+    uint32 channelLength = recvPacket.ReadBits(7);
 
-    TC_LOG_DEBUG("chat.system", "CMSG_CHANNEL_UNMUTE {} Channel: {}, Target: {}",
+    std::string targetName = recvPacket.ReadString(nameLength);
+    std::string channelName = recvPacket.ReadString(channelLength);
+
+    TC_LOG_DEBUG("chat.system", "CMSG_CHANNEL_UNMUTE %s Channel: %s, Target: %s",
         GetPlayerInfo().c_str(), channelName.c_str(), targetName.c_str());
 
     if (!normalizePlayerName(targetName))
@@ -279,12 +312,16 @@ void WorldSession::HandleChannelUnmute(WorldPackets::Channel::ChannelUnmute& pac
             channel->UnsetMute(GetPlayer(), targetName);
 }
 
-void WorldSession::HandleChannelInvite(WorldPackets::Channel::ChannelInvite& packet)
+void WorldSession::HandleChannelInvite(WorldPacket& recvPacket)
 {
-    std::string channelName = packet.ChannelName;
-    std::string targetName = packet.TargetName;
+    uint32 nameLength = recvPacket.ReadBits(8) << 1;
+    nameLength += recvPacket.ReadBit();
+    uint32 channelLength = recvPacket.ReadBits(7);
 
-    TC_LOG_DEBUG("chat.system", "CMSG_CHANNEL_INVITE {} Channel: {}, Target: {}",
+    std::string channelName = recvPacket.ReadString(channelLength);
+    std::string targetName = recvPacket.ReadString(nameLength);
+
+    TC_LOG_DEBUG("chat.system", "CMSG_CHANNEL_INVITE %s Channel: %s, Target: %s",
         GetPlayerInfo().c_str(), channelName.c_str(), targetName.c_str());
 
     if (!normalizePlayerName(targetName))
@@ -295,12 +332,16 @@ void WorldSession::HandleChannelInvite(WorldPackets::Channel::ChannelInvite& pac
             channel->Invite(GetPlayer(), targetName);
 }
 
-void WorldSession::HandleChannelKick(WorldPackets::Channel::ChannelKick& packet)
+void WorldSession::HandleChannelKick(WorldPacket& recvPacket)
 {
-    std::string channelName = packet.ChannelName;
-    std::string targetName = packet.TargetName;
+    uint32 channelLength = recvPacket.ReadBits(7);
+    uint32 nameLength = recvPacket.ReadBits(8) << 1;
+    nameLength += recvPacket.ReadBit();
 
-    TC_LOG_DEBUG("chat.system", "CMSG_CHANNEL_KICK {} Channel: {}, Target: {}",
+    std::string channelName = recvPacket.ReadString(channelLength);
+    std::string targetName = recvPacket.ReadString(nameLength);
+
+    TC_LOG_DEBUG("chat.system", "CMSG_CHANNEL_KICK %s Channel: %s, Target: %s",
         GetPlayerInfo().c_str(), channelName.c_str(), targetName.c_str());
 
     if (!normalizePlayerName(targetName))
@@ -311,12 +352,16 @@ void WorldSession::HandleChannelKick(WorldPackets::Channel::ChannelKick& packet)
             channel->Kick(GetPlayer(), targetName);
 }
 
-void WorldSession::HandleChannelBan(WorldPackets::Channel::ChannelBan& packet)
+void WorldSession::HandleChannelBan(WorldPacket& recvPacket)
 {
-    std::string targetName = packet.TargetName;
-    std::string channelName = packet.ChannelName;
+    uint32 nameLength = recvPacket.ReadBits(8) << 1;
+    nameLength += recvPacket.ReadBit();
+    uint32 channelLength = recvPacket.ReadBits(7);
 
-    TC_LOG_DEBUG("chat.system", "CMSG_CHANNEL_BAN {} Channel: {}, Target: {}",
+    std::string targetName = recvPacket.ReadString(nameLength);
+    std::string channelName = recvPacket.ReadString(channelLength);
+
+    TC_LOG_DEBUG("chat.system", "CMSG_CHANNEL_BAN %s Channel: %s, Target: %s",
         GetPlayerInfo().c_str(), channelName.c_str(), targetName.c_str());
 
     if (!normalizePlayerName(targetName))
@@ -327,12 +372,16 @@ void WorldSession::HandleChannelBan(WorldPackets::Channel::ChannelBan& packet)
             channel->Ban(GetPlayer(), targetName);
 }
 
-void WorldSession::HandleChannelUnban(WorldPackets::Channel::ChannelUnban& packet)
+void WorldSession::HandleChannelUnban(WorldPacket& recvPacket)
 {
-    std::string targetName = packet.TargetName;
-    std::string channelName = packet.ChannelName;
+    uint32 nameLength = recvPacket.ReadBits(8) << 1;
+    nameLength += recvPacket.ReadBit();
+    uint32 channelLength = recvPacket.ReadBits(7);
 
-    TC_LOG_DEBUG("chat.system", "CMSG_CHANNEL_UNBAN {} Channel: {}, Target: {}",
+    std::string targetName = recvPacket.ReadString(nameLength);
+    std::string channelName = recvPacket.ReadString(channelLength);
+
+    TC_LOG_DEBUG("chat.system", "CMSG_CHANNEL_UNBAN %s Channel: %s, Target: %s",
         GetPlayerInfo().c_str(), channelName.c_str(), targetName.c_str());
 
     if (!normalizePlayerName(targetName))
@@ -343,11 +392,12 @@ void WorldSession::HandleChannelUnban(WorldPackets::Channel::ChannelUnban& packe
             channel->UnBan(GetPlayer(), targetName);
 }
 
-void WorldSession::HandleChannelAnnouncements(WorldPackets::Channel::ChannelAnnouncements& packet)
+void WorldSession::HandleChannelAnnouncements(WorldPacket& recvPacket)
 {
-    std::string channelName = packet.ChannelName;
+    uint32 length = recvPacket.ReadBits(7);
+    std::string channelName = recvPacket.ReadString(length);
 
-    TC_LOG_DEBUG("chat.system", "CMSG_CHANNEL_ANNOUNCEMENTS {} Channel: {}",
+    TC_LOG_DEBUG("chat.system", "CMSG_CHANNEL_ANNOUNCEMENTS %s Channel: %s",
         GetPlayerInfo().c_str(), channelName.c_str());
 
     if (ChannelMgr* cMgr = ChannelMgr::forTeam(GetPlayer()->GetTeam()))
@@ -355,18 +405,10 @@ void WorldSession::HandleChannelAnnouncements(WorldPackets::Channel::ChannelAnno
             channel->Announce(GetPlayer());
 }
 
-void WorldSession::HandleChannelDisplayListQuery(WorldPackets::Channel::ChannelDisplayList& packet)
+void WorldSession::HandleChannelDisplayListQuery(WorldPacket &recvPacket)
 {
     // this should be OK because the 2 function _were_ the same
-    std::string channelName = packet.ChannelName;
-
-    TC_LOG_DEBUG("chat.system", "{} {} Channel: {}",
-        "CMSG_CHANNEL_LIST",
-        GetPlayerInfo().c_str(), channelName.c_str());
-
-    if (ChannelMgr* cMgr = ChannelMgr::forTeam(GetPlayer()->GetTeam()))
-        if (Channel* channel = cMgr->GetChannel(channelName, GetPlayer()))
-            channel->List(GetPlayer());
+    HandleChannelList(recvPacket);
 }
 
 // not in 5.4.8
@@ -375,14 +417,14 @@ void WorldSession::HandleChannelDisplayListQuery(WorldPackets::Channel::ChannelD
 //     std::string channelName;
 //     recvPacket >> channelName;
 
-//     TC_LOG_DEBUG("chat.system", "CMSG_GET_CHANNEL_MEMBER_COUNT {} Channel: {}",
+//     TC_LOG_DEBUG("chat.system", "CMSG_GET_CHANNEL_MEMBER_COUNT %s Channel: %s",
 //         GetPlayerInfo().c_str(), channelName.c_str());
 
 //     if (ChannelMgr* cMgr = ChannelMgr::forTeam(GetPlayer()->GetTeam()))
 //     {
 //         if (Channel* channel = cMgr->GetChannel(channelName, GetPlayer()))
 //         {
-//             TC_LOG_DEBUG("chat.system", "SMSG_CHANNEL_MEMBER_COUNT {} Channel: {} Count: {}",
+//             TC_LOG_DEBUG("chat.system", "SMSG_CHANNEL_MEMBER_COUNT %s Channel: %s Count: %u",
 //                 GetPlayerInfo().c_str(), channelName.c_str(), channel->GetNumPlayers());
 
 //             WorldPacket data(SMSG_CHANNEL_MEMBER_COUNT, channel->GetName().size() + 1 + 4);
@@ -399,7 +441,7 @@ void WorldSession::HandleSetChannelWatch(WorldPacket& recvPacket)
     std::string channelName;
     recvPacket >> channelName;
 
-    TC_LOG_DEBUG("chat.system", "CMSG_SET_CHANNEL_WATCH {} Channel: {}",
+    TC_LOG_DEBUG("chat.system", "CMSG_SET_CHANNEL_WATCH %s Channel: %s",
         GetPlayerInfo().c_str(), channelName.c_str());
 
     /*

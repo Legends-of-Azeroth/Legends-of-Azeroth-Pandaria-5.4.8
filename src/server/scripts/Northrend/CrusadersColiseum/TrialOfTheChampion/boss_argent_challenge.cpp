@@ -1,5 +1,5 @@
 /*
-* This file is part of the Legends of Azeroth Pandaria Project. See THANKS file for Copyright information
+* This file is part of the Pandaria 5.4.8 Project. See THANKS file for Copyright information
 *
 * This program is free software; you can redistribute it and/or modify it
 * under the terms of the GNU General Public License as published by the
@@ -285,14 +285,10 @@ class boss_eadric : public CreatureScript
                     _faceroller = true;
             }
 
-            void SpellHitTarget(WorldObject* target, SpellInfo const* spell) override
+            void SpellHitTarget(Unit* target, SpellInfo const* spell) override
             {
-                Unit* unitTarget = target ? target->ToUnit() : nullptr;
-                if (!unitTarget)
-                    return;
-
                 if (spell->Id == SPELL_HAMMER_SCRIPT_EFFECT)
-                    DoCast(unitTarget, SPELL_HAMMER_RIGHTEOUS);
+                    DoCast(target, SPELL_HAMMER_RIGHTEOUS);
             }
 
             void UpdateAI(uint32 diff) override
@@ -810,9 +806,9 @@ class npc_argent_soldier : public CreatureScript
     public:
         npc_argent_soldier() : CreatureScript("npc_argent_soldier") { }
 
-        struct npc_argent_soldierAI : public EscortAI
+        struct npc_argent_soldierAI : public npc_escortAI
         {
-            npc_argent_soldierAI(Creature* creature) : EscortAI(creature)
+            npc_argent_soldierAI(Creature* creature) : npc_escortAI(creature)
             {
                 _instance = creature->GetInstanceScript();
                 me->SetReactState(REACT_PASSIVE);
@@ -851,9 +847,9 @@ class npc_argent_soldier : public CreatureScript
                 }
             }
 
-            void WaypointReached(uint32 waypointId, uint32 pathId) override
+            void WaypointReached(uint32 point) override
             {
-                if (waypointId == 0)
+                if (point == 0)
                 {
                     switch (_waypoint)
                     {
@@ -921,7 +917,7 @@ class npc_argent_soldier : public CreatureScript
                         break;
                 }
 
-                SetRun(true); Start(false, ObjectGuid::Empty);
+                Start(false, true, ObjectGuid::Empty);
                 _waypoint = type;
             }
 
@@ -942,7 +938,7 @@ class npc_argent_soldier : public CreatureScript
 
             void UpdateAI(uint32 diff) override
             {
-                EscortAI::UpdateAI(diff);
+                npc_escortAI::UpdateAI(diff);
 
                 if (!UpdateVictim())
                     return;

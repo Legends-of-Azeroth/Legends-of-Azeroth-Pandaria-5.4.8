@@ -498,12 +498,8 @@ class boss_ragnaros_firelands : public CreatureScript
                     Talk(SAY_KILL);
             }
 
-            void SpellHit(WorldObject* caster, const SpellInfo* spell) override
+            void SpellHit(Unit* caster, const SpellInfo* spell) override
             {
-                Unit* unitCaster = caster ? caster->ToUnit() : nullptr;
-                if (!unitCaster)
-                    return;
-
                 if (spell->Id == SPELL_DRAW_OUT_FIRELORD_1)
                 {
                     if (GameObject* go = ObjectAccessor::GetGameObject(*me, instance->GetGuidData(DATA_RAGNAROS_FLOOR)))
@@ -517,8 +513,8 @@ class boss_ragnaros_firelands : public CreatureScript
                 }
                 else if (spell->Id == SPELL_ENTRAPPING_ROOTS_DMG)
                 {
-                    if (unitCaster->GetEntry() == NPC_ENTRAPPING_ROOTS)
-                        unitCaster->ToCreature()->DespawnOrUnsummon();
+                    if (caster->GetEntry() == NPC_ENTRAPPING_ROOTS)
+                        caster->ToCreature()->DespawnOrUnsummon();
                 }
             }
 
@@ -1303,7 +1299,7 @@ class npc_ragnaros_firelands_son_of_flame : public CreatureScript
                 bDespawn = false;
             }
 
-            void SpellHit(WorldObject* /*caster*/, const SpellInfo* spell) override
+            void SpellHit(Unit* /*caster*/, const SpellInfo* spell) override
             {
                 if (spell->Id == SPELL_INVOKE_SONS_AOE_2)
                 {
@@ -1364,14 +1360,10 @@ class npc_ragnaros_firelands_molten_seed_caster : public CreatureScript
                 SetCombatMovement(false);
             }
 
-            void SpellHit(WorldObject* caster, const SpellInfo* spell) override
+            void SpellHit(Unit* caster, const SpellInfo* spell) override
             {
-                Unit* unitCaster = caster ? caster->ToUnit() : nullptr;
-                if (!unitCaster)
-                    return;
-
-                if (unitCaster && (spell->Id == SPELL_MOLTEN_SEED_AOE_2))
-                    unitCaster->CastSpell(unitCaster, SPELL_MOLTEN_SEED_MISSILE, true);
+                if (caster && (spell->Id == SPELL_MOLTEN_SEED_AOE_2))
+                    caster->CastSpell(caster, SPELL_MOLTEN_SEED_MISSILE, true);
             }
         };
 
@@ -1407,7 +1399,7 @@ class npc_ragnaros_firelands_molten_elemental : public CreatureScript
                 DoZoneInCombat();
             }
 
-            void SpellHit(WorldObject* /*caster*/, const SpellInfo* spell) override
+            void SpellHit(Unit* /*caster*/, const SpellInfo* spell) override
             {
                 if (bHit)
                     return;
@@ -1633,15 +1625,11 @@ class npc_ragnaros_firelands_living_meteor : public CreatureScript
                 bExplode = false;
             }
 
-            void SpellHit(WorldObject* caster, const SpellInfo* spell) override
+            void SpellHit(Unit* caster, const SpellInfo* spell) override
             {
-                Unit* unitCaster = caster ? caster->ToUnit() : nullptr;
-                if (!unitCaster)
-                    return;
-
-                if (unitCaster->GetEntry() == NPC_BREADTH_OF_FROST && spell->Id == SPELL_BREADTH_OF_FROST_DMG)
+                if (caster->GetEntry() == NPC_BREADTH_OF_FROST && spell->Id == SPELL_BREADTH_OF_FROST_DMG)
                 {
-                    unitCaster->ToCreature()->DespawnOrUnsummon();
+                    caster->ToCreature()->DespawnOrUnsummon();
                     me->StopMoving();
                     me->GetMotionMaster()->MovementExpired(false);
                     me->RemoveAura(SPELL_LIVING_METEOR_DMG_REDUCTION);
@@ -1651,7 +1639,7 @@ class npc_ragnaros_firelands_living_meteor : public CreatureScript
                     me->RemoveAura(SPELL_LIVING_METEOR_AURA_1);
                     events.ScheduleEvent(EVENT_CONTINUE_METEOR, 11000);
                 }
-                else if (unitCaster->GetEntry() == NPC_LAVA_WAVE && spell->Id == SPELL_LAVALOGGED)
+                else if (caster->GetEntry() == NPC_LAVA_WAVE && spell->Id == SPELL_LAVALOGGED)
                 {
                     if (instance)
                         if (Creature* pRagnaros = ObjectAccessor::GetCreature(*me, instance->GetGuidData(DATA_RAGNAROS)))
@@ -2158,7 +2146,26 @@ class npc_ragnaros_firelands_cloudburst : public CreatureScript
     public:
         npc_ragnaros_firelands_cloudburst() : CreatureScript("npc_ragnaros_firelands_cloudburst") { }
 
-        
+        bool OnGossipHello(Player* player, Creature* creature) override
+        {
+            uint32 clicks = creature->AI()->GetData(DATA_CLICKS);
+            if (!clicks)
+                return true;
+
+            if (player->HasAura(SPELL_DELUGE_AURA))
+                return true;
+
+            player->CastSpell(player, SPELL_DELUGE_AURA, true);
+
+            clicks--;
+
+            if (!clicks)
+                creature->DespawnOrUnsummon();
+            else
+                creature->AI()->SetData(DATA_CLICKS, clicks);
+
+            return true;
+        }
     
         struct npc_ragnaros_firelands_cloudburstAI : public ScriptedAI
         {
@@ -2190,28 +2197,6 @@ class npc_ragnaros_firelands_cloudburst : public CreatureScript
 
         private:
             uint32 _clicks;
-                    bool OnGossipHello(Player* player) override
-            {
-
-                uint32 clicks = me->AI()->GetData(DATA_CLICKS);
-                if (!clicks)
-                    return true;
-
-                if (player->HasAura(SPELL_DELUGE_AURA))
-                    return true;
-
-                player->CastSpell(player, SPELL_DELUGE_AURA, true);
-
-                clicks--;
-
-                if (!clicks)
-                    me->DespawnOrUnsummon();
-                else
-                    me->AI()->SetData(DATA_CLICKS, clicks);
-
-                return true;
-        
-            }
         };
 
         CreatureAI* GetAI(Creature* creature) const override

@@ -1,5 +1,5 @@
 /*
-* This file is part of the Legends of Azeroth Pandaria Project. See THANKS file for Copyright information
+* This file is part of the Pandaria 5.4.8 Project. See THANKS file for Copyright information
 *
 * This program is free software; you can redistribute it and/or modify it
 * under the terms of the GNU General Public License as published by the
@@ -113,13 +113,76 @@ class npc_barnes : public CreatureScript
     public:
         npc_barnes() : CreatureScript("npc_barnes") { }
 
-        
-
-    
-
-        struct npc_barnesAI : public EscortAI
+        bool OnGossipHello(Player* player, Creature* creature) override
         {
-            npc_barnesAI(Creature* creature) : EscortAI(creature)
+            if (InstanceScript* instance = creature->GetInstanceScript())
+            {
+                // Check for death of Moroes and if opera event is not done already
+                if (instance->GetData(TYPE_MOROES) == DONE && instance->GetData(TYPE_OPERA) == NOT_STARTED)
+                {
+                    player->ADD_GOSSIP_ITEM_DB(OZ_GOSSIP1, 0, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 1);
+
+                    if (player->IsGameMaster())
+                    {
+                        player->ADD_GOSSIP_ITEM(GOSSIP_ICON_DOT, OZ_GM_GOSSIP1, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 3);
+                        player->ADD_GOSSIP_ITEM(GOSSIP_ICON_DOT, OZ_GM_GOSSIP2, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 4);
+                        player->ADD_GOSSIP_ITEM(GOSSIP_ICON_DOT, OZ_GM_GOSSIP3, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 5);
+                    }
+
+                    if (npc_barnesAI* barnesAI = CAST_AI(npc_barnes::npc_barnesAI, creature->AI()))
+                    {
+                        if (!barnesAI->RaidWiped)
+                            player->SEND_GOSSIP_MENU(8970, creature->GetGUID());
+                        else
+                            player->SEND_GOSSIP_MENU(8975, creature->GetGUID());
+
+                        return true;
+                    }
+                }
+            }
+
+            player->SEND_GOSSIP_MENU(8978, creature->GetGUID());
+            return true;
+        }
+
+        bool OnGossipSelect(Player* player, Creature* creature, uint32 /*sender*/, uint32 action) override
+        {
+            player->PlayerTalkClass->ClearMenus();
+            npc_barnesAI* barnesAI = CAST_AI(npc_barnes::npc_barnesAI, creature->AI());
+
+            switch (action)
+            {
+                case GOSSIP_ACTION_INFO_DEF + 1:
+                    player->ADD_GOSSIP_ITEM_DB(OZ_GOSSIP2, 0, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 2);
+                    player->SEND_GOSSIP_MENU(8971, creature->GetGUID());
+                    break;
+                case GOSSIP_ACTION_INFO_DEF + 2:
+                    player->CLOSE_GOSSIP_MENU();
+                    barnesAI->StartEvent();
+                    break;
+                case GOSSIP_ACTION_INFO_DEF + 3:
+                    player->CLOSE_GOSSIP_MENU();
+                    barnesAI->m_uiEventId = EVENT_OZ;
+                    TC_LOG_DEBUG("scripts", "TSCR: player (%s) manually set Opera event to EVENT_OZ", player->GetGUID().ToString().c_str());
+                    break;
+                case GOSSIP_ACTION_INFO_DEF + 4:
+                    player->CLOSE_GOSSIP_MENU();
+                    barnesAI->m_uiEventId = EVENT_HOOD;
+                    TC_LOG_DEBUG("scripts", "TSCR: player (%s) manually set Opera event to EVENT_HOOD", player->GetGUID().ToString().c_str());
+                    break;
+                case GOSSIP_ACTION_INFO_DEF + 5:
+                    player->CLOSE_GOSSIP_MENU();
+                    barnesAI->m_uiEventId = EVENT_RAJ;
+                    TC_LOG_DEBUG("scripts", "TSCR: player (%s) manually set Opera event to EVENT_RAJ", player->GetGUID().ToString().c_str());
+                    break;
+            }
+
+            return true;
+        }
+
+        struct npc_barnesAI : public npc_escortAI
+        {
+            npc_barnesAI(Creature* creature) : npc_escortAI(creature)
             {
                 RaidWiped = false;
                 m_uiEventId = 0;
@@ -163,17 +226,17 @@ class npc_barnes : public CreatureScript
                 if (m_uiEventId == EVENT_OZ)
                     instance->SetData(DATA_OPERA_OZ_DEATHCOUNT, IN_PROGRESS);
 
-                Start(false);
+                Start(false, false);
             }
 
             void JustEngagedWith(Unit* /*who*/) override { }
 
-            void WaypointReached(uint32 waypointId, uint32 pathId) override
+            void WaypointReached(uint32 i) override
             {
                 if (!instance)
                     return;
 
-                switch (waypointId)
+                switch (i)
                 {
                     case 0:
                         DoCast(me, SPELL_TUXEDO, false);
@@ -233,7 +296,7 @@ class npc_barnes : public CreatureScript
 
             void PrepareEncounter()
             {
-                TC_LOG_DEBUG("scripts", "TSCR: Barnes Opera Event - Introduction complete - preparing encounter {}", m_uiEventId);
+                TC_LOG_DEBUG("scripts", "TSCR: Barnes Opera Event - Introduction complete - preparing encounter %d", m_uiEventId);
                 uint8 index = 0;
                 uint8 count = 0;
 
@@ -271,7 +334,7 @@ class npc_barnes : public CreatureScript
 
             void UpdateAI(uint32 diff) override
             {
-                EscortAI::UpdateAI(diff);
+                npc_escortAI::UpdateAI(diff);
 
                 if (HasEscortState(STATE_ESCORT_PAUSED))
                 {
@@ -328,77 +391,7 @@ class npc_barnes : public CreatureScript
 
                 }
             }
-                    bool OnGossipHello(Player* player) override
-            {
-
-                if (InstanceScript* instance = me->GetInstanceScript())
-                {
-                    // Check for death of Moroes and if opera event is not done already
-                    if (instance->GetData(TYPE_MOROES) == DONE && instance->GetData(TYPE_OPERA) == NOT_STARTED)
-                    {
-                        player->ADD_GOSSIP_ITEM_DB(OZ_GOSSIP1, 0, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 1);
-
-                        if (player->IsGameMaster())
-                        {
-                            player->ADD_GOSSIP_ITEM(GOSSIP_ICON_DOT, OZ_GM_GOSSIP1, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 3);
-                            player->ADD_GOSSIP_ITEM(GOSSIP_ICON_DOT, OZ_GM_GOSSIP2, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 4);
-                            player->ADD_GOSSIP_ITEM(GOSSIP_ICON_DOT, OZ_GM_GOSSIP3, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 5);
-                        }
-
-                        if (npc_barnesAI* barnesAI = this)
-                        {
-                            if (!barnesAI->RaidWiped)
-                                player->SEND_GOSSIP_MENU(8970, me->GetGUID());
-                            else
-                                player->SEND_GOSSIP_MENU(8975, me->GetGUID());
-
-                            return true;
-                        }
-                    }
-                }
-
-                player->SEND_GOSSIP_MENU(8978, me->GetGUID());
-                return true;
-        
-            }
-        
-            bool OnGossipSelect(Player* player, uint32 sender, uint32 action) override
-            {
-
-                        player->PlayerTalkClass->ClearMenus();
-                        npc_barnesAI* barnesAI = CAST_AI(npc_barnes::npc_barnesAI, me->AI());
-
-                        switch (action)
-                        {
-                            case GOSSIP_ACTION_INFO_DEF + 1:
-                                player->ADD_GOSSIP_ITEM_DB(OZ_GOSSIP2, 0, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 2);
-                                player->SEND_GOSSIP_MENU(8971, me->GetGUID());
-                                break;
-                            case GOSSIP_ACTION_INFO_DEF + 2:
-                                player->CLOSE_GOSSIP_MENU();
-                                barnesAI->StartEvent();
-                                break;
-                            case GOSSIP_ACTION_INFO_DEF + 3:
-                                player->CLOSE_GOSSIP_MENU();
-                                barnesAI->m_uiEventId = EVENT_OZ;
-                                TC_LOG_DEBUG("scripts", "TSCR: player ({}) manually set Opera event to EVENT_OZ", player->GetGUID().ToString().c_str());
-                                break;
-                            case GOSSIP_ACTION_INFO_DEF + 4:
-                                player->CLOSE_GOSSIP_MENU();
-                                barnesAI->m_uiEventId = EVENT_HOOD;
-                                TC_LOG_DEBUG("scripts", "TSCR: player ({}) manually set Opera event to EVENT_HOOD", player->GetGUID().ToString().c_str());
-                                break;
-                            case GOSSIP_ACTION_INFO_DEF + 5:
-                                player->CLOSE_GOSSIP_MENU();
-                                barnesAI->m_uiEventId = EVENT_RAJ;
-                                TC_LOG_DEBUG("scripts", "TSCR: player ({}) manually set Opera event to EVENT_RAJ", player->GetGUID().ToString().c_str());
-                                break;
-                        }
-
-                        return true;
-        
-            }
-};
+        };
 
         CreatureAI* GetAI(Creature* creature) const override
         {
@@ -422,63 +415,46 @@ class npc_berthold : public CreatureScript
     public:
         npc_berthold() : CreatureScript("npc_berthold") { }
 
-        
-
-    
-        struct npc_bertholdAI : public ScriptedAI
+        bool OnGossipHello(Player* player, Creature* creature) override
         {
-            npc_bertholdAI(Creature* creature) : ScriptedAI(creature) { }
-
-            bool OnGossipHello(Player* player) override
+            if (InstanceScript* instance = creature->GetInstanceScript())
             {
-
-                if (InstanceScript* instance = me->GetInstanceScript())
+                player->ADD_GOSSIP_ITEM_DB(GOSSIP_ITEM_TELEPORT, 0, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 1);
+                player->ADD_GOSSIP_ITEM_DB(GOSSIP_ITEM_TELEPORT, 1, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 2);
+                player->ADD_GOSSIP_ITEM_DB(GOSSIP_ITEM_TELEPORT, 2, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 3);
+                // Check if Shade of Aran event is done
+                if (instance->GetData(TYPE_ARAN) == DONE)
                 {
-                    player->ADD_GOSSIP_ITEM_DB(GOSSIP_ITEM_TELEPORT, 0, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 1);
-                    player->ADD_GOSSIP_ITEM_DB(GOSSIP_ITEM_TELEPORT, 1, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 2);
-                    player->ADD_GOSSIP_ITEM_DB(GOSSIP_ITEM_TELEPORT, 2, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 3);
-                    // Check if Shade of Aran event is done
-                    if (instance->GetData(TYPE_ARAN) == DONE)
-                    {
-                        player->ADD_GOSSIP_ITEM_DB(GOSSIP_ITEM_TELEPORT, 3, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 4);
-                        player->SEND_GOSSIP_MENU(10741, me->GetGUID());
-                        return true;
-                    }
+                    player->ADD_GOSSIP_ITEM_DB(GOSSIP_ITEM_TELEPORT, 3, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 4);
+                    player->SEND_GOSSIP_MENU(10741, creature->GetGUID());
+                    return true;
                 }
-
-                player->SEND_GOSSIP_MENU(8401, me->GetGUID());
-                return true;
-        
             }
-        
-            bool OnGossipSelect(Player* player, uint32 sender, uint32 action) override
-            {
 
-                        player->PlayerTalkClass->ClearMenus();
-                        switch (action)
-                        {
-                            case GOSSIP_ACTION_INFO_DEF + 1:
-                                player->SEND_GOSSIP_MENU(10113, me->GetGUID());
-                                break;
-                            case GOSSIP_ACTION_INFO_DEF + 2:
-                                player->SEND_GOSSIP_MENU(10114, me->GetGUID());
-                                break;
-                            case GOSSIP_ACTION_INFO_DEF + 3:
-                                player->SEND_GOSSIP_MENU(10114, me->GetGUID());
-                                break;
-                            case GOSSIP_ACTION_INFO_DEF + 4:
-                                player->CLOSE_GOSSIP_MENU();
-                                player->CastSpell(player, SPELL_TELEPORT, true);
-                                break;
-                        }
-                        return true;
-        
-            }
-};
+            player->SEND_GOSSIP_MENU(8401, creature->GetGUID());
+            return true;
+        }
 
-        CreatureAI* GetAI(Creature* creature) const override
+        bool OnGossipSelect(Player* player, Creature* creature, uint32 /*sender*/, uint32 action) override
         {
-            return new npc_bertholdAI(creature);
+            player->PlayerTalkClass->ClearMenus();
+            switch (action)
+            {
+                case GOSSIP_ACTION_INFO_DEF + 1:
+                    player->SEND_GOSSIP_MENU(10113, creature->GetGUID());
+                    break;
+                case GOSSIP_ACTION_INFO_DEF + 2:
+                    player->SEND_GOSSIP_MENU(10114, creature->GetGUID());
+                    break;
+                case GOSSIP_ACTION_INFO_DEF + 3:
+                    player->SEND_GOSSIP_MENU(10114, creature->GetGUID());
+                    break;
+                case GOSSIP_ACTION_INFO_DEF + 4:
+                    player->CLOSE_GOSSIP_MENU();
+                    player->CastSpell(player, SPELL_TELEPORT, true);
+                    break;
+            }
+            return true;
         }
 };
 
@@ -538,7 +514,7 @@ class npc_image_of_medivh : public CreatureScript
 
                 if (instance && instance->GetGuidData(DATA_IMAGE_OF_MEDIVH) == 0)
                 {
-                    instance->SetData64(DATA_IMAGE_OF_MEDIVH, me->GetGUID());
+                    instance->SetGuidData(DATA_IMAGE_OF_MEDIVH, me->GetGUID());
                     me->GetMotionMaster()->MovePoint(1, MedivPos[0], MedivPos[1], MedivPos[2]);
                     Step = 0;
                 }

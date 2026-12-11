@@ -1,5 +1,5 @@
 /*
-* This file is part of the Legends of Azeroth Pandaria Project. See THANKS file for Copyright information
+* This file is part of the Pandaria 5.4.8 Project. See THANKS file for Copyright information
 *
 * This program is free software; you can redistribute it and/or modify it
 * under the terms of the GNU General Public License as published by the
@@ -82,13 +82,58 @@ public:
         return new npc_disciple_of_naralexAI(creature);
     }
 
-
-
-    
-
-    struct npc_disciple_of_naralexAI : public EscortAI
+    bool OnGossipSelect(Player* player, Creature* creature, uint32 /*sender*/, uint32 action) override
     {
-        npc_disciple_of_naralexAI(Creature* creature) : EscortAI(creature)
+        player->PlayerTalkClass->ClearMenus();
+        InstanceScript* instance = creature->GetInstanceScript();
+        if (action == GOSSIP_ACTION_INFO_DEF + 1)
+        {
+            player->CLOSE_GOSSIP_MENU();
+            if (instance)
+                instance->SetData(TYPE_NARALEX_EVENT, IN_PROGRESS);
+
+            creature->AI()->Talk(SAY_MAKE_PREPARATIONS);
+
+            creature->SetFaction(250);
+            creature->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_IMMUNE_TO_PC);
+
+            CAST_AI(npc_escortAI, (creature->AI()))->Start(false, false, player->GetGUID());
+            CAST_AI(npc_escortAI, (creature->AI()))->SetDespawnAtFar(false);
+            CAST_AI(npc_escortAI, (creature->AI()))->SetDespawnAtEnd(false);
+        }
+        return true;
+    }
+
+    bool OnGossipHello(Player* player, Creature* creature) override
+    {
+        InstanceScript* instance = creature->GetInstanceScript();
+
+        if (instance)
+        {
+            //creature->CastSpell(player, SPELL_MARK_OF_THE_WILD_RANK_2, true); doesn't exist anymore
+            if ((instance->GetData(TYPE_LORD_COBRAHN) == DONE) && (instance->GetData(TYPE_LORD_PYTHAS) == DONE) &&
+                (instance->GetData(TYPE_LADY_ANACONDRA) == DONE) && (instance->GetData(TYPE_LORD_SERPENTIS) == DONE))
+            {
+                player->ADD_GOSSIP_ITEM(GOSSIP_ICON_CHAT, GOSSIP_ITEM_NARALEX, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 1);
+                player->SEND_GOSSIP_MENU(GOSSIP_ID_START_2, creature->GetGUID());
+
+                if (!instance->GetData(TYPE_NARALEX_YELLED))
+                {
+                    creature->AI()->Talk(SAY_AT_LAST);
+                    instance->SetData(TYPE_NARALEX_YELLED, 1);
+                }
+            }
+            else
+            {
+                player->SEND_GOSSIP_MENU(GOSSIP_ID_START_1, creature->GetGUID());
+            }
+        }
+        return true;
+    }
+
+    struct npc_disciple_of_naralexAI : public npc_escortAI
+    {
+        npc_disciple_of_naralexAI(Creature* creature) : npc_escortAI(creature)
         {
             instance = creature->GetInstanceScript();
             eventTimer = 0;
@@ -103,7 +148,7 @@ public:
         uint32 eventProgress;
         InstanceScript* instance;
 
-        void WaypointReached(uint32 waypointId, uint32 pathId) override
+        void WaypointReached(uint32 waypointId) override
         {
             if (!instance)
                 return;
@@ -164,7 +209,7 @@ public:
         void UpdateAI(uint32 diff) override
         {
             if (currentEvent != TYPE_NARALEX_PART3)
-                EscortAI::UpdateAI(diff);
+                npc_escortAI::UpdateAI(diff);
 
             if (!instance)
                 return;
@@ -190,7 +235,7 @@ public:
                                 ++eventProgress;
                                 Talk(SAY_BANISH_THE_SPIRITS);
                                 DoCast(me, SPELL_SERPENTINE_CLEANSING);
-                                //CAST_AI(npc_escort::EscortAI, me->AI())->SetCanDefend(false);
+                                //CAST_AI(npc_escort::npc_escortAI, me->AI())->SetCanDefend(false);
                                 eventTimer = 30000;
                                 me->SummonCreature(NPC_DEVIATE_VIPER, -61.5261f, 273.676f, -92.8442f, 0, TEMPSUMMON_CORPSE_TIMED_DESPAWN, 5000ms);
                                 me->SummonCreature(NPC_DEVIATE_VIPER, -58.4658f, 280.799f, -92.8393f, 0, TEMPSUMMON_CORPSE_TIMED_DESPAWN, 5000ms);
@@ -199,7 +244,7 @@ public:
                             else
                             if (eventProgress == 2)
                             {
-                                //CAST_AI(npc_escort::EscortAI, me->AI())->SetCanDefend(true);
+                                //CAST_AI(npc_escort::npc_escortAI, me->AI())->SetCanDefend(true);
                                 Talk(SAY_CAVERNS_PURIFIED);
                                 instance->SetData(TYPE_NARALEX_PART2, DONE);
                                 if (me->HasAura(SPELL_SERPENTINE_CLEANSING))
@@ -219,7 +264,7 @@ public:
                             {
                                 ++eventProgress;
                                 eventTimer = 15000;
-                                //CAST_AI(npc_escort::EscortAI, me->AI())->SetCanDefend(false);
+                                //CAST_AI(npc_escort::npc_escortAI, me->AI())->SetCanDefend(false);
                                 if (Creature* naralex = instance->instance->GetCreature(instance->GetGuidData(DATA_NARALEX)))
                                     DoCast(naralex, SPELL_NARALEXS_AWAKENING, true);
                                 Talk(EMOTE_AWAKENING_RITUAL);
@@ -330,59 +375,7 @@ public:
                 }
             } else eventTimer -= diff;
         }
-                bool OnGossipHello(Player* player) override
-            {
-
-            InstanceScript* instance = me->GetInstanceScript();
-
-            if (instance)
-            {
-                //me->CastSpell(player, SPELL_MARK_OF_THE_WILD_RANK_2, true); doesn't exist anymore
-                if ((instance->GetData(TYPE_LORD_COBRAHN) == DONE) && (instance->GetData(TYPE_LORD_PYTHAS) == DONE) &&
-                    (instance->GetData(TYPE_LADY_ANACONDRA) == DONE) && (instance->GetData(TYPE_LORD_SERPENTIS) == DONE))
-                {
-                    player->ADD_GOSSIP_ITEM(GOSSIP_ICON_CHAT, GOSSIP_ITEM_NARALEX, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 1);
-                    player->SEND_GOSSIP_MENU(GOSSIP_ID_START_2, me->GetGUID());
-
-                    if (!instance->GetData(TYPE_NARALEX_YELLED))
-                    {
-                        Talk(SAY_AT_LAST);
-                        instance->SetData(TYPE_NARALEX_YELLED, 1);
-                    }
-                }
-                else
-                {
-                    player->SEND_GOSSIP_MENU(GOSSIP_ID_START_1, me->GetGUID());
-                }
-            }
-            return true;
-    
-            }
-        
-            bool OnGossipSelect(Player* player, uint32 sender, uint32 action) override
-            {
-
-                    player->PlayerTalkClass->ClearMenus();
-                    InstanceScript* instance = me->GetInstanceScript();
-                    if (action == GOSSIP_ACTION_INFO_DEF + 1)
-                    {
-                        player->CLOSE_GOSSIP_MENU();
-                        if (instance)
-                            instance->SetData(TYPE_NARALEX_EVENT, IN_PROGRESS);
-
-                        me->AI()->Talk(SAY_MAKE_PREPARATIONS);
-
-                        me->SetFaction(250);
-                        me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_IMMUNE_TO_PC);
-
-                        CAST_AI(EscortAI, (me->AI()))->Start(false, player->GetGUID());
-                        CAST_AI(EscortAI, (me->AI()))->SetDespawnAtFar(false);
-                        CAST_AI(EscortAI, (me->AI()))->SetDespawnAtEnd(false);
-                    }
-                    return true;
-    
-            }
-};
+    };
 
 };
 

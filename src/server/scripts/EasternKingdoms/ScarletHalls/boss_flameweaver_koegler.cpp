@@ -1,5 +1,5 @@
 /*
-* This file is part of the Legends of Azeroth Pandaria Project. See THANKS file for Copyright information
+* This file is part of the Pandaria 5.4.8 Project. See THANKS file for Copyright information
 *
 * This program is free software; you can redistribute it and/or modify it
 * under the terms of the GNU General Public License as published by the
@@ -93,12 +93,16 @@ class boss_flameweaver_koegler : public CreatureScript
             EventMap nonCombatEvents;
             bool InDragon, Intro;
             ObjectGuid victimGUID;
+            uint32 sweepTimer = 0;
+            uint32 sweepTicks = 0;
+            bool sweeping = false;   // #683: Greater Dragon's Breath is being channelled, face the sweeping target
 
             void Reset() override
             {
                 _Reset();
                 events.Reset();
                 InDragon = false;
+                sweeping = false;
                 me->setRegeneratingHealth(true);
                 me->SetReactState(REACT_AGGRESSIVE);
                 nonCombatEvents.ScheduleEvent(EVENT_DRAGON_BREATH_INTRO, urand(1000, 2000));
@@ -131,12 +135,35 @@ class boss_flameweaver_koegler : public CreatureScript
             void JustDied(Unit* killer) override
             {
                 _JustDied();
+                sweeping = false;
                 Talk(TALK_DEATH);
+
+                if (instance)
+                {
+                    instance->SetData(BOSS_FLAMEWEAVER_KOEGLER, DONE);
+                    instance->SendEncounterUnit(ENCOUNTER_FRAME_DISENGAGE, me);
+                }
+
+                if (instance)
+                {
+                    if (Creature* Crusader = ObjectAccessor::GetCreature(*me, instance->GetGuidData(NPC_HOODED_CRUSADER)))
+                    {
+                        Crusader->SetVisible(true);
+                        Crusader->AI()->DoAction(ACTION_KODEX);
+                    }
+                }
             }
 
             void EnterEvadeMode(EvadeReason why = EVADE_REASON_OTHER) override
             {
-                BossAI::EnterEvadeMode();
+                _DespawnAtEvade();
+                sweeping = false;
+
+                if (instance)
+                {
+                    instance->SendEncounterUnit(ENCOUNTER_FRAME_DISENGAGE, me);
+                    instance->SetData(BOSS_FLAMEWEAVER_KOEGLER, FAIL);
+                }
                 summons.DespawnAll();
             }
 
@@ -144,8 +171,16 @@ class boss_flameweaver_koegler : public CreatureScript
             {
                 _JustEngagedWith();
                 Talk(TALK_AGGRO);
+
+                if (instance)
+                {
+                    instance->SetData(BOSS_FLAMEWEAVER_KOEGLER, IN_PROGRESS);
+                    instance->SendEncounterUnit(ENCOUNTER_FRAME_ENGAGE, me);
+                }
+
                 nonCombatEvents.CancelEvent(EVENT_DRAGON_BREATH_INTRO);
                 me->RemoveAllAuras();
+                sweeping = false;
                 GetEvents();
             }
 
@@ -163,6 +198,25 @@ class boss_flameweaver_koegler : public CreatureScript
                         nonCombatEvents.ScheduleEvent(EVENT_DRAGON_BREATH_INTRO, 4000);
                     }
                     break;
+                }
+
+                // #683: "a full 360-degree sweep of the room" (Wowpedia). The cone of 113653 is built from the caster's server
+                // orientation (Spell.cpp:1142-1159), which PrepareChanneledCast sets once; the Dragon Breath Target stalker
+                // (npc_dragon_breath_targeting) circles Koegler, so turn him to it every 100 ms for as long as the breath lasts.
+                if (sweeping)
+                {
+                    if (sweepTimer <= diff)
+                    {
+                        sweepTimer = 100;
+                        if (Creature* aim = GetClosestCreatureWithEntry(me, NPC_DRAGON_BREATH_TARGET, 80.0f))
+                        {
+                            me->SetFacingTo(me->GetAngle(aim));
+                            if ((++sweepTicks % 10) == 1)
+                                TC_LOG_INFO("scripts", "[SH-KOEGLER] sweep ori=%.2f aim=%.2f", me->GetOrientation(), me->GetAngle(aim));
+                        }
+                    }
+                    else
+                        sweepTimer -= diff;
                 }
 
                 if (!UpdateVictim())
@@ -241,6 +295,7 @@ class boss_flameweaver_koegler : public CreatureScript
                         case EVENT_GREATER_DRAGONS_BREATH_END:
                             events.Reset();
                             InDragon = false;
+                            sweeping = false;
                             GetEvents();
                             me->RemoveChanneledCast(victimGUID);
                             break;
@@ -256,6 +311,8 @@ class boss_flameweaver_koegler : public CreatureScript
                                 me->PrepareChanneledCast(TeleportPoint.GetOrientation());
                             }
                             events.ScheduleEvent(EVENT_DRAGON_BREATH, 1500);
+                            sweeping = true; sweepTicks = 0;
+                            sweepTimer = 0;
                             events.ScheduleEvent(EVENT_GREATER_DRAGONS_BREATH_END, 13500);
                             break;
                         case EVENT_DRAGON_BREATH:
@@ -321,31 +378,67 @@ class boss_flameweaver_koegler : public CreatureScript
 };
 
 // Book burner 113364
-class spell_koegler_book_burner : public SpellScript
+class spell_koegler_book_burner : public SpellScriptLoader
 {
-    PrepareSpellScript(spell_koegler_book_burner);
+    public:
+        spell_koegler_book_burner() : SpellScriptLoader("spell_koegler_book_burner") { }
 
-    void HandleScript(SpellEffIndex /*effIndex*/)
-    {
-        Unit* target = GetHitUnit();
-        Unit* caster = GetCaster();
+        class spell_koegler_book_burner_SpellScript : public SpellScript
+        {
+            PrepareSpellScript(spell_koegler_book_burner_SpellScript);
 
-        if (!target || !caster)
-            return;
+            void HandleScript(SpellEffIndex /*effIndex*/)
+            {
+                Unit* target = GetHitUnit();
+                Unit* caster = GetCaster();
 
-        if (target->GetTypeId() == TYPEID_PLAYER)
-            return;
+                if (!target || !caster)
+                    return;
 
-        if (!target->HasAura(SPELL_BURNING_BOOKS))
-            target->CastSpell(target, SPELL_BURNING_BOOKS, true);
+                // #683 Wowpedia "Flameweaver Koegler" (MediaWiki API, fetched 2026-10-22): "Players may intercept the fiery bolt ...
+                // If Koegler's attack successfully hits the books, they begin to burn"; Strategy: "Book Burner needs to be
+                // intercepted by the tank, so only one person has to take the damage ... Just stand on the beam". The spell is a
+                // cone, so every unit in it was hit. A unit with a living player standing on the line between Koegler and it
+                // is shielded: no damage and no fire on the case behind the interceptor; the interceptor himself takes the bolt.
+                bool intercepted = false;
+                Player* interceptor = nullptr;
+                std::list<Player*> players;
+                GetPlayerListInGrid(players, caster, 60.0f);
+                for (Player* player : players)
+                    if (player != target && player->IsAlive() && !player->IsGameMaster() && player->IsInBetween(caster, target, 2.0f))
+                    {
+                        intercepted = true;
+                        interceptor = player;
+                        break;
+                    }
 
-        SetHitDamage(0);
-    }
+                if (target == GetExplTargetUnit())
+                    TC_LOG_INFO("scripts", "[SH-KOEGLER] book burner aimed at %s: %s", target->GetName().c_str(), interceptor ? (std::string("intercepted by ") + interceptor->GetName()).c_str() : "not intercepted");
 
-    void Register() override
-    {
-        OnEffectHitTarget += SpellEffectFn(spell_koegler_book_burner::HandleScript, EFFECT_1, SPELL_EFFECT_SCHOOL_DAMAGE);
-    }
+                if (target->GetTypeId() == TYPEID_PLAYER)
+                {
+                    if (intercepted)
+                        SetHitDamage(0);
+                    return;
+                }
+
+                // only the Book Case the bolt was aimed at burns (not every unit of the cone)
+                if (!intercepted && target->GetEntry() == NPC_BOOK_CASE && target == GetExplTargetUnit() && !target->HasAura(SPELL_BURNING_BOOKS))
+                    target->CastSpell(target, SPELL_BURNING_BOOKS, true);
+
+                SetHitDamage(0);
+            }
+
+            void Register() override
+            {
+                OnEffectHitTarget += SpellEffectFn(spell_koegler_book_burner_SpellScript::HandleScript, EFFECT_1, SPELL_EFFECT_SCHOOL_DAMAGE);
+            }
+        };
+
+        SpellScript* GetSpellScript() const override
+        {
+            return new spell_koegler_book_burner_SpellScript();
+        }
 };
 
 // Dragon Breath Targeting 59198
@@ -414,26 +507,37 @@ class npc_dragon_breath_targeting : public CreatureScript
 };
 
 // Dragon Breath 113641
-class spell_dragon_breath_sc : public SpellScript
+class spell_dragon_breath_sc : public SpellScriptLoader
 {
-    PrepareSpellScript(spell_dragon_breath_sc);
+    public:
+        spell_dragon_breath_sc() : SpellScriptLoader("spell_dragon_breath_sc") { }
 
-    void HandleAfterCast()
-    {
-        if (Unit* caster = GetCaster())
-            caster->SummonCreature(NPC_DRAGON_BREATH_TARGET, DragonBreathMover, TEMPSUMMON_TIMED_DESPAWN, Milliseconds(10 * IN_MILLISECONDS));
-    }
+        class spell_dragon_breath_sc_SpellScript : public SpellScript
+        {
+            PrepareSpellScript(spell_dragon_breath_sc_SpellScript);
 
-    void Register() override
-    {
-        AfterCast += SpellCastFn(spell_dragon_breath_sc::HandleAfterCast);
-    }
+            void HandleAfterCast()
+            {
+                if (Unit* caster = GetCaster())
+                    caster->SummonCreature(NPC_DRAGON_BREATH_TARGET, DragonBreathMover, TEMPSUMMON_TIMED_DESPAWN, Milliseconds(10 * IN_MILLISECONDS));
+            }
+
+            void Register() override
+            {
+                AfterCast += SpellCastFn(spell_dragon_breath_sc_SpellScript::HandleAfterCast);
+            }
+        };
+
+        SpellScript* GetSpellScript() const override
+        {
+            return new spell_dragon_breath_sc_SpellScript();
+        }
 };
 
 void AddSC_boss_flameweaver_koegler()
 {
     new boss_flameweaver_koegler();
     new npc_dragon_breath_targeting();
-    RegisterSpellScript(spell_koegler_book_burner);
-    RegisterSpellScript(spell_dragon_breath_sc);
+    new spell_koegler_book_burner();
+    new spell_dragon_breath_sc();
 }

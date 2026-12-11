@@ -1,5 +1,5 @@
 /*
-* This file is part of the Legends of Azeroth Pandaria Project. See THANKS file for Copyright information
+* This file is part of the Pandaria 5.4.8 Project. See THANKS file for Copyright information
 *
 * This program is free software; you can redistribute it and/or modify it
 * under the terms of the GNU General Public License as published by the
@@ -240,16 +240,12 @@ class npc_shadopan_stormbringer : public CreatureScript
                         energy->AI()->DoAction(0); // ACTION_STORMBRINGER_KILLED
             }
 
-            void SpellHitTarget(WorldObject* target, const SpellInfo* spell) override
+            void SpellHitTarget(Unit* target, const SpellInfo* spell) override
             {
-                Unit* unitTarget = target ? target->ToUnit() : nullptr;
-                if (!unitTarget)
-                    return;
-
                 if (spell->Id == SPELL_FOCUSING_COMBAT)
                 {
                     if (auto const sTarget = SelectTarget(SELECT_TARGET_RANDOM, 0, 0, true))
-                        unitTarget->CastSpell(sTarget, SPELL_ARC_LIGHTNING, false);
+                        target->CastSpell(sTarget, SPELL_ARC_LIGHTNING, false);
                 }
             }
 
@@ -1059,7 +1055,7 @@ class spell_shadopan_apparitions : public SpellScriptLoader
 
             void Register() override
             {
-                OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_shadopan_apparitions_SpellScript::FilterTargets, EFFECT_0, TARGET_UNIT_SRC_AREA_ENTRY);
+                // 112060 has its TargetB (SRC_AREA_ENTRY) cleared by SpellMgr corrections, so there is no area target list to filter.
             }
         };
 

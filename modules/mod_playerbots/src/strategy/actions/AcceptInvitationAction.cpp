@@ -1,30 +1,15 @@
-/*
-* This file is part of the Legends of Azeroth Pandaria Project. See THANKS file for Copyright information
-*
-* This program is free software; you can redistribute it and/or modify it
-* under the terms of the GNU General Public License as published by the
-* Free Software Foundation; either version 2 of the License, or (at your
-* option) any later version.
-*
-* This program is distributed in the hope that it will be useful, but WITHOUT
-* ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or
-* FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for
-* more details.
-*
-* You should have received a copy of the GNU General Public License along
-* with this program. If not, see <http://www.gnu.org/licenses/>.
-*/
-
 #include "AcceptInvitationAction.h"
 
 #include "Event.h"
+#include "Group.h"
 #include "ObjectAccessor.h"
 #include "PlayerbotAIConfig.h"
+#include "PlayerbotTextMgr.h"
 #include "Playerbots.h"
 #include "WorldPacket.h"
 
 AcceptInvitationAction::AcceptInvitationAction(PlayerbotAI* botAI, const std::string name)
-    : Action(botAI, name)
+    : SummonAction(botAI, name)
 {
 }
 
@@ -34,30 +19,24 @@ bool AcceptInvitationAction::Execute(Event event)
     if (!grp)
         return false;
 
-    WorldPacket packet = event.getPacket();
-    uint8 unknown1, unknown2, unknown3;
-    uint8 inviter_name_len;
-    std::string inviterName;
-
-    packet >> unknown1 >> unknown2;
-    packet >> inviter_name_len;
-    packet.read_skip(27);
-    inviterName = packet.ReadString((uint32)inviter_name_len);
-
-    Player* inviter = ObjectAccessor::FindPlayerByName(inviterName);
+    // #161 AC parity (AC AcceptInvitationAction.cpp:26): the inviter is the pending invite's group leader.
+    // The old code parsed the 5.4.8 invite packet with a hard-coded read_skip(27) and silently refused the
+    // invite whenever the name came out wrong.
+    Player* inviter = ObjectAccessor::FindPlayer(grp->GetLeaderGUID());
     if (!inviter)
-    {
         return false;
-    }
 
-    /*if (!botAI->GetSecurity()->CheckLevelFor(PLAYERBOT_SECURITY_INVITE, false, inviter))
+    if (!botAI->GetSecurity()->CheckLevelFor(PLAYERBOT_SECURITY_INVITE, false, inviter))
     {
         WorldPacket data(SMSG_GROUP_DECLINE, 10);
         data << bot->GetName();
         inviter->SendDirectMessage(&data);
         bot->UninviteFromGroup();
         return false;
-    }*/
+    }
+
+    if (bot->isAFK())
+        bot->ToggleAFK();
 
     WorldPacket p;
     uint8 unk = 0;
@@ -65,9 +44,10 @@ bool AcceptInvitationAction::Execute(Event event)
     p.WriteBit(true);
     p.WriteBit(true);
     p.FlushBits();
-    WorldPackets::Party::GroupInviteResponse invitePkt(std::move(p));
-    invitePkt.Read();
-    bot->GetSession()->HandleGroupInviteResponseOpcode(invitePkt);
+    bot->GetSession()->HandleGroupInviteResponseOpcode(p);
+
+    if (!bot->GetGroup() || !bot->GetGroup()->IsMember(inviter->GetGUID()))
+        return false;
 
     if (sRandomPlayerbotMgr->IsRandomBot(bot))
         botAI->SetMaster(inviter);
@@ -76,9 +56,14 @@ bool AcceptInvitationAction::Execute(Event event)
     botAI->ChangeStrategy("+follow,-lfg,-bg", BOT_STATE_NON_COMBAT);
     botAI->Reset();
 
-    if (bot->GetDistance(inviter) > sPlayerbotAIConfig->sightDistance)
+    botAI->TellMaster(PlayerbotTextMgr::instance().GetBotTextOrDefault(
+        "hello", "Hello", {}));
+
+    // AC AcceptInvitationAction.cpp:61-64 (#177): summon the bot to the inviter if it accepted from
+    // out of sight range.
+    if (sPlayerbotAIConfig->summonWhenGroup && bot->GetDistance(inviter) > sPlayerbotAIConfig->sightDistance)
     {
-        //Teleport(inviter, bot);
+        Teleport(inviter, bot, true);
     }
     return true;
 }

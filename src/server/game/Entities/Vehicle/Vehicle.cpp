@@ -34,7 +34,7 @@
 #include "Battleground.h"
 
 Vehicle::Vehicle(Unit* unit, VehicleEntry const* vehInfo, uint32 creatureEntry) :
-UsableSeatNum(0), _me(unit), _vehicleInfo(vehInfo), _creatureEntry(creatureEntry), _status(STATUS_NONE)
+UsableSeatNum(0), _me(unit), _vehicleInfo(vehInfo), _creatureEntry(creatureEntry), _status(STATUS_NONE), _accessoriesInstalled(false)
 {
     for (uint32 i = 0; i < MAX_VEHICLE_SEATS; ++i)
     {
@@ -180,8 +180,14 @@ void Vehicle::Install()
 
 void Vehicle::InstallAllAccessories(bool evading)
 {
-    if (GetBase()->GetTypeId() == TYPEID_PLAYER || !evading)
+    // AC parity (#216): clear stale control-vehicle auras only on the first non-evade reset; a
+    // re-Reset would otherwise eject a just-seated passenger (e.g. a summon-and-ride vehicle such as
+    // the Kezan Hot Rod, seated synchronously by its summon spell before its first Creature::Update).
+    if (GetBase()->GetTypeId() == TYPEID_PLAYER || (!evading && !_accessoriesInstalled))
         RemoveAllPassengers();   // We might have aura's saved in the DB with now invalid casters - remove
+
+    // Mark the initial reset as done even if this vehicle has no accessory list.
+    _accessoriesInstalled = true;
 
     VehicleAccessoryList const* accessories = sObjectMgr->GetVehicleAccessoryList(this);
     if (!accessories)
@@ -220,7 +226,7 @@ void Vehicle::AnnouncePassengers()
         Movement::MoveSplineInit init(passenger);
         init.DisableTransportPathTransformations();
         init.MoveTo(pos.GetPositionX(), pos.GetPositionY(), pos.GetPositionZ(), false, true);
-        init.SetFacing(0.0f);
+        init.SetFacing(pos.GetOrientation());
         init.SetTransportEnter();
         init.Launch();
     }
@@ -241,14 +247,15 @@ void Vehicle::Uninstall()
     /// @Prevent recursive uninstall call. (Bad script in OnUninstall/OnRemovePassenger/PassengerBoarded hook.)
     if (_status == STATUS_UNINSTALLING && !GetBase()->HasUnitTypeMask(UNIT_MASK_MINION))
     {
-        TC_LOG_ERROR("entities.vehicle", "Vehicle GuidLow: {}, Entry: {} attempts to uninstall, but already has STATUS_UNINSTALLING! "
+        TC_LOG_ERROR("entities.vehicle", "Vehicle GuidLow: %u, Entry: %u attempts to uninstall, but already has STATUS_UNINSTALLING! "
             "Check Uninstall/PassengerBoarded script hooks for errors.", _me->GetGUID().GetCounter(), _me->GetEntry());
         return;
     }
 
     _status = STATUS_UNINSTALLING;
-    TC_LOG_DEBUG("entities.vehicle", "Vehicle::Uninstall Entry: {}, GuidLow: {}", _creatureEntry, _me->GetGUID().GetCounter());
+    TC_LOG_DEBUG("entities.vehicle", "Vehicle::Uninstall Entry: %u, GuidLow: %u", _creatureEntry, _me->GetGUID().GetCounter());
     RemoveAllPassengers();
+    _accessoriesInstalled = false;
 }
 
 /**
@@ -267,10 +274,13 @@ void Vehicle::Reset(bool evading /*= false*/)
     if (GetBase()->GetTypeId() != TYPEID_UNIT)
         return;
 
-    TC_LOG_DEBUG("entities.vehicle", "Vehicle::Reset (Entry: {}, GuidLow: {}, DBGuid: {})", GetCreatureEntry(), _me->GetGUID().GetCounter(), _me->ToCreature()->GetDBTableGUIDLow());
+    TC_LOG_DEBUG("entities.vehicle", "Vehicle::Reset (Entry: %u, GuidLow: %u, DBGuid: %u)", GetCreatureEntry(), _me->GetGUID().GetCounter(), _me->ToCreature()->GetDBTableGUIDLow());
 
     ApplyAllImmunities();
-    if (GetBase()->IsAlive())
+    // #170: AC parity (AC Vehicle.cpp:154-156). Dead spawns waiting out a respawn timer must not seat live
+    // accessories; they are seated on revival - Creature::Respawn sets m_triggerJustAppeared and the next
+    // Creature::Update calls Reset() again on the live vehicle (Creature.cpp, #216 block).
+    if (_me->IsAlive())
         InstallAllAccessories(evading);
 }
 
@@ -375,7 +385,7 @@ void Vehicle::ApplyAllImmunities()
 
 void Vehicle::RemoveAllPassengers()
 {
-    TC_LOG_DEBUG("entities.vehicle", "Vehicle::RemoveAllPassengers. Entry: {}, GuidLow: {}", _creatureEntry, _me->GetGUID().GetCounter());
+    TC_LOG_DEBUG("entities.vehicle", "Vehicle::RemoveAllPassengers. Entry: %u, GuidLow: %u", _creatureEntry, _me->GetGUID().GetCounter());
 
     // Passengers always cast an aura with SPELL_AURA_CONTROL_VEHICLE on the vehicle
     // We just remove the aura and the unapply handler will make the target leave the vehicle.
@@ -496,30 +506,104 @@ void Vehicle::InstallAccessory(uint32 entry, int8 seatId, bool minion, uint8 typ
     /// @Prevent adding accessories when vehicle is uninstalling. (Bad script in OnUninstall/OnRemovePassenger/PassengerBoarded hook.)
     if (_status == STATUS_UNINSTALLING)
     {
-        TC_LOG_ERROR("entities.vehicle", "Vehicle (GuidLow: {}, DB GUID: {}, Entry: {}) attempts to install accessory (Entry: {}) on seat {} with STATUS_UNINSTALLING! "
+        TC_LOG_ERROR("entities.vehicle", "Vehicle (GuidLow: %u, DB GUID: %u, Entry: %u) attempts to install accessory (Entry: %u) on seat %d with STATUS_UNINSTALLING! "
             "Check Uninstall/PassengerBoarded script hooks for errors.", _me->GetGUID().GetCounter(),
             (_me->GetTypeId() == TYPEID_UNIT ? _me->ToCreature()->GetDBTableGUIDLow() : _me->GetGUID().GetCounter()), GetCreatureEntry(), entry, (int32)seatId);
         return;
     }
 
-    TC_LOG_DEBUG("entities.vehicle", "Vehicle (GuidLow: {}, DB Guid: {}, Entry {}): installing accessory (Entry: {}) on seat: {}",
+    TC_LOG_DEBUG("entities.vehicle", "Vehicle (GuidLow: %u, DB Guid: %u, Entry %u): installing accessory (Entry: %u) on seat: %d",
         _me->GetGUID().GetCounter(), (_me->GetTypeId() == TYPEID_UNIT ? _me->ToCreature()->GetDBTableGUIDLow() : _me->GetGUID().GetCounter()), GetCreatureEntry(),
         entry, (int32)seatId);
 
-    TempSummon* accessory = _me->SummonCreature(entry, *_me, TempSummonType(type), Milliseconds(summonTime));
-    if (!accessory)   // was ASSERT -> server crash when the summon fails (e.g. vehicle being removed from the map)
+    // #170: AC parity (AC Vehicle.cpp:310-325). A spawned vehicle runs Reset() twice (Creature::AIM_Initialize from AddToWorld,
+    // then the first Creature::Update); without this guard the second install summoned a second accessory, AddPassenger
+    // ejected the first one and a non-minion accessory (e.g. 40942 on the Warsong War Rider 34832) stood forever at the spawn.
+    if (Unit* passenger = GetPassenger(seatId))
     {
-        TC_LOG_ERROR("entities.vehicle", "Vehicle (Entry: {}) could not summon accessory {} on seat {}", GetCreatureEntry(), entry, (int32)seatId);
+        // already installed
+        if (passenger->GetEntry() == entry)
+        {
+            ASSERT(passenger->GetTypeId() == TYPEID_UNIT);
+            if (_me->GetTypeId() == TYPEID_UNIT)
+            {
+                if (_me->ToCreature()->IsInEvadeMode() && passenger->IsAIEnabled)
+                    passenger->ToCreature()->AI()->EnterEvadeMode();
+                return;
+            }
+        }
+        else
+            passenger->ExitVehicle(); // this should not happen
+    }
+
+    // An accessory of a private (personal) vehicle is private to the same owner. A public accessory could never board it: its
+    // ride spell fails in SpellInfo::CheckTarget, which refuses a target that is private to someone else, and the accessory
+    // was unsummoned at once (Fiona's Caravan Harness 45436 lost its horses and wagon, so the ride ended before it began).
+    TempSummon* accessory = _me->SummonCreature(entry, *_me, TempSummonType(type), Milliseconds(summonTime), 0, _me->GetPrivateObjectOwner());
+    // #169: a vehicle standing at an invalid position (e.g. Z = INVALID_HEIGHT over a map hole) cannot summon
+    // its accessory; log it instead of aborting the whole server.
+    if (!accessory)
+    {
+        TC_LOG_ERROR("entities.vehicle", "Vehicle (GuidLow: %u, Entry: %u) at (%.1f, %.1f, %.1f) map %u failed to summon accessory %u on seat %d",
+            _me->GetGUID().GetCounter(), GetCreatureEntry(), _me->GetPositionX(), _me->GetPositionY(), _me->GetPositionZ(),
+            _me->GetMapId(), entry, (int32)seatId);
         return;
     }
 
     if (minion)
         accessory->AddUnitTypeMask(UNIT_MASK_ACCESSORY);
 
-    (void)_me->HandleSpellClick(accessory, seatId);
+    // #170: AC parity (AC Vehicle.cpp:335-342): an accessory that cannot board is unsummoned, not left standing.
+    if (!_me->HandleSpellClick(accessory, seatId))
+    {
+        TC_LOG_DEBUG("playerbots", "#170 vehicle accessory: vehicle %u (entry %u, dbguid %u) could not install accessory %u on seat %d: "
+            "no usable npc_spellclick_spells row for entry %u (missing, or its requirements/conditions failed) - unsummoned",
+            _me->GetGUID().GetCounter(), _me->GetEntry(), (_me->GetTypeId() == TYPEID_UNIT ? _me->ToCreature()->GetDBTableGUIDLow() : 0),
+            entry, (int32)seatId, GetCreatureEntry());
+        accessory->UnSummon();
+        return;
+    }
 
-    /// If for some reason adding accessory to vehicle fails it will unsummon in
-    /// @VehicleJoinEvent::Abort
+    // MoP boards synchronously (no AC VehicleJoinEvent): an instant ride spell has seated the accessory by now. If it has not,
+    // the cast or AddPassenger failed silently; do what AC's VehicleJoinEvent::Abort does and unsummon it. A ride spell with a
+    // travel speed (e.g. 64779) seats it on its delayed hit, so only log there.
+    if (accessory->GetVehicle() != this)
+    {
+        bool delayed = false;
+        SpellClickInfoMapBounds clickPair = sObjectMgr->GetSpellClickInfoMapBounds(GetCreatureEntry());
+        for (SpellClickInfoContainer::const_iterator itr = clickPair.first; itr != clickPair.second; ++itr)
+            if (SpellInfo const* clickSpell = sSpellMgr->GetSpellInfo(itr->second.spellId))
+                if (clickSpell->Speed > 0.0f)
+                    delayed = true;
+
+        char const* reason = "the ride spell cast failed or its aura did not apply";
+        SeatMap::const_iterator seat = Seats.find(seatId);
+        if (seatId >= 0 && seat == Seats.end())
+            reason = "the seat does not exist in this VehicleId";
+        else if (seatId >= 0 && !seat->second.IsEmpty())
+            reason = "the seat is taken by another unit";
+        else if (!accessory->IsAlive() || !accessory->IsInWorld())
+            reason = "the accessory is dead or not in the world";
+        else if (!_me->IsAlive() || !_me->IsInWorld())
+            reason = "the vehicle is dead or not in the world";
+        else if (accessory->GetVehicle())
+            reason = "the accessory boarded another vehicle";
+
+        TC_LOG_DEBUG("playerbots", "#170 vehicle accessory: vehicle %u (entry %u, VehicleId %u, dbguid %u) at (%.1f, %.1f, %.1f) map %u: accessory %u "
+            "(guid %u) not seated on seat %d after the spellclick: %s - %s",
+            _me->GetGUID().GetCounter(), _me->GetEntry(), _vehicleInfo->m_ID, (_me->GetTypeId() == TYPEID_UNIT ? _me->ToCreature()->GetDBTableGUIDLow() : 0),
+            _me->GetPositionX(), _me->GetPositionY(), _me->GetPositionZ(), _me->GetMapId(), entry, accessory->GetGUID().GetCounter(), (int32)seatId,
+            delayed ? "ride spell has a travel time, boarding pending" : reason, delayed ? "kept" : "unsummoned");
+
+        if (!delayed)
+        {
+            accessory->UnSummon();
+            return;
+        }
+    }
+
+    if (GetBase()->GetTypeId() == TYPEID_UNIT)
+        sScriptMgr->OnInstallAccessory(this, accessory);
 }
 
 /**
@@ -541,16 +625,15 @@ bool Vehicle::AddPassenger(Unit* unit, int8 seatId)
     /// @Prevent adding passengers when vehicle is uninstalling. (Bad script in OnUninstall/OnRemovePassenger/PassengerBoarded hook.)
     if (_status == STATUS_UNINSTALLING)
     {
-        TC_LOG_ERROR("entities.vehicle", "Passenger GuidLow: {}, Entry: {}, attempting to board vehicle GuidLow: {}, Entry: {} during uninstall! SeatId: {}",
+        TC_LOG_ERROR("entities.vehicle", "Passenger GuidLow: %u, Entry: %u, attempting to board vehicle GuidLow: %u, Entry: %u during uninstall! SeatId: %d",
             unit->GetGUID().GetCounter(), unit->GetEntry(), _me->GetGUID().GetCounter(), _me->GetEntry(), (int32)seatId);
         return false;
     }
 
-    TC_LOG_DEBUG("entities.vehicle", "Unit {} scheduling enter vehicle (entry: {}, vehicleId: {}, guid: {} (dbguid: {}) on seat {}",
+    TC_LOG_DEBUG("entities.vehicle", "Unit %s scheduling enter vehicle (entry: %u, vehicleId: %u, guid: %u (dbguid: %u) on seat %d",
         unit->GetName().c_str(), _me->GetEntry(), _vehicleInfo->m_ID, _me->GetGUID().GetCounter(),
         (_me->GetTypeId() == TYPEID_UNIT ? _me->ToCreature()->GetDBTableGUIDLow() : 0), (int32)seatId);
 
-    
     // The seat selection code may kick other passengers off the vehicle.
     // While the validity of the following may be arguable, it is possible that when such a passenger
     // exits the vehicle will dismiss. That's why the actual adding the passenger to the vehicle is scheduled
@@ -575,10 +658,7 @@ bool Vehicle::AddPassenger(Unit* unit, int8 seatId)
         if (!seat->second.IsEmpty())
         {
             if (Unit* passenger = ObjectAccessor::GetUnit(*GetBase(), seat->second.Passenger.Guid))
-            {
-
                 passenger->ExitVehicle();
-            }
             else
                 seat->second.Passenger.Reset();
         }
@@ -638,13 +718,13 @@ bool Vehicle::AddPassenger(Unit* unit, int8 seatId)
         unit->SetDisableGravity(true);
 
     unit->SendClearTarget();                            // SMSG_BREAK_TARGET
-    unit->SetControlled(true, UNIT_STATE_ROOT);         // SMSG_FORCE_ROOT - In some cases we send SMSG_MOVE_SPLINE_ROOT here (for creatures)
+    unit->SetControlled(true, UNIT_STATE_ROOT);         // SMSG_FORCE_ROOT - In some cases we send SMSG_SPLINE_MOVE_ROOT here (for creatures)
                                                         // also adds MOVEMENTFLAG_ROOT
 
     Movement::MoveSplineInit init(unit);
     init.DisableTransportPathTransformations();
     init.MoveTo(attachmentPos.GetPositionX(), attachmentPos.GetPositionY(), attachmentPos.GetPositionZ(), false, true);
-    init.SetFacing(0.0f);
+    init.SetFacing(attachmentPos.GetOrientation());   // the passenger's facing relative to the seat (0 unless the vehicle's AI sets it)
     init.SetTransportEnter();
     init.Launch();
 
@@ -679,7 +759,7 @@ Vehicle* Vehicle::RemovePassenger(Unit* unit, Position* exitPosition)
     SeatMap::iterator seat = GetSeatIteratorForPassenger(unit);
     ASSERT(seat != Seats.end());
 
-    TC_LOG_DEBUG("entities.vehicle", "Unit {} exit vehicle entry {} id {} dbguid {} seat {}",
+    TC_LOG_DEBUG("entities.vehicle", "Unit %s exit vehicle entry %u id %u dbguid %u seat %d",
         unit->GetName().c_str(), _me->GetEntry(), _vehicleInfo->m_ID, _me->GetGUID().GetCounter(), (int32)seat->first);
 
     if (seat->second.SeatInfo->CanEnterOrExit() && ++UsableSeatNum)

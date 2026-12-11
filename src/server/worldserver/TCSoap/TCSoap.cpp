@@ -22,6 +22,8 @@
 #include "AccountMgr.h"
 #include "Log.h"
 #include "Chat.h"
+#include <chrono>
+#include <memory>
 
 void TCSoapThread(const std::string& host, uint16 port)
 {
@@ -40,18 +42,18 @@ void TCSoapThread(const std::string& host, uint16 port)
     soap.send_timeout = 5;
     if (!soap_valid_socket(soap_bind(&soap, host.c_str(), port, 100)))
     {
-        TC_LOG_ERROR("network.soap", "Couldn't bind to {}:{}", host.c_str(), port);
+        TC_LOG_ERROR("network.soap", "Couldn't bind to %s:%d", host.c_str(), port);
         exit(-1);
     }
 
-    TC_LOG_INFO("network.soap", "Bound to http://{}:{}", host.c_str(), port);
+    TC_LOG_INFO("network.soap", "Bound to http://%s:%d", host.c_str(), port);
 
     while (!World::IsStopped())
     {
         if (!soap_valid_socket(soap_accept(&soap)))
             continue;   // ran into an accept timeout
 
-        TC_LOG_DEBUG("network.soap", "Accepted connection from IP={}.{}.{}.{}", (int)(soap.ip>>24)&0xFF, (int)(soap.ip>>16)&0xFF, (int)(soap.ip>>8)&0xFF, (int)soap.ip&0xFF);
+        TC_LOG_DEBUG("network.soap", "Accepted connection from IP=%d.%d.%d.%d", (int)(soap.ip>>24)&0xFF, (int)(soap.ip>>16)&0xFF, (int)(soap.ip>>8)&0xFF, (int)soap.ip&0xFF);
         struct soap* thread_soap = soap_copy(&soap);// make a safe copy
         process_message(thread_soap);
     }
@@ -87,46 +89,57 @@ int ns1__executeCommand(soap* soap, char* command, char** result)
     uint32 accountId = AccountMgr::GetId(soap->userid);
     if (!accountId)
     {
-        TC_LOG_INFO("network.soap", "Client used invalid username '{}'", soap->userid);
+        TC_LOG_INFO("network.soap", "Client used invalid username '%s'", soap->userid);
         return 401;
     }
 
     if (!AccountMgr::CheckPassword(accountId, soap->passwd))
     {
-        TC_LOG_INFO("network.soap", "Invalid password for account '{}'", soap->userid);
+        TC_LOG_INFO("network.soap", "Invalid password for account '%s'", soap->userid);
         return 401;
     }
 
     // if (AccountMgr::GetSecurity(accountId, realm.Id.Realm) < SEC_ADMINISTRATOR)
     // {
-    //     TC_LOG_INFO("network.soap", "{}'s gmlevel is too low", soap->userid);
+    //     TC_LOG_INFO("network.soap", "%s's gmlevel is too low", soap->userid);
     //     return 403;
     // }
     if (AccountMgr::GetSecurity(accountId) < SEC_ADMINISTRATOR)
     {
-        TC_LOG_ERROR("soap", "TCSoap: {}'s gmlevel is too low", soap->userid);
+        TC_LOG_ERROR("soap", "TCSoap: %s's gmlevel is too low", soap->userid);
         return 403;
     }
 
     if (!command || !*command)
         return soap_sender_fault(soap, "Command can not be empty", "The supplied command was an empty string");
 
-    TC_LOG_INFO("network.soap", "Received command '{}'", command);
-    SOAPCommand connection;
+    TC_LOG_INFO("network.soap", "Received command '%s'", command);
+    // #187 (AC ACSoap.cpp ns1__executeCommand): shared so the object survives if we stop waiting
+    // below - the queued command keeps a raw pointer to it and the world thread may still run it
+    // after that. The extra reference is released by commandFinished() once the world side is done.
+    auto connection = std::make_shared<SOAPCommand>();
+    connection->m_self = connection;
 
     // commands are executed in the world thread. We have to wait for them to be completed
     {
         // CliCommandHolder will be deleted from world, accessing after queueing is NOT safe
-        CliCommandHolder* cmd = new CliCommandHolder(&connection, command, &SOAPCommand::print, &SOAPCommand::commandFinished);
+        CliCommandHolder* cmd = new CliCommandHolder(connection.get(), command, &SOAPCommand::print, &SOAPCommand::commandFinished);
         sWorld->QueueCliCommand(cmd);
     }
 
-    // Wait until the command has finished executing
-    connection.finishedPromise.get_future().wait();
+    // Wait for the command to finish, but bail on shutdown: ProcessCliCommands() (which fulfils
+    // the promise) stops once the world loop exits, so an unbounded wait here deadlocks main's
+    // soapThread join (#187).
+    std::future<void> finished = connection->finishedPromise.get_future();
+    while (finished.wait_for(std::chrono::seconds(1)) != std::future_status::ready)
+    {
+        if (World::IsStopped())
+            return soap_receiver_fault(soap, "Server is shutting down", "Command aborted: the server is shutting down");
+    }
 
     // The command has finished executing already
-    char* printBuffer = soap_strdup(soap, connection.m_printBuffer.c_str());
-    if (connection.hasCommandSucceeded())
+    char* printBuffer = soap_strdup(soap, connection->m_printBuffer.c_str());
+    if (connection->hasCommandSucceeded())
     {
         *result = printBuffer;
         return SOAP_OK;
@@ -139,6 +152,8 @@ void SOAPCommand::commandFinished(void* soapconnection, bool success)
 {
     SOAPCommand* con = (SOAPCommand*)soapconnection;
     con->setCommandSuccess(success);
+    // world side is done with us; drop the keep-alive (may free the object) - #187, AC parity
+    con->m_self.reset();
 }
 
 ////////////////////////////////////////////////////////////////////////////////

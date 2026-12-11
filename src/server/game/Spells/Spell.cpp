@@ -30,7 +30,6 @@
 #include "Player.h"
 #include "Pet.h"
 #include "Unit.h"
-#include "GameObjectAI.h"
 #include "Totem.h"
 #include "Spell.h"
 #include "DynamicObject.h"
@@ -532,7 +531,7 @@ void SpellCastTargets::OutDebug() const
     if (!m_targetMask)
         TC_LOG_INFO("spells", "No targets");
 
-    TC_LOG_INFO("spells", "target mask: {}", m_targetMask);
+    TC_LOG_INFO("spells", "target mask: %u", m_targetMask);
     if (m_targetMask & (TARGET_FLAG_UNIT_MASK | TARGET_FLAG_CORPSE_MASK | TARGET_FLAG_GAMEOBJECT_MASK))
         TC_LOG_INFO("spells", "Object target: " UI64FMTD, m_objectTargetGUID.GetRawValue());
     if (m_targetMask & TARGET_FLAG_ITEM)
@@ -540,13 +539,13 @@ void SpellCastTargets::OutDebug() const
     if (m_targetMask & TARGET_FLAG_TRADE_ITEM)
         TC_LOG_INFO("spells", "Trade item target: " UI64FMTD, m_itemTargetGUID.GetRawValue());
     if (m_targetMask & TARGET_FLAG_SOURCE_LOCATION)
-        TC_LOG_INFO("spells", "Source location: transport guid:" "{}" " trans offset: {} position: {}", m_src._transportGUID.GetRawValue(), m_src._transportOffset.ToString().c_str(), m_src._position.ToString().c_str());
+        TC_LOG_INFO("spells", "Source location: transport guid:" UI64FMTD " trans offset: %s position: %s", m_src._transportGUID.GetRawValue(), m_src._transportOffset.ToString().c_str(), m_src._position.ToString().c_str());
     if (m_targetMask & TARGET_FLAG_DEST_LOCATION)
-        TC_LOG_INFO("spells", "Destination location: transport guid:" "{}" " trans offset: {} position: {}", m_dst._transportGUID.GetRawValue(), m_dst._transportOffset.ToString().c_str(), m_dst._position.ToString().c_str());
+        TC_LOG_INFO("spells", "Destination location: transport guid:" UI64FMTD " trans offset: %s position: %s", m_dst._transportGUID.GetRawValue(), m_dst._transportOffset.ToString().c_str(), m_dst._position.ToString().c_str());
     if (m_targetMask & TARGET_FLAG_STRING)
-        TC_LOG_INFO("spells", "String: {}", m_strTarget.c_str());
-    TC_LOG_INFO("spells", "speed: {}", m_speed);
-    TC_LOG_INFO("spells", "elevation: {}", m_elevation);
+        TC_LOG_INFO("spells", "String: %s", m_strTarget.c_str());
+    TC_LOG_INFO("spells", "speed: %f", m_speed);
+    TC_LOG_INFO("spells", "elevation: %f", m_elevation);
 }
 
 SpellValue::SpellValue(SpellInfo const* proto)
@@ -627,6 +626,12 @@ m_spellValue(new SpellValue(m_spellInfo)), m_researchData(NULL)
     m_CastItem = NULL;
     m_castItemGUID = ObjectGuid::Empty;
 
+    // #723: m_powerType was only set in prepare(). A Spell that is checked without prepare() - the bot module's
+    // CanCast* paths do `new Spell` + CheckCast - read it uninitialised (w16 dump: power 0x8610FBE6) and
+    // CheckPower -> GetPower -> GetPowerIndexByClass indexed PowersByClass with it. Same value prepare() computes
+    // (prepare recomputes it). m_powerEntryIndex keeps its -1 default until prepare().
+    m_powerType = m_spellInfo->GetPowerType(m_caster);
+
     unitTarget = NULL;
     itemTarget = NULL;
     gameObjTarget = NULL;
@@ -680,7 +685,7 @@ Spell::~Spell()
     {
         // Clean the reference to avoid later crash.
         // If this error is repeating, we may have to add an ASSERT to better track down how we get into this case.
-        TC_LOG_ERROR("spells", "SPELL: deleting spell for spell ID {}. However, spell still referenced.", m_spellInfo->Id);
+        TC_LOG_ERROR("spells", "SPELL: deleting spell for spell ID %u. However, spell still referenced.", m_spellInfo->Id);
         *m_selfContainer = NULL;
     }
 
@@ -813,8 +818,9 @@ void Spell::SelectSpellTargets()
         if (implicitTargetMask & (TARGET_FLAG_GAMEOBJECT | TARGET_FLAG_GAMEOBJECT_ITEM))
             m_targets.SetTargetFlag(TARGET_FLAG_GAMEOBJECT);
 
-        SelectEffectImplicitTargets(SpellEffIndex(i), m_spellInfo->Effects[i].TargetA, processedAreaEffectsMask);
-        SelectEffectImplicitTargets(SpellEffIndex(i), m_spellInfo->Effects[i].TargetB, processedAreaEffectsMask);
+        // #970: each implicit target reads its own radius (TC master Spell.cpp SelectSpellTargets, CPP Spell.cpp:835-836)
+        SelectEffectImplicitTargets(SpellEffIndex(i), m_spellInfo->Effects[i].TargetA, SpellTargetIndex::TargetA, processedAreaEffectsMask);
+        SelectEffectImplicitTargets(SpellEffIndex(i), m_spellInfo->Effects[i].TargetB, SpellTargetIndex::TargetB, processedAreaEffectsMask);
 
         // Select targets of effect based on effect type
         // those are used when no valid target could be added for spell effect based on spell target type
@@ -882,7 +888,7 @@ void Spell::SelectSpellTargets()
     }
 }
 
-void Spell::SelectEffectImplicitTargets(SpellEffIndex effIndex, SpellImplicitTargetInfo const& targetType, uint32& processedEffectMask)
+void Spell::SelectEffectImplicitTargets(SpellEffIndex effIndex, SpellImplicitTargetInfo const& targetType, SpellTargetIndex targetIndex, uint32& processedEffectMask)
 {
     if (!targetType.GetTarget())
         return;
@@ -906,7 +912,9 @@ void Spell::SelectEffectImplicitTargets(SpellEffIndex effIndex, SpellImplicitTar
                     effects[effIndex].TargetA.GetTarget() == effects[j].TargetA.GetTarget() &&
                     effects[effIndex].TargetB.GetTarget() == effects[j].TargetB.GetTarget() &&
                     effects[effIndex].ImplicitTargetConditions == effects[j].ImplicitTargetConditions &&
-                    effects[effIndex].CalcRadius(m_caster) == effects[j].CalcRadius(m_caster) &&
+                    // #970: both targets' radii must match (CPP Spell.cpp:1000-1001, TC master Spell.cpp SelectEffectImplicitTargets)
+                    effects[effIndex].CalcRadius(m_caster, SpellTargetIndex::TargetA) == effects[j].CalcRadius(m_caster, SpellTargetIndex::TargetA) &&
+                    effects[effIndex].CalcRadius(m_caster, SpellTargetIndex::TargetB) == effects[j].CalcRadius(m_caster, SpellTargetIndex::TargetB) &&
                     CheckScriptEffectImplicitTargets(effIndex, j))
                 {
                     effectMask |= 1 << j;
@@ -927,10 +935,10 @@ void Spell::SelectEffectImplicitTargets(SpellEffIndex effIndex, SpellImplicitTar
             SelectImplicitNearbyTargets(effIndex, targetType, effectMask);
             break;
         case TARGET_SELECT_CATEGORY_CONE:
-            SelectImplicitConeTargets(effIndex, targetType, effectMask);
+            SelectImplicitConeTargets(effIndex, targetType, targetIndex, effectMask);
             break;
         case TARGET_SELECT_CATEGORY_AREA:
-            SelectImplicitAreaTargets(effIndex, targetType, effectMask);
+            SelectImplicitAreaTargets(effIndex, targetType, targetIndex, effectMask);
             break;
         case TARGET_SELECT_CATEGORY_RECIPIENT:
             SelectImplicitRecipientTargets(effIndex, targetType, effectMask);
@@ -953,13 +961,13 @@ void Spell::SelectEffectImplicitTargets(SpellEffIndex effIndex, SpellImplicitTar
                      switch (targetType.GetReferenceType())
                      {
                          case TARGET_REFERENCE_TYPE_CASTER:
-                             SelectImplicitCasterDestTargets(effIndex, targetType);
+                             SelectImplicitCasterDestTargets(effIndex, targetType, targetIndex);
                              break;
                          case TARGET_REFERENCE_TYPE_TARGET:
-                             SelectImplicitTargetDestTargets(effIndex, targetType);
+                             SelectImplicitTargetDestTargets(effIndex, targetType, targetIndex);
                              break;
                          case TARGET_REFERENCE_TYPE_DEST:
-                             SelectImplicitDestDestTargets(effIndex, targetType);
+                             SelectImplicitDestDestTargets(effIndex, targetType, targetIndex);
                              break;
                          default:
                              ASSERT(false && "Spell::SelectEffectImplicitTargets: received not implemented select target reference type for TARGET_TYPE_OBJECT_DEST");
@@ -983,7 +991,7 @@ void Spell::SelectEffectImplicitTargets(SpellEffIndex effIndex, SpellImplicitTar
             }
             break;
         case TARGET_SELECT_CATEGORY_NYI:
-            TC_LOG_DEBUG("spells", "SPELL: target type {}, found in spellID {}, effect {} is not implemented yet!", m_spellInfo->Id, effIndex, targetType.GetTarget());
+            TC_LOG_DEBUG("spells", "SPELL: target type %u, found in spellID %u, effect %u is not implemented yet!", m_spellInfo->Id, effIndex, targetType.GetTarget());
             break;
         default:
             ASSERT(false && "Spell::SelectEffectImplicitTargets: received not implemented select target category");
@@ -1002,7 +1010,7 @@ void Spell::SelectImplicitChannelTargets(SpellEffIndex effIndex, SpellImplicitTa
     Spell* channeledSpell = m_originalCaster->GetCurrentSpell(CURRENT_CHANNELED_SPELL);
     if (!channeledSpell)
     {
-        TC_LOG_DEBUG("spells", "Spell::SelectImplicitChannelTargets: cannot find channel spell for spell ID {}, effect {}", m_spellInfo->Id, effIndex);
+        TC_LOG_DEBUG("spells", "Spell::SelectImplicitChannelTargets: cannot find channel spell for spell ID %u, effect %u", m_spellInfo->Id, effIndex);
         return;
     }
     switch (targetType.GetTarget())
@@ -1015,7 +1023,7 @@ void Spell::SelectImplicitChannelTargets(SpellEffIndex effIndex, SpellImplicitTa
             if (target && target->ToUnit())
                 AddUnitTarget(target->ToUnit(), 1 << effIndex);
             else
-                TC_LOG_DEBUG("spells", "SPELL: cannot find channel spell target for spell ID {}, effect {}", m_spellInfo->Id, effIndex);
+                TC_LOG_DEBUG("spells", "SPELL: cannot find channel spell target for spell ID %u, effect %u", m_spellInfo->Id, effIndex);
             break;
         }
         case TARGET_DEST_CHANNEL_TARGET:
@@ -1028,7 +1036,7 @@ void Spell::SelectImplicitChannelTargets(SpellEffIndex effIndex, SpellImplicitTa
                     m_targets.SetDst(*target);
             }
             else
-                TC_LOG_DEBUG("spells", "SPELL: cannot find channel spell destination for spell ID {}, effect {}", m_spellInfo->Id, effIndex);
+                TC_LOG_DEBUG("spells", "SPELL: cannot find channel spell destination for spell ID %u, effect %u", m_spellInfo->Id, effIndex);
             break;
         case TARGET_DEST_CHANNEL_CASTER:
             m_targets.SetDst(*channeledSpell->GetCaster());
@@ -1073,7 +1081,7 @@ void Spell::SelectImplicitNearbyTargets(SpellEffIndex effIndex, SpellImplicitTar
     // handle emergency case - try to use other provided targets if no conditions provided
     if (targetType.GetCheckType() == TARGET_CHECK_ENTRY && (!condList || condList->empty()))
     {
-        TC_LOG_DEBUG("spells", "Spell::SelectImplicitNearbyTargets: no conditions entry for target with TARGET_CHECK_ENTRY of spell ID {}, effect {} - selecting default targets", m_spellInfo->Id, effIndex);
+        TC_LOG_DEBUG("spells", "Spell::SelectImplicitNearbyTargets: no conditions entry for target with TARGET_CHECK_ENTRY of spell ID %u, effect %u - selecting default targets", m_spellInfo->Id, effIndex);
         switch (targetType.GetObjectType())
         {
             case TARGET_OBJECT_TYPE_GOBJ:
@@ -1100,7 +1108,7 @@ void Spell::SelectImplicitNearbyTargets(SpellEffIndex effIndex, SpellImplicitTar
     WorldObject* target = SearchNearbyTarget(range, targetType, condList);
     if (!target)
     {
-        TC_LOG_DEBUG("spells", "Spell::SelectImplicitNearbyTargets: cannot find nearby target for spell ID {}, effect {}", m_spellInfo->Id, effIndex);
+        TC_LOG_DEBUG("spells", "Spell::SelectImplicitNearbyTargets: cannot find nearby target for spell ID %u, effect %u", m_spellInfo->Id, effIndex);
         return;
     }
 
@@ -1127,7 +1135,7 @@ void Spell::SelectImplicitNearbyTargets(SpellEffIndex effIndex, SpellImplicitTar
     SelectImplicitChainTargets(effIndex, targetType, target, effMask);
 }
 
-void Spell::SelectImplicitConeTargets(SpellEffIndex effIndex, SpellImplicitTargetInfo const& targetType, uint32 effMask)
+void Spell::SelectImplicitConeTargets(SpellEffIndex effIndex, SpellImplicitTargetInfo const& targetType, SpellTargetIndex targetIndex, uint32 effMask)
 {
     if (targetType.GetReferenceType() != TARGET_REFERENCE_TYPE_CASTER)
     {
@@ -1151,7 +1159,7 @@ void Spell::SelectImplicitConeTargets(SpellEffIndex effIndex, SpellImplicitTarge
                 coneAngle = M_PI * restrictions->ConeAngle / 180;            
         }
 
-    float radius = m_spellInfo->Effects[effIndex].CalcRadius(m_caster) * m_spellValue->RadiusMod;
+    float radius = m_spellInfo->Effects[effIndex].CalcRadius(m_caster, targetIndex) * m_spellValue->RadiusMod; // #970: CPP Spell.cpp:1316 / 1403
 
     if (uint32 containerTypeMask = GetSearcherTypeMask(objectType, condList))
     {
@@ -1189,7 +1197,7 @@ void Spell::SelectImplicitConeTargets(SpellEffIndex effIndex, SpellImplicitTarge
     }
 }
 
-void Spell::SelectImplicitAreaTargets(SpellEffIndex effIndex, SpellImplicitTargetInfo const& targetType, uint32 effMask)
+void Spell::SelectImplicitAreaTargets(SpellEffIndex effIndex, SpellImplicitTargetInfo const& targetType, SpellTargetIndex targetIndex, uint32 effMask)
 {
     Unit* referer = NULL;
     switch (targetType.GetReferenceType())
@@ -1241,7 +1249,7 @@ void Spell::SelectImplicitAreaTargets(SpellEffIndex effIndex, SpellImplicitTarge
              return;
     }
     std::list<WorldObject*> targets;
-    float radius = m_spellInfo->Effects[effIndex].CalcRadius(m_caster) * m_spellValue->RadiusMod;
+    float radius = m_spellInfo->Effects[effIndex].CalcRadius(m_caster, targetIndex) * m_spellValue->RadiusMod; // #970: CPP Spell.cpp:1316 / 1403
     SearchAreaTargets(targets, radius, center, referer, targetType, m_spellInfo->Effects[effIndex].ImplicitTargetConditions);
 
     // Custom entries
@@ -1433,7 +1441,7 @@ void Spell::SelectImplicitRecipientTargets(SpellEffIndex effIndex, SpellImplicit
             AddUnitTarget(target, effMask, false);
 }
 
-void Spell::SelectImplicitCasterDestTargets(SpellEffIndex effIndex, SpellImplicitTargetInfo const& targetType)
+void Spell::SelectImplicitCasterDestTargets(SpellEffIndex effIndex, SpellImplicitTargetInfo const& targetType, SpellTargetIndex targetIndex)
 {
     SpellDestination dest(*m_caster);
 
@@ -1456,7 +1464,7 @@ void Spell::SelectImplicitCasterDestTargets(SpellEffIndex effIndex, SpellImplici
             }
             else
             {
-                TC_LOG_DEBUG("spells", "SPELL: unknown target coordinates for spell ID {}", m_spellInfo->Id);
+                TC_LOG_DEBUG("spells", "SPELL: unknown target coordinates for spell ID %u", m_spellInfo->Id);
                 if (WorldObject* target = m_targets.GetObjectTarget())
                     dest = SpellDestination(target ? *target : *m_caster);
             }
@@ -1501,8 +1509,7 @@ void Spell::SelectImplicitCasterDestTargets(SpellEffIndex effIndex, SpellImplici
             if (!unitCaster)
                 break;
 
-            //float dist = spellEffectInfo.CalcRadius(unitCaster);
-            float dist = m_spellInfo->Effects[effIndex].CalcRadius(m_caster);
+            float dist = m_spellInfo->Effects[effIndex].CalcRadius(m_caster, targetIndex); // #970: CPP Spell.cpp:1528
             float angle = targetType.CalcDirectionAngle();
 
             Position pos = dest._position;
@@ -1513,7 +1520,7 @@ void Spell::SelectImplicitCasterDestTargets(SpellEffIndex effIndex, SpellImplici
         }        
         default:
         {
-            float dist = m_spellInfo->Effects[effIndex].CalcRadius(m_caster);
+            float dist = m_spellInfo->Effects[effIndex].CalcRadius(m_caster, targetIndex); // #970: CPP Spell.cpp:1574
             float angle = targetType.CalcDirectionAngle();
             float objSize = m_caster->GetObjectSize();
 
@@ -1532,7 +1539,7 @@ void Spell::SelectImplicitCasterDestTargets(SpellEffIndex effIndex, SpellImplici
                 case TARGET_DEST_CASTER_BACK_RIGHT:
                 {
                     static float const DefaultTotemDistance = 3.0f;
-                    if (!m_spellInfo->Effects[effIndex].HasRadius())
+                    if (!m_spellInfo->Effects[effIndex].HasRadius(targetIndex)) // #970: CPP Spell.cpp:1590
                         dist = DefaultTotemDistance;
                     break;
                 }                   
@@ -1587,7 +1594,7 @@ void Spell::SelectImplicitCasterDestTargets(SpellEffIndex effIndex, SpellImplici
     m_targets.SetDst(dest);
 }
 
-void Spell::SelectImplicitTargetDestTargets(SpellEffIndex effIndex, SpellImplicitTargetInfo const& targetType)
+void Spell::SelectImplicitTargetDestTargets(SpellEffIndex effIndex, SpellImplicitTargetInfo const& targetType, SpellTargetIndex targetIndex)
 {
     WorldObject* target = m_targets.GetObjectTarget();
 
@@ -1603,7 +1610,7 @@ void Spell::SelectImplicitTargetDestTargets(SpellEffIndex effIndex, SpellImplici
         {
             float angle = targetType.CalcDirectionAngle();
             float objSize = target->GetObjectSize();
-            float dist = m_spellInfo->Effects[effIndex].CalcRadius(m_caster);
+            float dist = m_spellInfo->Effects[effIndex].CalcRadius(m_caster, targetIndex); // #970: CPP Spell.cpp:1628
             if (dist < objSize)
                 dist = objSize;
             else if (targetType.GetTarget() == TARGET_DEST_TARGET_RANDOM)
@@ -1618,7 +1625,7 @@ void Spell::SelectImplicitTargetDestTargets(SpellEffIndex effIndex, SpellImplici
     m_targets.SetDst(dest);
 }
 
-void Spell::SelectImplicitDestDestTargets(SpellEffIndex effIndex, SpellImplicitTargetInfo const& targetType)
+void Spell::SelectImplicitDestDestTargets(SpellEffIndex effIndex, SpellImplicitTargetInfo const& targetType, SpellTargetIndex targetIndex)
 {
     // set destination to caster if no dest provided
     // can only happen if previous destination target could not be set for some reason
@@ -1642,7 +1649,7 @@ void Spell::SelectImplicitDestDestTargets(SpellEffIndex effIndex, SpellImplicitT
         default:
         {
             float angle = targetType.CalcDirectionAngle();
-            float dist = m_spellInfo->Effects[effIndex].CalcRadius(m_caster);
+            float dist = m_spellInfo->Effects[effIndex].CalcRadius(m_caster, targetIndex); // #970: CPP Spell.cpp:1662
             if (targetType.GetTarget() == TARGET_DEST_DEST_RANDOM)
                 dist *= (float)rand_norm();
 
@@ -1794,7 +1801,7 @@ void Spell::SelectImplicitTrajTargets(SpellEffIndex effIndex)
     float a = (srcToDestDelta - dist2d * b) / (dist2d * dist2d);
     if (a > -0.0001f)
         a = 0;
-    DEBUG_TRAJ(TC_LOG_ERROR("spells", "Spell::SelectTrajTargets: a {} b {}", a, b);)
+    DEBUG_TRAJ(TC_LOG_ERROR("spells", "Spell::SelectTrajTargets: a %f b %f", a, b);)
 
     float bestDist = m_spellInfo->GetMaxRange(false);
 
@@ -1810,11 +1817,11 @@ void Spell::SelectImplicitTrajTargets(SpellEffIndex effIndex)
         const float objDist2d = m_targets.GetSrcPos()->GetExactDist2d(*itr) * std::cos(m_targets.GetSrcPos()->GetRelativeAngle(*itr));
         const float dz = (*itr)->GetPositionZ() - m_targets.GetSrcPos()->m_positionZ;
 
-        DEBUG_TRAJ(TC_LOG_ERROR("spells", "Spell::SelectTrajTargets: check {}, dist between {} {}, height between {} {}.", (*itr)->GetEntry(), objDist2d - size, objDist2d + size, dz - size, dz + size);)
+        DEBUG_TRAJ(TC_LOG_ERROR("spells", "Spell::SelectTrajTargets: check %u, dist between %f %f, height between %f %f.", (*itr)->GetEntry(), objDist2d - size, objDist2d + size, dz - size, dz + size);)
 
         float dist = objDist2d - size;
         float height = dist * (a * dist + b);
-        DEBUG_TRAJ(TC_LOG_ERROR("spells", "Spell::SelectTrajTargets: dist {}, height {}.", dist, height);)
+        DEBUG_TRAJ(TC_LOG_ERROR("spells", "Spell::SelectTrajTargets: dist %f, height %f.", dist, height);)
         if (dist < bestDist && height < dz + size && height > dz - size)
         {
             bestDist = dist > 0 ? dist : 0;
@@ -1822,7 +1829,7 @@ void Spell::SelectImplicitTrajTargets(SpellEffIndex effIndex)
         }
 
 #define CHECK_DIST {\
-            DEBUG_TRAJ(TC_LOG_ERROR("spells", "Spell::SelectTrajTargets: dist {}, height {}.", dist, height);)\
+            DEBUG_TRAJ(TC_LOG_ERROR("spells", "Spell::SelectTrajTargets: dist %f, height %f.", dist, height);)\
             if (dist > bestDist)\
                 continue;\
             if (dist < objDist2d + size && dist > objDist2d - size)\
@@ -1884,7 +1891,7 @@ void Spell::SelectImplicitTrajTargets(SpellEffIndex effIndex)
             float distSq = (*itr)->GetExactDistSq(x, y, z);
             float sizeSq = (*itr)->GetObjectSize();
             sizeSq *= sizeSq;
-            DEBUG_TRAJ(TC_LOG_ERROR("spells", "Initial {} {} {} {} {}", x, y, z, distSq, sizeSq);)
+            DEBUG_TRAJ(TC_LOG_ERROR("spells", "Initial %f %f %f %f %f", x, y, z, distSq, sizeSq);)
             if (distSq > sizeSq)
             {
                 float factor = 1 - sqrt(sizeSq / distSq);
@@ -1893,7 +1900,7 @@ void Spell::SelectImplicitTrajTargets(SpellEffIndex effIndex)
                 z += factor * ((*itr)->GetPositionZ() - z);
 
                 distSq = (*itr)->GetExactDistSq(x, y, z);
-                DEBUG_TRAJ(TC_LOG_ERROR("spells", "Initial {} {} {} {} {}", x, y, z, distSq, sizeSq);)
+                DEBUG_TRAJ(TC_LOG_ERROR("spells", "Initial %f %f %f %f %f", x, y, z, distSq, sizeSq);)
             }
         }
 
@@ -3059,10 +3066,12 @@ SpellMissInfo Spell::DoSpellHitOnUnit(Unit* unit, uint32 effectMask, bool scaleA
                 if (m_caster->GetTypeId() == TYPEID_PLAYER)
                     m_caster->ToPlayer()->UpdatePvP(true);
             }
-            if (unit->IsInCombat() && !(m_spellInfo->AttributesEx3 & SPELL_ATTR3_NO_INITIAL_AGGRO) && !(m_spellInfo->AttributesEx & (SPELL_ATTR1_NOT_BREAK_STEALTH | SPELL_ATTR1_NO_THREAT)))
+            // AC Spell.cpp:3177-3182 - triggered spells should not prolong combat
+            if (m_originalCaster && unit->IsInCombat() && !(m_spellInfo->AttributesEx3 & SPELL_ATTR3_NO_INITIAL_AGGRO) && !m_triggeredByAuraSpell)
             {
-                m_caster->SetInCombatState(unit->GetPvPCombatTimer() > 0, unit);
-                unit->GetThreatManager().ForwardThreatForAssistingMe(m_caster, 0.0f);
+                if (m_originalCaster->IsControlledByPlayer())
+                    m_originalCaster->GetCombatManager().InheritCombatStatesFrom(unit);
+                unit->GetThreatManager().ForwardThreatForAssistingMe(m_originalCaster, 0.0f, nullptr, true);
             }
         }
     }
@@ -3243,10 +3252,10 @@ void Spell::DoTriggersOnSpellHit(Unit* unit, uint32 effMask)
         int duration = 0;
         for (auto i = m_hitTriggerSpells.begin(); i != m_hitTriggerSpells.end(); )
         {
-            if (CanExecuteTriggersOnHit(effMask, i->triggeredByAura) && roll_chance(i->chance))
+            if (CanExecuteTriggersOnHit(effMask, i->triggeredByAura) && roll_chance_i(i->chance))
             {
                 m_caster->CastSpell(unit, i->triggeredSpell, TriggerCastFlags(TRIGGERED_FULL_MASK & ~TRIGGERED_IGNORE_TARGET_CHECK));
-                TC_LOG_DEBUG("spells", "Spell {} triggered spell {} by SPELL_AURA_ADD_TARGET_TRIGGER aura", m_spellInfo->Id, i->triggeredSpell->Id);
+                TC_LOG_DEBUG("spells", "Spell %d triggered spell %d by SPELL_AURA_ADD_TARGET_TRIGGER aura", m_spellInfo->Id, i->triggeredSpell->Id);
 
                 // SPELL_AURA_ADD_TARGET_TRIGGER auras shouldn't trigger auras without duration
                 // set duration of current aura to the triggered spell
@@ -3307,14 +3316,6 @@ void Spell::DoAllEffectOnTarget(GOTargetInfo* target)
     for (uint32 effectNumber = 0; effectNumber < MAX_SPELL_EFFECTS; ++effectNumber)
         if (effectMask & (1 << effectNumber))
             HandleEffects(nullptr, nullptr, go, nullptr, effectNumber, SPELL_EFFECT_HANDLE_HIT_TARGET);
-
-    if (go->AI())
-        go->AI()->SpellHit(m_caster, m_spellInfo);
-
-    if (m_caster->GetTypeId() == TYPEID_UNIT && m_caster->ToCreature()->IsAIEnabled)
-        m_caster->ToCreature()->AI()->SpellHitTarget(go, m_spellInfo);
-    else if (m_caster->GetTypeId() == TYPEID_GAMEOBJECT && m_caster->ToGameObject()->AI())
-        m_caster->ToGameObject()->AI()->SpellHitTarget(go, m_spellInfo);
 
     CallScriptOnHitHandlers();
     CallScriptAfterHitHandlers();
@@ -3564,7 +3565,7 @@ void Spell::prepare(SpellCastTargets const* targets, AuraEffect const* triggered
     // set timer base at cast time
     ReSetTimer();
 
-    TC_LOG_DEBUG("spells", "Spell::prepare: spell id {} source {} caster {} customCastFlags {} mask {}", m_spellInfo->Id, m_caster->GetEntry(), m_originalCaster ? m_originalCaster->GetEntry() : -1, _triggeredCastFlags, m_targets.GetTargetMask());
+    TC_LOG_DEBUG("spells", "Spell::prepare: spell id %u source %u caster %d customCastFlags %u mask %u", m_spellInfo->Id, m_caster->GetEntry(), m_originalCaster ? m_originalCaster->GetEntry() : -1, _triggeredCastFlags, m_targets.GetTargetMask());
 
     //Containers for channeled spells have to be set
     /// @todoApply this to all casted spells if needed
@@ -3607,11 +3608,6 @@ void Spell::prepare(SpellCastTargets const* targets, AuraEffect const* triggered
             m_caster->SetCurrentCastedSpell(this);
 
         CallScriptOnSpellStartHandlers();
-
-        // Call CreatureAI hook OnSpellStart
-        if (Creature* caster = m_caster->ToCreature())
-            if (caster->IsAIEnabled)
-                caster->AI()->OnSpellStart(GetSpellInfo());
 
         SendSpellStart();
 
@@ -3927,11 +3923,7 @@ void Spell::cast(bool skipCheck)
 
     }
 
-    // Call CreatureAI hook OnSpellCast
-    if (m_originalCaster)
-        if (Creature* caster = m_originalCaster->ToCreature())
-            if (caster->IsAIEnabled)
-                caster->AI()->OnSpellCast(GetSpellInfo());
+    sScriptMgr->OnUnitSpellCast(this, m_caster, m_spellInfo, skipCheck); // #793: AC's ScriptMgr::OnSpellCast spot (Spell::_cast)
 
     SetExecutedCurrently(false);
 }
@@ -4180,6 +4172,12 @@ void Spell::_handle_finish_phase()
 void Spell::SendSpellCooldown()
 {
     bool startCooldown = m_caster->GetTypeId() == TYPEID_PLAYER || m_caster->HasUnitTypeMask(UNIT_MASK_CONTROLABLE_GUARDIAN);
+    // #736: a vehicle that a player (or playerbot) controls keeps its weapons' DBC cooldowns server-side (Rocket
+    // Blast 2 s, Hurl Boulder 2-3 s, Ram 4 s, Steam Rush 15 s, Blade Salvo 30 s). Before this only the client's
+    // action bar limited them, so bot gunners (PlayerbotAI::CastVehicleSpell - no client) fired back to back.
+    // AC: Handlers/PetHandler.cpp HandlePetCastSpellOpcode -> Creature::AddSpellCooldown(spellId) on every cast.
+    if (!startCooldown && m_caster->IsVehicle() && m_caster->GetCharmerGUID().IsPlayer())
+        startCooldown = true;
     if (!startCooldown)
         return;
 
@@ -4212,7 +4210,7 @@ void Spell::update(uint32 difftime)
 
     if (m_targets.GetUnitTargetGUID() && !m_targets.GetUnitTarget())
     {
-        TC_LOG_DEBUG("spells", "Spell {} is cancelled due to removal of target.", m_spellInfo->Id);
+        TC_LOG_DEBUG("spells", "Spell %u is cancelled due to removal of target.", m_spellInfo->Id);
         cancel();
         return;
     }
@@ -4259,7 +4257,7 @@ void Spell::update(uint32 difftime)
                 // check if there are alive targets left
                 if (!UpdateChanneledTargetList())
                 {
-                    TC_LOG_DEBUG("spells", "Channeled spell {} is removed due to lack of targets", m_spellInfo->Id);
+                    TC_LOG_DEBUG("spells", "Channeled spell %d is removed due to lack of targets", m_spellInfo->Id);
                     SendChannelUpdate(0);
                     finish();
                 }
@@ -4277,11 +4275,6 @@ void Spell::update(uint32 difftime)
             {
                 SendChannelUpdate(0);
                 finish();
-
-                // Only completed channeling - everything else is handled by interrupts
-                if (Creature* creatureCaster = m_caster->ToCreature())
-                    if (creatureCaster->IsAIEnabled)
-                        creatureCaster->AI()->OnChannelFinished(m_spellInfo);
             }
             break;
         }
@@ -4346,7 +4339,7 @@ void Spell::finish(bool ok)
         SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(spell);
         if (spellInfo && spellInfo->SpellIconID == 2056)
         {
-            TC_LOG_DEBUG("spells", "Statue {} is unsummoned in spell {} finish", m_caster->GetGUID().GetCounter(), m_spellInfo->Id);
+            TC_LOG_DEBUG("spells", "Statue %d is unsummoned in spell %d finish", m_caster->GetGUID().GetCounter(), m_spellInfo->Id);
             m_caster->setDeathState(JUST_DIED);
             return;
         }
@@ -4899,7 +4892,7 @@ void Spell::SendSpellGo()
     if (!IsNeedSendToClient())
         return;
 
-    //TC_LOG_DEBUG("spells", "Sending SMSG_SPELL_GO id={}", m_spellInfo->Id);
+    //TC_LOG_DEBUG("spells", "Sending SMSG_SPELL_GO id=%u", m_spellInfo->Id);
 
     uint32 castFlags = CAST_FLAG_UNKNOWN_9 | m_spellValue->SpellGoFlags;
 
@@ -5859,7 +5852,7 @@ void Spell::TakeCastItem()
     {
         // This code is to avoid a crash
         // I'm not sure, if this is really an error, but I guess every item needs a prototype
-        TC_LOG_ERROR("spells", "Cast item has no item prototype highId={}, lowId={}", m_CastItem->GetGUID().GetHigh(), m_CastItem->GetGUID().GetCounter());
+        TC_LOG_ERROR("spells", "Cast item has no item prototype highId=%d, lowId=%d", m_CastItem->GetGUID().GetHigh(), m_CastItem->GetGUID().GetCounter());
         return;
     }
 
@@ -5956,7 +5949,7 @@ void Spell::TakePower()
 
     if (powerType >= MAX_POWERS)
     {
-        TC_LOG_ERROR("spells", "Spell::TakePower: Unknown power type '{}'", powerType);
+        TC_LOG_ERROR("spells", "Spell::TakePower: Unknown power type '%d'", powerType);
         return;
     }
 
@@ -6229,7 +6222,7 @@ void Spell::HandleThreatSpells()
             target->GetThreatManager().AddThreat(m_caster, threat, m_spellInfo);
         }
     }
-    TC_LOG_DEBUG("spells", "Spell {}, added an additional {} threat for {} {} target(s)", m_spellInfo->Id, threat, m_spellInfo->_IsPositiveSpell() ? "assisting" : "harming", uint32(m_UniqueTargetInfo.size()));
+    TC_LOG_DEBUG("spells", "Spell %u, added an additional %f threat for %s %u target(s)", m_spellInfo->Id, threat, m_spellInfo->_IsPositiveSpell() ? "assisting" : "harming", uint32(m_UniqueTargetInfo.size()));
 }
 
 void Spell::HandleEffects(Unit* pUnitTarget, Item* pItemTarget, GameObject* pGOTarget, Corpse* corpse, uint32 i, SpellEffectHandleMode mode)
@@ -6243,7 +6236,7 @@ void Spell::HandleEffects(Unit* pUnitTarget, Item* pItemTarget, GameObject* pGOT
 
     uint8 eff = m_spellInfo->Effects[i].Effect;
 
-    TC_LOG_DEBUG("spells", "Spell: {} Effect : {}", m_spellInfo->Id, eff);
+    TC_LOG_DEBUG("spells", "Spell: %u Effect : %u", m_spellInfo->Id, eff);
 
     // FIXME: Prevent consuming Molten Core (122355) by Soul Fire (6353) that tigger it
     if (mode > SPELL_EFFECT_HANDLE_LAUNCH_TARGET && m_spellInfo->SpellFamilyName == SPELLFAMILY_WARLOCK && m_spellInfo->SpellFamilyFlags[1] & 0x80)
@@ -6267,8 +6260,11 @@ void Spell::HandleEffects(Unit* pUnitTarget, Item* pItemTarget, GameObject* pGOT
 SpellCastResult Spell::CheckCast(bool strict)
 {
     // check death state
+    // #456: AC Spell.cpp:5853 lets any triggered cast that no aura triggered through for a dead caster; this core required
+    // TRIGGERED_IGNORE_CASTER_DEATH_STATE, which TRIGGERED_FULL_MASK does not include, so death-triggered SmartAI casts (Volcanoth's
+    // explosion, 38855 id203) never left the corpse. The explicit flag keeps working as before.
     if (!m_caster->IsAlive() && !m_spellInfo->HasAttribute(SPELL_ATTR0_PASSIVE) && !m_spellInfo->HasAttribute(SPELL_ATTR0_CASTABLE_WHILE_DEAD) &&
-        !(_triggeredCastFlags & TRIGGERED_IGNORE_CASTER_DEATH_STATE && !m_triggeredByAuraSpell))
+        !((IsTriggered() || (_triggeredCastFlags & TRIGGERED_IGNORE_CASTER_DEATH_STATE)) && !m_triggeredByAuraSpell))
         return (_triggeredCastFlags & TRIGGERED_DONT_REPORT_CAST_ERROR) ? SPELL_FAILED_DONT_REPORT : SPELL_FAILED_DONT_REPORT;
 
     // check cooldowns to prevent cheating
@@ -7523,7 +7519,11 @@ SpellCastResult Spell::CheckRange(bool strict)
     // If I'm not wrong, this is needed to put animation to the dest and not to the unit target.
     // And ofc check below will fail becasue of not including target's combat reach.
     // I don't know is this safe but it seems to be (need to check client tho).
-    else if (m_targets.HasDst() && !m_targets.HasTraj())
+    else if (m_targets.HasDst() && !m_targets.HasTraj()
+        // A vehicle weapon's impact spell (e.g. the glaive thrower's 84874 / 70738, 150 yd) is triggered as a missile child of
+        // a long-range parent cast from the vehicle bar (range index 13).  The parent already passed its own range check, and
+        // the child inherits only the destination, not the missile speed, so it must not be range-checked a second time.
+        && !((_triggeredCastFlags & TRIGGERED_IGNORE_POWER_AND_REAGENT_COST) && m_caster->GetVehicleKit()))
     {
         Unit* caster = m_caster;
         if (m_spellInfo->Id == 119909 || m_spellInfo->Id == 119913) // Whiplash & Fellash casterd through Command Deamon
@@ -7552,10 +7552,10 @@ SpellCastResult Spell::CheckPower()
             return SPELL_FAILED_CASTER_AURASTATE;
         return SPELL_CAST_OK;
     }
-    // Check valid power type
-    if (m_powerType >= MAX_POWERS)
+    // Check valid power type (unsigned: Powers is a signed enum on MSVC, so a negative value passed the old check)
+    if (uint32(m_powerType) >= MAX_POWERS)
     {
-        TC_LOG_ERROR("spells", "Spell::CheckPower: Unknown power type '{}'", m_powerType);
+        TC_LOG_ERROR("spells", "Spell::CheckPower: Unknown power type '%d'", m_powerType);
         return SPELL_FAILED_UNKNOWN;
     }
 
@@ -7754,6 +7754,16 @@ SpellCastResult Spell::CheckItems()
                         }
                         if (GetSpellInfo()->Id == 759 || GetSpellInfo()->Id == 119316)
                         {
+                            // #707, AC parity (azerothcore-wotlk Spells/Spell.cpp:7689-7697): only recharge a gem the
+                            // player actually carries. With no gem and no room (a full backpack) the recharge spell
+                            // (54408/119318, a cast-time spell) was started for nothing on every attempt, so a
+                            // playerbot mage looped it forever and every other cast (Herb Gathering 2366) failed
+                            // SPELL_FAILED_SPELL_IN_PROGRESS.
+                            if (!player->HasItemCount(m_spellInfo->Effects[i].ItemType))
+                            {
+                                player->SendEquipError(msg, NULL, NULL, m_spellInfo->Effects[i].ItemType);
+                                return SPELL_FAILED_DONT_REPORT;
+                            }
                             player->CastSpell(player, GetSpellInfo()->Id == 119316 ? 119318 : 54408, false);
                             return SPELL_FAILED_DONT_REPORT;
                         }
@@ -8074,7 +8084,7 @@ void Spell::Delayed() // only called in DealDamage()
     else
         m_timer += delaytime;
 
-    TC_LOG_INFO("spells", "Spell {} partially interrupted for ({}) ms at damage", m_spellInfo->Id, delaytime);
+    TC_LOG_INFO("spells", "Spell %u partially interrupted for (%d) ms at damage", m_spellInfo->Id, delaytime);
 
     ObjectGuid guid = m_caster->GetGUID();
 
@@ -8147,7 +8157,7 @@ void Spell::DelayedChannel()
         delaytime = -delaytime;
     }
 
-    TC_LOG_DEBUG("spells", "Spell {} partially interrupted for {} ms, new duration: {} ms", m_spellInfo->Id, delaytime, m_timer);
+    TC_LOG_DEBUG("spells", "Spell %u partially interrupted for %i ms, new duration: %u ms", m_spellInfo->Id, delaytime, m_timer);
 
     for (std::list<TargetInfo>::const_iterator ihit = m_UniqueTargetInfo.begin(); ihit != m_UniqueTargetInfo.end(); ++ihit)
         if ((*ihit).missCondition == SPELL_MISS_NONE)
@@ -8370,7 +8380,7 @@ SpellEvent::~SpellEvent()
     }
     else
     {
-        TC_LOG_ERROR("shitlog", "~SpellEvent: {} {} tried to delete non-deletable spell {}. Was not deleted, causes memory leak.\n",
+        TC_LOG_ERROR("shitlog", "~SpellEvent: %s %u tried to delete non-deletable spell %u. Was not deleted, causes memory leak.\n",
             (m_Spell->GetCaster()->GetTypeId() == TYPEID_PLAYER ? "Player" : "Creature"), m_Spell->GetCaster()->GetGUID().GetCounter(), m_Spell->m_spellInfo->Id);
         //ASSERT(false);
     }
@@ -8731,7 +8741,12 @@ SpellCastResult Spell::CanOpenLock(uint32 effIndex, uint32 lockId, SkillType& sk
                     // skill bonus provided by casting spell (mostly item spells)
                     // add the effect base points modifier from the spell casted (cheat lock / skeleton key etc.)
                     if (m_spellInfo->Effects[effIndex].TargetA.GetTarget() == TARGET_GAMEOBJECT_ITEM_TARGET || m_spellInfo->Effects[effIndex].TargetB.GetTarget() == TARGET_GAMEOBJECT_ITEM_TARGET)
-                        skillValue += m_spellInfo->Effects[effIndex].CalcValue();
+                    {
+                        if (GetSpellInfo()->SpellFamilyName == SPELLFAMILY_ROGUE)
+                            skillValue += GetCaster()->GetLevel() * 5;
+                        else
+                            skillValue += m_spellInfo->Effects[effIndex].CalcValue();
+                    }
 
                     if (skillValue < reqSkillValue)
                         return SPELL_FAILED_LOW_CASTLEVEL;
@@ -8811,7 +8826,7 @@ void Spell::LoadScripts()
             m_loadedScripts.erase(bitr);
             continue;
         }
-        TC_LOG_DEBUG("spells", "Spell::LoadScripts: Script `{}` for spell `{}` is loaded now", (*itr)->_GetScriptName()->c_str(), m_spellInfo->Id);
+        TC_LOG_DEBUG("spells", "Spell::LoadScripts: Script `%s` for spell `%u` is loaded now", (*itr)->_GetScriptName()->c_str(), m_spellInfo->Id);
         (*itr)->Register();
         ++itr;
     }
@@ -9280,6 +9295,11 @@ void Spell::TriggerGlobalCooldown()
         // gcd modifier auras are applied only to own spells and only players have such mods
         if (m_caster->GetTypeId() == TYPEID_PLAYER)
             m_caster->ToPlayer()->ApplySpellMod(m_spellInfo->Id, SPELLMOD_GLOBAL_COOLDOWN, gcd, this);
+
+        // w76 #868: the mods run after the clamp (AC applies them before it), so a large negative mod could leave gcd < 0,
+        // which AddGlobalCooldown(uint32) turns into a ~49-day lock: every GCD spell then fails NOT_READY. Floor at 0.
+        if (gcd < 0)
+            gcd = 0;
     }
 
     // Only players or controlled units have global cooldown

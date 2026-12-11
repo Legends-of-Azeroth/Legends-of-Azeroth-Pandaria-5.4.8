@@ -75,33 +75,33 @@ typedef std::unordered_map<uint32, EquipmentInfoContainerInternal> EquipmentInfo
 struct CreatureData
 {
     CreatureData() : dbData(true) { }
-    ObjectGuid::LowType spawnId;
-    uint32 id;                                              // entry in creature_template
-    uint16 mapId;
-    uint32 phaseMask;
-    uint32 phaseid;
-    uint32 phaseGroup;
-    uint32 displayid;
-    int8 equipmentId;
-    float posX;
-    float posY;
-    float posZ;
-    float orientation;
-    uint32 spawntimesecs;
-    uint32 spawntimesecs_max;
-    float wander_distance;
-    uint32 currentwaypoint;
-    uint32 curhealth;
-    uint32 curmana;
-    uint8 movementType;
-    uint16 spawnMask;
-    uint32 npcflag;
-    uint32 npcflag2;
-    uint32 unit_flags;                                      // enum UnitFlags mask values
-    uint32 unit_flags2;                                     // enum UnitFlags2 mask values
-    uint32 dynamicflags;
-    uint32 ScriptId;
-    float WalkMode;
+    ObjectGuid::LowType spawnId{};
+    uint32 id{};                                              // entry in creature_template
+    uint16 mapId{};
+    uint32 phaseMask{};
+    uint32 phaseid{};
+    uint32 phaseGroup{};
+    uint32 displayid{};
+    int8 equipmentId{};
+    float posX{};
+    float posY{};
+    float posZ{};
+    float orientation{};
+    uint32 spawntimesecs{};
+    uint32 spawntimesecs_max{};
+    float wander_distance{};
+    uint32 currentwaypoint{};
+    uint32 curhealth{};
+    uint32 curmana{};
+    uint8 movementType{};
+    uint16 spawnMask{};
+    uint32 npcflag{};
+    uint32 npcflag2{};
+    uint32 unit_flags{};                                      // enum UnitFlags mask values
+    uint32 unit_flags2{};                                     // enum UnitFlags2 mask values
+    uint32 dynamicflags{};
+    uint32 ScriptId{};
+    float WalkMode{};
     bool dbData;
     uint32 gameEventId = 0;
 };
@@ -244,7 +244,7 @@ typedef std::map<uint32, time_t> CreatureSpellCooldowns;
 typedef std::vector<uint8> CreatureTextRepeatIds;
 typedef std::unordered_map<uint8, CreatureTextRepeatIds> CreatureTextRepeatGroup;
 
-class TC_GAME_API Creature : public Unit, public GridObject<Creature>, public MapObject
+class TC_GAME_API Creature : public Unit, public GridObject<Creature>, public MapObject, public UpdatableMapObject
 {
     public:
 
@@ -260,18 +260,18 @@ class TC_GAME_API Creature : public Unit, public GridObject<Creature>, public Ma
 
         void DisappearAndDie();
 
-        bool Create(uint32 guidlow, Map* map, uint32 phaseMask, uint32 Entry, uint32 vehId, uint32 team, float x, float y, float z, float ang, const CreatureData* data = NULL, bool dynamic = false);
+        bool Create(uint32 guidlow, Map* map, uint32 phaseMask, uint32 Entry, uint32 vehId, uint32 team, float x, float y, float z, float ang, const CreatureData* data = NULL);
         bool LoadCreaturesAddon(bool reload = false);
-        void SelectLevel(const CreatureTemplate* cinfo);
+        // keepLevel: keep the level picked last time when it is still in the template's range. The client plays the
+        // level-up effect whenever a unit it knows comes back with another level. Respawn does NOT keep it (AC re-rolls).
+        void SelectLevel(const CreatureTemplate* cinfo, bool keepLevel = false);
         void LoadEquipment(int8 id = 1, bool force = false);
 
         uint32 GetDBTableGUIDLow() const { return m_spawnId; }
         ObjectGuid::LowType GetSpawnId() const { return m_spawnId; }
 
-        void SetRespawnCompatibilityMode(bool mode = true) { m_respawnCompatibilityMode = mode; }
-        bool GetRespawnCompatibilityMode() const { return m_respawnCompatibilityMode; }
-
         void Update(uint32 time) override;         // overwrited Unit::Update
+        bool IsUpdateNeeded() override;            // #850: AC Creature.h:460
         void GetRespawnPosition(float &x, float &y, float &z, float* ori = NULL, float* dist =NULL) const;
 
         void SetCorpseDelay(uint32 delay) { m_corpseDelay = delay; }
@@ -282,6 +282,8 @@ class TC_GAME_API Creature : public Unit, public GridObject<Creature>, public Ma
         bool IsGuard() const { return GetCreatureTemplate()->flags_extra & CREATURE_FLAG_EXTRA_GUARD; }
         
         CreatureMovementData const& GetMovementTemplate() const;
+        // rooted by creature_template_movement / creature_movement_override; pets never are (Pet::Create skips UpdateEntry)
+        bool IsRootedByMovementTemplate() const { return !IsPet() && GetMovementTemplate().IsRooted(); }
         bool CanWalk() const { return GetMovementTemplate().IsGroundAllowed(); }
         bool CanSwim() const override;
         bool CanEnterWater() const override;
@@ -298,7 +300,7 @@ class TC_GAME_API Creature : public Unit, public GridObject<Creature>, public Ma
         void ResetInhabitTypeOverride() { } // todo remove in future
 
         void SetReactState(ReactStates st) { m_reactState = st; }
-        ReactStates GetReactState() const { return m_reactState; }
+        ReactStates GetReactState() { return m_reactState; }
         bool HasReactState(ReactStates state) const { return (m_reactState == state); }
         void InitializeReactState();
 
@@ -358,7 +360,7 @@ class TC_GAME_API Creature : public Unit, public GridObject<Creature>, public Ma
         void UpdateDamagePhysical(WeaponAttackType attType) override;
 
         int8 GetOriginalEquipmentId() const { return m_originalEquipmentId; }
-        uint8 GetCurrentEquipmentId() const { return m_equipmentId; }
+        uint8 GetCurrentEquipmentId() { return m_equipmentId; }
         void SetCurrentEquipmentId(uint8 id) { m_equipmentId = id; }
 
         float GetSpellDamageMod(int32 Rank) const;
@@ -386,6 +388,8 @@ class TC_GAME_API Creature : public Unit, public GridObject<Creature>, public Ma
         std::string const& GetAIName() const;
         std::string GetScriptName() const;
         uint32 GetScriptId() const;
+        // #72 perf: AC Creature::IsMoveInLineOfSightStrictlyDisabled (AC Creature.h:283), cached per creature
+        bool IsMoveInLineOfSightStrictlyDisabled() const;
 
         // override WorldObject function for proper name localization
         std::string const& GetNameForLocaleIdx(LocaleConstant locale_idx) const override;
@@ -416,8 +420,8 @@ class TC_GAME_API Creature : public Unit, public GridObject<Creature>, public Ma
         void AddLootRecipient(ObjectGuid guid) { m_lootRecipients.insert(guid); } // Additional loot recipients, for rare mobs on Timeless Isle in generally
         void AllLootRemovedFromCorpse();
 
-        uint16 GetLootMode() const { return m_LootMode; }
-        bool HasLootMode(uint16 lootMode) const { return m_LootMode & lootMode; }
+        uint16 GetLootMode() { return m_LootMode; }
+        bool HasLootMode(uint16 lootMode) { return m_LootMode & lootMode; }
         void SetLootMode(uint16 lootMode) { m_LootMode = lootMode; }
         void AddLootMode(uint16 lootMode) { m_LootMode |= lootMode; }
         void RemoveLootMode(uint16 lootMode) { m_LootMode &= ~lootMode; }
@@ -448,7 +452,7 @@ class TC_GAME_API Creature : public Unit, public GridObject<Creature>, public Ma
         void CallAssistance();
         void SetNoCallAssistance(bool val) { m_AlreadyCallAssistance = val; }
         void SetNoSearchAssistance(bool val) { m_AlreadySearchedAssistance = val; }
-        bool HasSearchedAssistance() const { return m_AlreadySearchedAssistance; }
+        bool HasSearchedAssistance() { return m_AlreadySearchedAssistance; }
         bool CanAssistTo(const Unit* u, const Unit* enemy, bool checkfaction = true) const;
         bool _IsTargetAcceptable(const Unit* target) const;
 
@@ -474,6 +478,14 @@ class TC_GAME_API Creature : public Unit, public GridObject<Creature>, public Ma
         void SetWanderDistance(float dist) { m_wanderDistance = dist; }
 
         void DoImmediateBoundaryCheck() { m_boundaryCheckTime = 0; }
+
+        // Melee repositioning (backing out of the victim, spreading around it), from AzerothCore
+        bool IsFreeToMove();
+        static constexpr uint32 MOVE_CIRCLE_CHECK_INTERVAL = 3000;
+        static constexpr uint32 MOVE_BACKWARDS_CHECK_INTERVAL = 2000;
+        uint32 m_moveCircleMovementTime = MOVE_CIRCLE_CHECK_INTERVAL;
+        uint32 m_moveBackwardsMovementTime = MOVE_BACKWARDS_CHECK_INTERVAL;
+
         uint32 GetCombatPulseDelay() const { return m_combatPulseDelay; }
         void SetCombatPulseDelay(uint32 delay) // (secs) interval at which the creature pulses the entire zone into combat (only works in dungeons)
         {
@@ -519,7 +531,7 @@ class TC_GAME_API Creature : public Unit, public GridObject<Creature>, public Ma
         void GetTransportHomePosition(float& x, float& y, float& z, float& ori) const { m_transportHomePosition.GetPosition(x, y, z, ori); }
         Position const& GetTransportHomePosition() const { return m_transportHomePosition; }
 
-        uint32 GetWaypointPath() const {return m_path_id;}
+        uint32 GetWaypointPath(){return m_path_id;}
         void LoadPath(uint32 pathid) { m_path_id = pathid; }
 
         uint32 GetCurrentWaypointID() const { return m_waypointID; }
@@ -532,8 +544,8 @@ class TC_GAME_API Creature : public Unit, public GridObject<Creature>, public Ma
         Unit* SelectVictim();
 
         void SetDisableReputationGain(bool disable) { DisableReputationGain = disable; }
-        bool IsReputationGainDisabled() const { return DisableReputationGain; }
-        bool IsDamageEnoughForLootingAndReward() const { return m_PlayerDamageReq == 0; }
+        bool IsReputationGainDisabled() { return DisableReputationGain; }
+        bool IsDamageEnoughForLootingAndReward() const { return (m_creatureInfo->flags_extra & CREATURE_FLAG_EXTRA_NO_PLAYER_DAMAGE_REQ) || m_PlayerDamageReq == 0; }
         void LowerPlayerDamageReq(uint32 unDamage);
         void ResetPlayerDamageReq() { m_PlayerDamageReq = GetHealth() / 2; }
         uint32 m_PlayerDamageReq;
@@ -611,10 +623,13 @@ class TC_GAME_API Creature : public Unit, public GridObject<Creature>, public Ma
         bool m_regenMana = true;
         bool m_AI_locked;
         bool m_hasNormalLootMode = true;
+        mutable int8 m_moveInLineOfSightStrictlyDisabled = -1;  // #72: -1 = not computed yet (AC m_moveInLineOfSightStrictlyDisabled)
         bool _isMissingSwimmingFlagOutOfCombat;
 
         SpellSchoolMask m_meleeDamageSchoolMask;
         uint32 m_originalEntry;
+        uint8 m_rolledLevel = 0;                                // SelectLevel's pick before AutoBalance scaling
+        bool m_levelRolled = false;                             // m_rolledLevel is valid
 
         Position m_homePosition;
         Position m_transportHomePosition;
@@ -644,7 +659,6 @@ class TC_GAME_API Creature : public Unit, public GridObject<Creature>, public Ma
         //Formation var
         CreatureGroup* m_formation;
         bool m_triggerJustAppeared;
-        bool m_respawnCompatibilityMode;
 
         Spell const* _focusSpell;   ///> Locks the target during spell cast for proper facing
         CreatureTextRepeatGroup m_textRepeat;

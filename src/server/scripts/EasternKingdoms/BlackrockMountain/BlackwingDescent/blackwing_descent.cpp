@@ -1237,7 +1237,7 @@ class npc_bd_spirit_of_dwarf: public CreatureScript
                 }
             }
 
-            void SpellHit(WorldObject* /*caster*/, const SpellInfo* spell) override
+            void SpellHit(Unit* /*caster*/, const SpellInfo* spell) override
             {
                 switch (spell->Id)
                 {
@@ -1432,7 +1432,7 @@ class npc_lord_victor_nefarius_heroic : public CreatureScript
                 switch (action)
                 {
                     case ACTION_GRIP_OF_DEATH:
-                        if (roll_chance(50) && bAllowCast)
+                        if (roll_chance_i(50) && bAllowCast)
                         {
                             bAllowCast = false;
                             events.ScheduleEvent(EVENT_NEXT_SKILL, 30000);
@@ -1440,7 +1440,7 @@ class npc_lord_victor_nefarius_heroic : public CreatureScript
                         }
                         break;
                     case ACTION_SHADOW_INFUSION:
-                        if (roll_chance(50) && bAllowCast)
+                        if (roll_chance_i(50) && bAllowCast)
                         {
                             bAllowCast = false;
                             events.ScheduleEvent(EVENT_NEXT_SKILL, 30000);
@@ -1448,7 +1448,7 @@ class npc_lord_victor_nefarius_heroic : public CreatureScript
                         }
                         break;
                     case ACTION_OVERCHARGE:
-                        if (roll_chance(50) && bAllowCast)
+                        if (roll_chance_i(50) && bAllowCast)
                         {
                             bAllowCast = false;
                             events.ScheduleEvent(EVENT_NEXT_SKILL, 30000);
@@ -1456,7 +1456,7 @@ class npc_lord_victor_nefarius_heroic : public CreatureScript
                         }
                         break;
                     case ACTION_ENCASING_SHADOWS:
-                        if (roll_chance(50) && bAllowCast)
+                        if (roll_chance_i(50) && bAllowCast)
                         {
                             bAllowCast = false;
                             events.ScheduleEvent(EVENT_NEXT_SKILL, 30000);

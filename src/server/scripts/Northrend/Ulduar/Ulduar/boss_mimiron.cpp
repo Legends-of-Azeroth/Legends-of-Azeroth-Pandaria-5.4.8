@@ -16,7 +16,6 @@
 */
 
 #include "ScriptMgr.h"
-#include "GameObjectAI.h"
 #include "SpellScript.h"
 #include "ulduar.h"
 #include "Unit.h"
@@ -1014,13 +1013,9 @@ class boss_leviathan_mk : public CreatureScript
                 }
             }
 
-            void SpellHit(WorldObject* caster, SpellInfo const* spell) override
+            void SpellHit(Unit* caster, SpellInfo const* spell) override
             {
-                Unit* unitCaster = caster ? caster->ToUnit() : nullptr;
-                if (!unitCaster)
-                    return;
-
-                if (!unitCaster || !spell)
+                if (!caster || !spell)
                     return;
 
                 if (spell->Id == SPELL_SELF_REPAIR)
@@ -1294,16 +1289,12 @@ class npc_proximity_mine : public CreatureScript
                 _boomLocked = false;
             }
 
-            void SpellHitTarget(WorldObject* target, SpellInfo const* spell) override
+            void SpellHitTarget(Unit* target, SpellInfo const* spell) override
             {
-                Unit* unitTarget = target ? target->ToUnit() : nullptr;
-                if (!unitTarget)
+                if (!target || !spell)
                     return;
 
-                if (!unitTarget || !spell)
-                    return;
-
-                if (unitTarget->ToPlayer())
+                if (target->ToPlayer())
                     if (spell->Id == SPELL_EXPLOSION || spell->Id == SPELL_EXPLOSION_25)
                         if (InstanceScript* instance = me->GetInstanceScript())
                             if (Creature* mimiron = ObjectAccessor::GetCreature(*me, instance->GetGuidData(BOSS_MIMIRON)))
@@ -1527,13 +1518,9 @@ class boss_vx_001 : public CreatureScript
                 }
             }
 
-            void SpellHit(WorldObject* caster, SpellInfo const* spell) override
+            void SpellHit(Unit* caster, SpellInfo const* spell) override
             {
-                Unit* unitCaster = caster ? caster->ToUnit() : nullptr;
-                if (!unitCaster)
-                    return;
-
-                if (!unitCaster || !spell)
+                if (!caster || !spell)
                     return;
 
                 if (spell->Id == SPELL_SELF_REPAIR)
@@ -1544,16 +1531,12 @@ class boss_vx_001 : public CreatureScript
                 }
             }
 
-            void SpellHitTarget(WorldObject* target, SpellInfo const* spell) override
+            void SpellHitTarget(Unit* target, SpellInfo const* spell) override
             {
-                Unit* unitTarget = target ? target->ToUnit() : nullptr;
-                if (!unitTarget)
-                    return;
-
                 switch (spell->Id)
                 {
                     case SPELL_FROSTBOMB:
-                        me->SummonCreature(NPC_FROST_BOMB, *unitTarget, TEMPSUMMON_TIMED_DESPAWN, Milliseconds(11*IN_MILLISECONDS));
+                        me->SummonCreature(NPC_FROST_BOMB, *target, TEMPSUMMON_TIMED_DESPAWN, Milliseconds(11*IN_MILLISECONDS));
                         break;
                     default:
                         break;
@@ -1829,13 +1812,9 @@ class boss_aerial_unit : public CreatureScript
                     }
             }
 
-            void SpellHit(WorldObject* caster, SpellInfo const* spell) override
+            void SpellHit(Unit* caster, SpellInfo const* spell) override
             {
-                Unit* unitCaster = caster ? caster->ToUnit() : nullptr;
-                if (!unitCaster)
-                    return;
-
-                if (!unitCaster || !spell)
+                if (!caster || !spell)
                     return;
 
                 if (spell->Id == SPELL_SELF_REPAIR)
@@ -1846,12 +1825,8 @@ class boss_aerial_unit : public CreatureScript
                 }
             }
 
-            void SpellHitTarget(WorldObject* target, SpellInfo const* spell) override
+            void SpellHitTarget(Unit* target, SpellInfo const* spell) override
             {
-                Unit* unitTarget = target ? target->ToUnit() : nullptr;
-                if (!unitTarget)
-                    return;
-
                 uint32 aura = 0;
                 switch (spell->Id)
                 {
@@ -1861,10 +1836,10 @@ class boss_aerial_unit : public CreatureScript
                     default:
                         return;
                 }
-                unitTarget->CastSpell(unitTarget, aura, true);
+                target->CastSpell(target, aura, true);
                 for (uint32 id = 194740; id <= 194748; ++id)
                 {
-                    if (GameObject* go = unitTarget->FindNearestGameObject(id, 5.0f))
+                    if (GameObject* go = target->FindNearestGameObject(id, 5.0f))
                     {
                         go->UseDoorOrButton();
                         break;
@@ -2171,7 +2146,7 @@ class npc_assault_bot : public CreatureScript
                 DoMeleeAttackIfReady();
             }
 
-            void SpellHit(WorldObject* /*caster*/, SpellInfo const* spell) override
+            void SpellHit(Unit* /*caster*/, SpellInfo const* spell) override
             {
                 // Achievement Not-So-Friendly Fire
                 if (spell->Id == SPELL_ROCKET_STRIKE_DMG)
@@ -2296,23 +2271,19 @@ class npc_mimiron_bomb_bot : public CreatureScript
                 });
             }
 
-            void SpellHitTarget(WorldObject* target, SpellInfo const* spell) override
+            void SpellHitTarget(Unit* target, SpellInfo const* spell) override
             {
-                Unit* unitTarget = target ? target->ToUnit() : nullptr;
-                if (!unitTarget)
+                if (!target || !spell)
                     return;
 
-                if (!unitTarget || !spell)
-                    return;
-
-                if (unitTarget->ToPlayer())
+                if (target->ToPlayer())
                     if (spell->Id == SPELL_BOOM_BOT || spell->Id == SPELL_BOOM_BOT_PERIODIC)
                         if (InstanceScript* instance = me->GetInstanceScript())
                             if (Creature* mimiron = ObjectAccessor::GetCreature(*me, instance->GetGuidData(BOSS_MIMIRON)))
                                 mimiron->AI()->DoAction(DATA_AVOIDED_BOOM_BOT_EXPLOSION);
             }
 
-            void SpellHit(WorldObject* /*caster*/, SpellInfo const* spell) override
+            void SpellHit(Unit* /*caster*/, SpellInfo const* spell) override
             {
                 if (spell->Id == SPELL_BOOM_BOT_PERIODIC)
                     me->DespawnOrUnsummon(1*IN_MILLISECONDS);
@@ -2347,35 +2318,22 @@ class go_not_push_button : public GameObjectScript
     public:
         go_not_push_button() : GameObjectScript("go_mimiron_hard_mode_activator") { }
 
-        
-        struct go_not_push_buttonAI : public GameObjectAI
+        bool OnGossipHello(Player* player, GameObject* go) override
         {
-            go_not_push_buttonAI(GameObject* go) : GameObjectAI(go) { }
-
-            bool OnGossipHello(Player* player, bool isUse) override
+            if (InstanceScript* instance = go->GetInstanceScript())
             {
+                if (go->HasFlag(GAMEOBJECT_FIELD_FLAGS, GO_FLAG_IN_USE))
+                    return false;
 
-                if (InstanceScript* instance = me->GetInstanceScript())
-                {
-                    if (me->HasFlag(GAMEOBJECT_FIELD_FLAGS, GO_FLAG_IN_USE))
-                        return false;
-
-                    if ((instance->GetBossState(BOSS_MIMIRON) != IN_PROGRESS && instance->GetBossState(BOSS_MIMIRON) != DONE) && player)
-                        if (Creature* mimiron = ObjectAccessor::GetCreature((*player), instance->GetGuidData(BOSS_MIMIRON)))
-                        {
-                            mimiron->AI()->DoAction(DO_ACTIVATE_HARD_MODE);
-                            me->UseDoorOrButton();
-                            return true;
-                        }
-                }
-                return false;
-        
+                if ((instance->GetBossState(BOSS_MIMIRON) != IN_PROGRESS && instance->GetBossState(BOSS_MIMIRON) != DONE) && player)
+                    if (Creature* mimiron = ObjectAccessor::GetCreature((*player), instance->GetGuidData(BOSS_MIMIRON)))
+                    {
+                        mimiron->AI()->DoAction(DO_ACTIVATE_HARD_MODE);
+                        go->UseDoorOrButton();
+                        return true;
+                    }
             }
-        };
-
-        GameObjectAI* GetAI(GameObject* go) const override
-        {
-            return new go_not_push_buttonAI(go);
+            return false;
         }
 };
 
@@ -2404,7 +2362,7 @@ class npc_mimiron_flame_trigger : public CreatureScript
                 me->SetInCombatWithZone();
             }
 
-            void SpellHit(WorldObject* /*caster*/, SpellInfo const* spell) override
+            void SpellHit(Unit* /*caster*/, SpellInfo const* spell) override
             {
                 switch (spell->Id)
                 {
@@ -2492,7 +2450,7 @@ class npc_mimiron_flame_spread : public CreatureScript
                 DoCast(me, SPELL_FLAME, true);
             }
 
-            void SpellHit(WorldObject* /*caster*/, SpellInfo const* spell) override
+            void SpellHit(Unit* /*caster*/, SpellInfo const* spell) override
             {
                 switch (spell->Id)
                 {

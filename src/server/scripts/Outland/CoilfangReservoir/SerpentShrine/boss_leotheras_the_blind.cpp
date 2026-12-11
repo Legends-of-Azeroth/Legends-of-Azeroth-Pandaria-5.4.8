@@ -708,7 +708,7 @@ public:
 
             if (instance)
             {
-                instance->SetData64(DATA_LEOTHERAS_EVENT_STARTER, 0);
+                instance->SetGuidData(DATA_LEOTHERAS_EVENT_STARTER, ObjectGuid::Empty);
                 Creature* leotheras = Unit::GetCreature(*me, leotherasGUID);
                 if (leotheras && leotheras->IsAlive())
                     CAST_AI(boss_leotheras_the_blind::boss_leotheras_the_blindAI, leotheras->AI())->CheckChannelers(/*false*/);
@@ -719,7 +719,7 @@ public:
         {
             me->InterruptNonMeleeSpells(false);
             if (instance)
-                instance->SetData64(DATA_LEOTHERAS_EVENT_STARTER, who->GetGUID());
+                instance->SetGuidData(DATA_LEOTHERAS_EVENT_STARTER, who->GetGUID());
         }
 
         void JustAppeared() override

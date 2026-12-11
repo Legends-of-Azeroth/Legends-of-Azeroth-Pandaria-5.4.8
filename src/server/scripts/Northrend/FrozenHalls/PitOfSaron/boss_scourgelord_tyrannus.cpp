@@ -607,7 +607,7 @@ class spell_ice_shards : public SpellScriptLoader
                 if (Player* player = GetHitPlayer())
                     if (InstanceScript* instance = player->GetInstanceScript())
                         if (instance->instance->IsHeroic())
-                            instance->SetData64(DATA_DONT_LOOK_UP_FAIL, 0);
+                            instance->SetGuidData(DATA_DONT_LOOK_UP_FAIL, ObjectGuid::Empty);
             }
 
             void Register() override
@@ -639,13 +639,13 @@ class npc_icy_cave_guardian : public CreatureScript
             void Reset() override
             {
                 if (GetDifficulty() == DUNGEON_DIFFICULTY_HEROIC)
-                    instance->SetData64(DATA_CAVE_GUARDIAN_SPAWN, me->GetGUID());
+                    instance->SetGuidData(DATA_CAVE_GUARDIAN_SPAWN, me->GetGUID());
             }
 
             void JustDied(Unit* /*killer*/) override
             {
                 if (GetDifficulty() == DUNGEON_DIFFICULTY_HEROIC)
-                    instance->SetData64(DATA_CAVE_GUARDIAN_KILL, me->GetGUID());
+                    instance->SetGuidData(DATA_CAVE_GUARDIAN_KILL, me->GetGUID());
             }
         };
 

@@ -23,7 +23,6 @@
  */
 
 #include "ScriptMgr.h"
-#include "GameObjectAI.h"
 #include "ScriptedCreature.h"
 #include "ScriptedGossip.h"
 #include "ScriptedEscortAI.h"
@@ -475,7 +474,7 @@ class boss_flame_leviathan : public CreatureScript
                     instance->HandleGameObject(door->GetGUID(), true);
             }
 
-            void SpellHit(WorldObject* /*caster*/, SpellInfo const* spell) override
+            void SpellHit(Unit* /*caster*/, SpellInfo const* spell) override
             {
                 if (spell->Id == SPELL_START_THE_ENGINE)
                 {
@@ -676,7 +675,7 @@ class boss_flame_leviathan : public CreatureScript
                 DoBatteringRamIfReady();
             }
 
-            void SpellHitTarget(WorldObject* target, SpellInfo const* spell) override
+            void SpellHitTarget(Unit* target, SpellInfo const* spell) override
             {
                 if (spell->Id == SPELL_PURSUED)
                     _pursueTarget = target->GetGUID();
@@ -899,7 +898,7 @@ class boss_flame_leviathan_defense_cannon : public CreatureScript
                 DoCast(me, SPELL_INVIS_AND_STEALTH_DETECT);
             }
 
-            void SpellHit(WorldObject* caster, SpellInfo const* spell) override
+            void SpellHit(Unit* caster, SpellInfo const* spell) override
             {
                 if (spell->Id == SPELL_OVERLOAD_CIRCUIT)
                     if (Creature* leviathan = me->GetVehicleCreatureBase())
@@ -1186,7 +1185,7 @@ class npc_pool_of_tar : public CreatureScript
                 damage = 0;
             }
 
-            void SpellHit(WorldObject* caster, SpellInfo const* spell) override
+            void SpellHit(Unit* caster, SpellInfo const* spell) override
             {
                 if ((spell->Id == SPELL_FLAMES_TAR || spell->Id == SPELL_FLAMES_VEHICLES) && !me->HasAura(SPELL_BLAZE))
                     me->CastSpell(me, SPELL_BLAZE, true);
@@ -1684,68 +1683,58 @@ class go_ulduar_tower : public GameObjectScript
     public:
         go_ulduar_tower() : GameObjectScript("go_ulduar_tower") { }
 
-        struct go_ulduar_towerAI : public GameObjectAI
+        void OnDestroyed(GameObject* go, Player* /*player*/)
         {
-            go_ulduar_towerAI(GameObject* go) : GameObjectAI(go) { }
+            InstanceScript* instance = go->GetInstanceScript();
+            if (!instance)
+                return;
 
-            void Destroyed(WorldObject* /*attacker*/, uint32 /*eventId*/) override
+            switch (go->GetEntry())
             {
-                InstanceScript* instance = me->GetInstanceScript();
-                if (!instance)
-                    return;
-
-                switch (me->GetEntry())
-                {
-                    case GO_TOWER_OF_STORMS:
-                        CreatureDies();
-                        if (GameObject* HightTower = me->FindNearestGameObject(194666, 150.0f))
-                            HightTower->SetGoState(GO_STATE_ACTIVE);
-                        if (GameObject* Crystal = ObjectAccessor::GetGameObject(*me, instance->GetGuidData(DATA_TOWER_OF_STORMS_CRYSTAL)))
-                            Crystal->SetGoState(GO_STATE_ACTIVE);
-                        break;
-                    case GO_TOWER_OF_FLAMES:
-                        CreatureDies();
-                        if (GameObject* HightTower = me->FindNearestGameObject(194664, 150.0f))
-                            HightTower->SetGoState(GO_STATE_ACTIVE);
-                        if (GameObject* Crystal = ObjectAccessor::GetGameObject(*me, instance->GetGuidData(DATA_TOWER_OF_FLAMES_CRYSTAL)))
-                            Crystal->SetGoState(GO_STATE_ACTIVE);
-                        break;
-                    case GO_TOWER_OF_FROST:
-                        CreatureDies();
-                        if (GameObject* HightTower = me->FindNearestGameObject(194665, 150.0f))
-                            HightTower->SetGoState(GO_STATE_ACTIVE);
-                        if (GameObject* Crystal = ObjectAccessor::GetGameObject(*me, instance->GetGuidData(DATA_TOWER_OF_FROST_CRYSTAL)))
-                            Crystal->SetGoState(GO_STATE_ACTIVE);
-                        break;
-                    case GO_TOWER_OF_LIFE:
-                        CreatureDies();
-                        if (GameObject* HightTower = me->FindNearestGameObject(194663, 150.0f))
-                            HightTower->SetGoState(GO_STATE_ACTIVE);
-                        if (GameObject* Crystal = ObjectAccessor::GetGameObject(*me, instance->GetGuidData(DATA_TOWER_OF_LIFE_CRYSTAL)))
-                            Crystal->SetGoState(GO_STATE_ACTIVE);
-                        break;
-                }
-
-                if (me->GetEntry() != GO_TOWER_OF_STORMS || me->GetEntry() != GO_TOWER_OF_FLAMES || me->GetEntry() != GO_TOWER_OF_FROST || me->GetEntry() != GO_TOWER_OF_LIFE)
-                    if (Creature* trigger = me->FindNearestCreature(NPC_ULDUAR_GAUNTLET_GENERATOR, 15.0f, true))
-                        trigger->DisappearAndDie();
+                case GO_TOWER_OF_STORMS:
+                    CreatureDies(go);
+                    if (GameObject* HightTower = go->FindNearestGameObject(194666, 150.0f))
+                        HightTower->SetGoState(GO_STATE_ACTIVE);
+                    if (GameObject* Crystal = ObjectAccessor::GetGameObject(*go, instance->GetGuidData(DATA_TOWER_OF_STORMS_CRYSTAL)))
+                        Crystal->SetGoState(GO_STATE_ACTIVE);
+                    break;
+                case GO_TOWER_OF_FLAMES:
+                    CreatureDies(go);
+                    if (GameObject* HightTower = go->FindNearestGameObject(194664, 150.0f))
+                        HightTower->SetGoState(GO_STATE_ACTIVE);
+                    if (GameObject* Crystal = ObjectAccessor::GetGameObject(*go, instance->GetGuidData(DATA_TOWER_OF_FLAMES_CRYSTAL)))
+                        Crystal->SetGoState(GO_STATE_ACTIVE);
+                    break;
+                case GO_TOWER_OF_FROST:
+                    CreatureDies(go);
+                    if (GameObject* HightTower = go->FindNearestGameObject(194665, 150.0f))
+                        HightTower->SetGoState(GO_STATE_ACTIVE);
+                    if (GameObject* Crystal = ObjectAccessor::GetGameObject(*go, instance->GetGuidData(DATA_TOWER_OF_FROST_CRYSTAL)))
+                        Crystal->SetGoState(GO_STATE_ACTIVE);
+                    break;
+                case GO_TOWER_OF_LIFE:
+                    CreatureDies(go);
+                    if (GameObject* HightTower = go->FindNearestGameObject(194663, 150.0f))
+                        HightTower->SetGoState(GO_STATE_ACTIVE);
+                    if (GameObject* Crystal = ObjectAccessor::GetGameObject(*go, instance->GetGuidData(DATA_TOWER_OF_LIFE_CRYSTAL)))
+                        Crystal->SetGoState(GO_STATE_ACTIVE);
+                    break;
             }
 
-            void CreatureDies()
-            {
-                std::list<Creature*> trashmobs;
-                GetCreatureListWithEntryInGrid(trashmobs, me, NPC_ULDUAR_GAUNTLET_GENERATOR, 25);
-                GetCreatureListWithEntryInGrid(trashmobs, me, NPC_IRONWORK_CANNON, 25);
-                GetCreatureListWithEntryInGrid(trashmobs, me, 34159, 25);
-                for (auto&& trash : trashmobs)
-                    if (trash->IsAlive())
-                        trash->DisappearAndDie();
-            }
-        };
+            if (go->GetEntry() != GO_TOWER_OF_STORMS || go->GetEntry() != GO_TOWER_OF_FLAMES || go->GetEntry() != GO_TOWER_OF_FROST || go->GetEntry() != GO_TOWER_OF_LIFE)
+                if (Creature* trigger = go->FindNearestCreature(NPC_ULDUAR_GAUNTLET_GENERATOR, 15.0f, true))
+                    trigger->DisappearAndDie();
+        }
 
-        GameObjectAI* GetAI(GameObject* go) const override
+        void CreatureDies(GameObject* go)
         {
-            return new go_ulduar_towerAI(go);
+            std::list<Creature*> trashmobs;
+            GetCreatureListWithEntryInGrid(trashmobs, go, NPC_ULDUAR_GAUNTLET_GENERATOR, 25);
+            GetCreatureListWithEntryInGrid(trashmobs, go, NPC_IRONWORK_CANNON, 25);
+            GetCreatureListWithEntryInGrid(trashmobs, go, 34159, 25);
+            for (auto&& trash : trashmobs)
+                if (trash->IsAlive())
+                    trash->DisappearAndDie();
         }
 };
 
@@ -2191,7 +2180,7 @@ class spell_freyas_ward : public SpellScriptLoader
 
             void HandleSummon(SpellEffIndex effIndex)
             {
-                if (!roll_chance(25))
+                if (!roll_chance_i(25))
                     PreventHitDefaultEffect(effIndex);
             }
 

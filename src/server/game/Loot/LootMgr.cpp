@@ -145,7 +145,7 @@ uint32 LootStore::LoadLootTable()
     Clear();
 
     //                                                  0     1            2               3             4         5             6
-    QueryResult result = WorldDatabase.PQuery("SELECT Entry, Item, Reference, Chance, QuestRequired, LootMode, GroupId, MinCount, MaxCount FROM {}", GetName());
+    QueryResult result = WorldDatabase.PQuery("SELECT entry, item, ChanceOrQuestChance, lootmode+0, groupid, mincountOrRef, maxcount FROM %s", GetName());
 
     if (!result)
         return 0;
@@ -157,36 +157,29 @@ uint32 LootStore::LoadLootTable()
         Field* fields = result->Fetch();
 
         uint32 entry               = fields[0].GetUInt32();
-        int32  itemRaw             = fields[1].GetInt32();
-        uint32 item                = abs(itemRaw);
-        uint8 type = ((itemRaw > 0) ? LOOT_ITEM_TYPE_ITEM : LOOT_ITEM_TYPE_CURRENCY);
-        uint32 reference           = fields[2].GetUInt32();
-        float  chance              = fields[3].GetFloat();
-        uint8  questRequired       = fields[4].GetUInt8();
-        uint32 lootmode            = fields[5].GetUInt16();
-        uint8  group               = fields[6].GetUInt8();
-        int32  mincount            = fields[7].GetUInt16();
-        int32  maxcount            = fields[8].GetUInt16();
-
-        // 重建 LOA 内部表示：负 chance=quest，负 mincountOrRef=reference
-        float  chanceOrQuestChance = questRequired ? -chance : chance;
-        int32  mincountOrRef       = (reference > 0) ? -static_cast<int32>(reference) : mincount;
+        uint32 item                = abs(fields[1].GetInt32());
+        uint8 type = ((fields[1].GetInt32() > 0) ? LOOT_ITEM_TYPE_ITEM : LOOT_ITEM_TYPE_CURRENCY);
+        float  chanceOrQuestChance = fields[2].GetFloat();
+        uint32 lootmode            = fields[3].GetUInt32();
+        uint8  group               = fields[4].GetUInt8();
+        int32  mincountOrRef       = fields[5].GetInt32();
+        int32  maxcount            = fields[6].GetUInt16();
 
         if (type == LOOT_ITEM_TYPE_ITEM && maxcount > std::numeric_limits<uint8>::max())
         {
-            TC_LOG_ERROR("sql.sql", "Table '{}' entry {} item {}: maxcount value ({}) to large. must be less {} - skipped", GetName(), entry, item, maxcount, std::numeric_limits<uint8>::max());
+            TC_LOG_ERROR("sql.sql", "Table '%s' entry %d item %d: maxcount value (%u) to large. must be less %u - skipped", GetName(), entry, item, maxcount, std::numeric_limits<uint8>::max());
             continue;                                   // error already printed to log/console.
         }
 
         if (type == LOOT_ITEM_TYPE_CURRENCY && mincountOrRef < 0)
         {
-            TC_LOG_ERROR("sql.sql", "Table '{}' entry {} item {}: has type LOOT_ITEM_TYPE_CURRENCY and mincountOrRef < 0 ({}) - skipped", GetName(), entry, item, mincountOrRef);
+            TC_LOG_ERROR("sql.sql", "Table '%s' entry %d item %d: has type LOOT_ITEM_TYPE_CURRENCY and mincountOrRef < 0 (%i) - skipped", GetName(), entry, item, mincountOrRef);
             continue;
         }
 
         if (group >= 1 << 7)                                     // it stored in 7 bit field
         {
-            TC_LOG_ERROR("sql.sql", "Table '{}' entry {} item {}: group ({}) must be less {} - skipped", GetName(), entry, item, group, 1 << 7);
+            TC_LOG_ERROR("sql.sql", "Table '%s' entry %d item %d: group (%u) must be less %u - skipped", GetName(), entry, item, group, 1 << 7);
             return false;
         }
 
@@ -293,12 +286,12 @@ void LootStore::ReportUnusedIds(LootIdSet const& lootIdSet) const
 {
     // all still listed ids isn't referenced
     for (LootIdSet::const_iterator itr = lootIdSet.begin(); itr != lootIdSet.end(); ++itr)
-        TC_LOG_ERROR("sql.sql", "Table '{}' entry {} isn't {} and not referenced from loot, and then useless.", GetName(), *itr, GetEntryName());
+        TC_LOG_ERROR("sql.sql", "Table '%s' entry %d isn't %s and not referenced from loot, and then useless.", GetName(), *itr, GetEntryName());
 }
 
 void LootStore::ReportNotExistedId(uint32 id) const
 {
-    TC_LOG_ERROR("sql.sql", "Table '{}' entry {} ({}) does not exist but used as loot id in DB.", GetName(), id, GetEntryName());
+    TC_LOG_ERROR("sql.sql", "Table '%s' entry %d (%s) does not exist but used as loot id in DB.", GetName(), id, GetEntryName());
 }
 
 //
@@ -313,16 +306,16 @@ bool LootStoreItem::Roll(bool rate) const
         return true;
 
     if (mincountOrRef < 0)                                   // reference case
-        return roll_chance(chance* (rate ? sWorld->getRate(RATE_DROP_ITEM_REFERENCED) : 1.0f));
+        return roll_chance_f(chance* (rate ? sWorld->getRate(RATE_DROP_ITEM_REFERENCED) : 1.0f));
 
     if (type == LOOT_ITEM_TYPE_ITEM)
     {
         ItemTemplate const* pProto = sObjectMgr->GetItemTemplate(itemid);
         float qualityModifier = pProto && rate ? sWorld->getRate(qualityToRate[pProto->Quality]) : 1.0f;
-        return roll_chance(chance * qualityModifier);
+        return roll_chance_f(chance * qualityModifier);
     }
     else if (type == LOOT_ITEM_TYPE_CURRENCY)
-        return roll_chance(chance);
+        return roll_chance_f(chance);
 
     return false;
 }
@@ -332,13 +325,13 @@ bool LootStoreItem::IsValid(LootStore const& store, uint32 entry) const
 {
     if (group && type == LOOT_ITEM_TYPE_CURRENCY)
     {
-        TC_LOG_ERROR("sql.sql", "Table '{}' entry {} currency {}: group is set, but currencies must not have group {} - skipped", store.GetName(), entry, itemid, group);
+        TC_LOG_ERROR("sql.sql", "Table '%s' entry %d currency %d: group is set, but currencies must not have group %d - skipped", store.GetName(), entry, itemid, group);
         return false;
     }
 
     if (mincountOrRef == 0)
     {
-        TC_LOG_ERROR("sql.sql", "Table '{}' entry {} item {}: wrong mincountOrRef ({}) - skipped", store.GetName(), entry, itemid, mincountOrRef);
+        TC_LOG_ERROR("sql.sql", "Table '%s' entry %d item %d: wrong mincountOrRef (%d) - skipped", store.GetName(), entry, itemid, mincountOrRef);
         return false;
     }
 
@@ -349,7 +342,7 @@ bool LootStoreItem::IsValid(LootStore const& store, uint32 entry) const
             ItemTemplate const* proto = sObjectMgr->GetItemTemplate(itemid);
             if (!proto)
             {
-                TC_LOG_ERROR("sql.sql", "Table '{}' entry {} item {}: item entry not listed in `item_template` - skipped", store.GetName(), entry, itemid);
+                TC_LOG_ERROR("sql.sql", "Table '%s' entry %d item %d: item entry not listed in `item_template` - skipped", store.GetName(), entry, itemid);
                 return false;
             }
         }
@@ -358,42 +351,42 @@ bool LootStoreItem::IsValid(LootStore const& store, uint32 entry) const
             CurrencyTypesEntry const* currency = sCurrencyTypesStore.LookupEntry(itemid);
             if (!currency)
             {
-                TC_LOG_ERROR("sql.sql", "Table '{}' entry {}: currency entry {} not exists - skipped", store.GetName(), entry, itemid);
+                TC_LOG_ERROR("sql.sql", "Table '%s' entry %d: currency entry %u not exists - skipped", store.GetName(), entry, itemid);
                 return false;
             }
         }
         else
         {
-            TC_LOG_ERROR("sql.sql", "Table '{}' entry {}: has unknown item {} with type {} - skipped", store.GetName(), entry, itemid, type);
+            TC_LOG_ERROR("sql.sql", "Table '%s' entry %d: has unknown item %u with type %u - skipped", store.GetName(), entry, itemid, type);
             return false;
         }
 
         if (chance == 0 && group == 0)                      // Zero chance is allowed for grouped entries only
         {
-            TC_LOG_ERROR("sql.sql", "Table '{}' entry {} item {}: equal-chanced grouped entry, but group not defined - skipped", store.GetName(), entry, itemid);
+            TC_LOG_ERROR("sql.sql", "Table '%s' entry %d item %d: equal-chanced grouped entry, but group not defined - skipped", store.GetName(), entry, itemid);
             return false;
         }
 
         if (chance != 0 && chance < 0.000001f)             // loot with low chance
         {
-            TC_LOG_ERROR("sql.sql", "Table '{}' entry {} item {}: low chance ({}) - skipped",
+            TC_LOG_ERROR("sql.sql", "Table '%s' entry %d item %d: low chance (%f) - skipped",
                 store.GetName(), entry, itemid, chance);
             return false;
         }
 
         if (int32(maxcount) < mincountOrRef)                       // wrong max count
         {
-            TC_LOG_ERROR("sql.sql", "Table '{}' entry {} item {}: max count ({}) less that min count ({}) - skipped", store.GetName(), entry, itemid, int32(maxcount), mincountOrRef);
+            TC_LOG_ERROR("sql.sql", "Table '%s' entry %d item %d: max count (%u) less that min count (%i) - skipped", store.GetName(), entry, itemid, int32(maxcount), mincountOrRef);
             return false;
         }
     }
     else                                                    // mincountOrRef < 0
     {
         if (needs_quest)
-            TC_LOG_ERROR("sql.sql", "Table '{}' entry {} item {}: quest chance will be treated as non-quest chance", store.GetName(), entry, itemid);
+            TC_LOG_ERROR("sql.sql", "Table '%s' entry %d item %d: quest chance will be treated as non-quest chance", store.GetName(), entry, itemid);
         else if (chance == 0)                              // no chance for the reference
         {
-            TC_LOG_ERROR("sql.sql", "Table '{}' entry {} item {}: zero chance is specified for a reference, skipped", store.GetName(), entry, itemid);
+            TC_LOG_ERROR("sql.sql", "Table '%s' entry %d item %d: zero chance is specified for a reference, skipped", store.GetName(), entry, itemid);
             return false;
         }
     }
@@ -621,7 +614,7 @@ void Loot::AddItem(LootStoreItem const& item, Player* player)
             if (!item.needs_quest && item.conditions.empty() && !(proto->Flags & ITEM_PROTO_FLAG_PARTY_LOOT))
                 ++unlootedCount;
         }
-        if (!item.needs_quest && guildPerkChance && roll_chance(guildPerkChance))
+        if (!item.needs_quest && guildPerkChance && roll_chance_i(guildPerkChance))
         {
             uint32 count = urand(min, max);
             uint32 stacks = count / proto->GetMaxStackSize() + ((count % proto->GetMaxStackSize()) ? 1 : 0);
@@ -674,7 +667,7 @@ bool Loot::FillLoot(Object* source, uint32 lootId, LootStore const& store, Playe
     if (!tab)
     {
         if (!noEmptyError)
-            TC_LOG_ERROR("sql.sql", "Table '{}' loot id #{} used but it doesn't have records.", store.GetName(), lootId);
+            TC_LOG_ERROR("sql.sql", "Table '%s' loot id #%u used but it doesn't have records.", store.GetName(), lootId);
         return false;
     }
 
@@ -853,7 +846,7 @@ bool Loot::CanItemBeLooted(Player* player, LootStoreItem const& item, uint32& mi
                     switch (itemTemplate->ItemLevel)
                     {
                         case 503: // LFR
-                            return roll_chance(50);
+                            return roll_chance_i(50);
                         case 522: // Normal
                         case 535: // Heroic
                         case 541: // Heroic Thunderforged
@@ -872,7 +865,7 @@ bool Loot::CanItemBeLooted(Player* player, LootStoreItem const& item, uint32& mi
                         case 528: // LFR
                             if (auto entry = sItemNameDescriptionStore.LookupEntry(itemTemplate->ItemId))
                                 if (strcmp(entry->Description, "Raid Finder") == 0) // TODO change compare mode
-                                    return roll_chance(50);
+                                    return roll_chance_i(50);
                             return false;
                         case 553: // Normal
                         case 559: // Normal Thunderforged
@@ -1019,7 +1012,7 @@ void Loot::FillFFALoot(Player* player)
                         float chance = itr->second.GetChance(creature->GetLevel());
                         if (creature->isElite())
                             AddPct(chance, 20.0f);
-                        if (roll_chance(chance))
+                        if (roll_chance_f(chance))
                         {
                             ql->push_back(QuestItem{ i });
                             ++unlootedCount;
@@ -1034,7 +1027,7 @@ void Loot::FillFFALoot(Player* player)
                 float chance = rolled.Item->GetChance(creature->GetLevel());
                 if (creature->isElite())
                     AddPct(chance, 20.0f);
-                if (roll_chance(chance))
+                if (roll_chance_f(chance))
                 {
                     ql->push_back(QuestItem{ rolled.Slot });
                     ++unlootedCount;
@@ -1467,7 +1460,7 @@ void LootItem::WriteBasicDataPart(uint8 slot, ByteBuffer* buff)
         if (auto const* itemTemplate = sObjectMgr->GetItemTemplate(itemid))
             displayId = itemTemplate->DisplayInfoID;
         else
-            TC_LOG_ERROR("shitlog", "LootItem::WriteBasicDataPart, possible corrupted memory: {} {}", itemid, uint32(type));
+            TC_LOG_ERROR("shitlog", "LootItem::WriteBasicDataPart, possible corrupted memory: %u %u", itemid, uint32(type));
         *buff << uint32(displayId);
     }
 }
@@ -1897,7 +1890,7 @@ LootStoreItem const* LootTemplate::LootGroup::Roll(Loot& loot, uint32 lootmode, 
     }
 
     if (guaranteedLoot)
-        TC_LOG_ERROR("shitlog", "LootTemplate::LootGroup::Roll {}", loot.sourceEntry);
+        TC_LOG_ERROR("shitlog", "LootTemplate::LootGroup::Roll %u", loot.sourceEntry);
 
     possibleLoot = EqualChanced;
     possibleLoot.remove_if(LootGroupInvalidSelector(loot, lootmode, player));
@@ -1986,10 +1979,10 @@ void LootTemplate::LootGroup::Verify(LootStore const& lootstore, uint32 id, uint
     {
         float chance = RawTotalChance(it);
         if (chance > 101.0f)                                    /// @todo replace with 100% when DBs will be ready
-            TC_LOG_ERROR("sql.sql", "Table '{}' entry {} group {} has total chance > 100% ({})", lootstore.GetName(), id, group_id, chance);
+            TC_LOG_ERROR("sql.sql", "Table '%s' entry %u group %d has total chance > 100%% (%f)", lootstore.GetName(), id, group_id, chance);
 
         if (chance >= 100.0f && !EqualChanced.empty())
-            TC_LOG_ERROR("sql.sql", "Table '{}' entry {} group {} has items with chance=0% but group total chance >= 100% ({})", lootstore.GetName(), id, group_id, chance);
+            TC_LOG_ERROR("sql.sql", "Table '%s' entry %u group %d has items with chance=0%% but group total chance >= 100%% (%f)", lootstore.GetName(), id, group_id, chance);
     }
 }
 
@@ -2074,8 +2067,26 @@ void LootTemplate::CopyConditions(LootItem* li) const
 }
 
 // Rolls for every item in the template and adds the rolled items the the loot
+namespace
+{
+    // A (reference_)loot_template chain can form a cycle in converted world data (seen on converted
+    // DB: GrindTargetValue::needForQuest -> HasQuestDropForPlayer recursed until the worldserver stack
+    // overflowed, 2026-09-25). The reference walkers below stop at this depth instead of crashing; real
+    // reference chains are only a few levels deep.
+    constexpr uint32 LOOT_REF_MAX_DEPTH = 16;
+    thread_local uint32 t_lootRefDepth = 0;
+    struct LootRefDepthGuard
+    {
+        LootRefDepthGuard() { ++t_lootRefDepth; }
+        ~LootRefDepthGuard() { --t_lootRefDepth; }
+    };
+}
+
 void LootTemplate::Process(Loot& loot, bool rate, uint32 lootmode, uint8 groupId, Player* player) const
 {
+    if (t_lootRefDepth >= LOOT_REF_MAX_DEPTH)
+        return;
+    LootRefDepthGuard depthGuard;
     if (ProcessScriptedLoot(loot, player))
         return;
 
@@ -2124,6 +2135,9 @@ void LootTemplate::Process(Loot& loot, bool rate, uint32 lootmode, uint8 groupId
 // True if template includes at least 1 quest drop entry
 bool LootTemplate::HasQuestDrop(LootTemplateMap const& store, uint8 groupId) const
 {
+    if (t_lootRefDepth >= LOOT_REF_MAX_DEPTH)
+        return false;
+    LootRefDepthGuard depthGuard;
     if (groupId)                                            // Group reference
     {
         if (groupId > Groups.size())
@@ -2140,10 +2154,13 @@ bool LootTemplate::HasQuestDrop(LootTemplateMap const& store, uint8 groupId) con
         LootStoreItem* item = *i;
         if (item->mincountOrRef < 0)                        // References
         {
-            LootTemplateMap::const_iterator Referenced = store.find(-item->mincountOrRef);
-            if (Referenced == store.end())
+            // References live in reference_loot_template, as Process() resolves them. Looking the id up in
+            // the calling store (creature/gameobject/...) found unrelated templates on the converted world DB,
+            // whose small reference ids collide with creature loot ids, and formed cycles (stack overflow).
+            LootTemplate const* Referenced = LootTemplates_Reference.GetLootFor(-item->mincountOrRef);
+            if (!Referenced)
                 continue;                                   // Error message [should be] already printed at loading stage
-            if (Referenced->second->HasQuestDrop(store, item->group))
+            if (Referenced->HasQuestDrop(store, item->group))
                 return true;
         }
         else if (item->needs_quest)
@@ -2162,6 +2179,9 @@ bool LootTemplate::HasQuestDrop(LootTemplateMap const& store, uint8 groupId) con
 // True if template includes at least 1 quest drop for an active quest of the player
 bool LootTemplate::HasQuestDropForPlayer(LootTemplateMap const& store, Player const* player, uint8 groupId) const
 {
+    if (t_lootRefDepth >= LOOT_REF_MAX_DEPTH)
+        return false;
+    LootRefDepthGuard depthGuard;
     if (groupId)                                            // Group reference
     {
         if (groupId > Groups.size())
@@ -2179,10 +2199,11 @@ bool LootTemplate::HasQuestDropForPlayer(LootTemplateMap const& store, Player co
         LootStoreItem* item = *i;
         if (item->mincountOrRef < 0)                        // References processing
         {
-            LootTemplateMap::const_iterator Referenced = store.find(-item->mincountOrRef);
-            if (Referenced == store.end())
+            // Same as HasQuestDrop: resolve the reference in reference_loot_template (see Process()).
+            LootTemplate const* Referenced = LootTemplates_Reference.GetLootFor(-item->mincountOrRef);
+            if (!Referenced)
                 continue;                                   // Error message already printed at loading stage
-            if (Referenced->second->HasQuestDropForPlayer(store, player, item->group))
+            if (Referenced->HasQuestDropForPlayer(store, player, item->group))
                 return true;
         }
         else if (player->HasQuestForItem(item->itemid))
@@ -2363,7 +2384,7 @@ void LoadLootTemplates_Creature()
     LootTemplates_Creature.ReportUnusedIds(lootIdSet);
 
     if (count)
-        TC_LOG_INFO("server.loading", ">> Loaded {} creature loot templates in {} ms", count, GetMSTimeDiffToNow(oldMSTime));
+        TC_LOG_INFO("server.loading", ">> Loaded %u creature loot templates in %u ms", count, GetMSTimeDiffToNow(oldMSTime));
     else
         TC_LOG_ERROR("server.loading", ">> Loaded 0 creature loot templates. DB table `creature_loot_template` is empty");
 }
@@ -2397,7 +2418,7 @@ void LoadLootTemplates_Disenchant()
     LootTemplates_Disenchant.ReportUnusedIds(lootIdSet);
 
     if (count)
-        TC_LOG_INFO("server.loading", ">> Loaded {} disenchanting loot templates in {} ms", count, GetMSTimeDiffToNow(oldMSTime));
+        TC_LOG_INFO("server.loading", ">> Loaded %u disenchanting loot templates in %u ms", count, GetMSTimeDiffToNow(oldMSTime));
     else
         TC_LOG_ERROR("server.loading", ">> Loaded 0 disenchanting loot templates. DB table `disenchant_loot_template` is empty");
 }
@@ -2421,7 +2442,7 @@ void LoadLootTemplates_Fishing()
     LootTemplates_Fishing.ReportUnusedIds(lootIdSet);
 
     if (count)
-        TC_LOG_INFO("server.loading", ">> Loaded {} fishing loot templates in {} ms", count, GetMSTimeDiffToNow(oldMSTime));
+        TC_LOG_INFO("server.loading", ">> Loaded %u fishing loot templates in %u ms", count, GetMSTimeDiffToNow(oldMSTime));
     else
         TC_LOG_ERROR("server.loading", ">> Loaded 0 fishing loot templates. DB table `fishing_loot_template` is empty");
 }
@@ -2455,7 +2476,7 @@ void LoadLootTemplates_Gameobject()
     LootTemplates_Gameobject.ReportUnusedIds(lootIdSet);
 
     if (count)
-        TC_LOG_INFO("server.loading", ">> Loaded {} gameobject loot templates in {} ms", count, GetMSTimeDiffToNow(oldMSTime));
+        TC_LOG_INFO("server.loading", ">> Loaded %u gameobject loot templates in %u ms", count, GetMSTimeDiffToNow(oldMSTime));
     else
         TC_LOG_ERROR("server.loading", ">> Loaded 0 gameobject loot templates. DB table `gameobject_loot_template` is empty");
 }
@@ -2479,7 +2500,7 @@ void LoadLootTemplates_Item()
     LootTemplates_Item.ReportUnusedIds(lootIdSet);
 
     if (count)
-        TC_LOG_INFO("server.loading", ">> Loaded {} item loot templates in {} ms", count, GetMSTimeDiffToNow(oldMSTime));
+        TC_LOG_INFO("server.loading", ">> Loaded %u item loot templates in %u ms", count, GetMSTimeDiffToNow(oldMSTime));
     else
         TC_LOG_ERROR("server.loading", ">> Loaded 0 item loot templates. DB table `item_loot_template` is empty");
 }
@@ -2508,7 +2529,7 @@ void LoadLootTemplates_Milling()
     LootTemplates_Milling.ReportUnusedIds(lootIdSet);
 
     if (count)
-        TC_LOG_INFO("server.loading", ">> Loaded {} milling loot templates in {} ms", count, GetMSTimeDiffToNow(oldMSTime));
+        TC_LOG_INFO("server.loading", ">> Loaded %u milling loot templates in %u ms", count, GetMSTimeDiffToNow(oldMSTime));
     else
         TC_LOG_ERROR("server.loading", ">> Loaded 0 milling loot templates. DB table `milling_loot_template` is empty");
 }
@@ -2542,7 +2563,7 @@ void LoadLootTemplates_Pickpocketing()
     LootTemplates_Pickpocketing.ReportUnusedIds(lootIdSet);
 
     if (count)
-        TC_LOG_INFO("server.loading", ">> Loaded {} pickpocketing loot templates in {} ms", count, GetMSTimeDiffToNow(oldMSTime));
+        TC_LOG_INFO("server.loading", ">> Loaded %u pickpocketing loot templates in %u ms", count, GetMSTimeDiffToNow(oldMSTime));
     else
         TC_LOG_ERROR("server.loading", ">> Loaded 0 pickpocketing loot templates. DB table `pickpocketing_loot_template` is empty");
 }
@@ -2571,7 +2592,7 @@ void LoadLootTemplates_Prospecting()
     LootTemplates_Prospecting.ReportUnusedIds(lootIdSet);
 
     if (count)
-        TC_LOG_INFO("server.loading", ">> Loaded {} prospecting loot templates in {} ms", count, GetMSTimeDiffToNow(oldMSTime));
+        TC_LOG_INFO("server.loading", ">> Loaded %u prospecting loot templates in %u ms", count, GetMSTimeDiffToNow(oldMSTime));
     else
         TC_LOG_ERROR("server.loading", ">> Loaded 0 prospecting loot templates. DB table `prospecting_loot_template` is empty");
 }
@@ -2595,7 +2616,7 @@ void LoadLootTemplates_Mail()
     LootTemplates_Mail.ReportUnusedIds(lootIdSet);
 
     if (count)
-        TC_LOG_INFO("server.loading", ">> Loaded {} mail loot templates in {} ms", count, GetMSTimeDiffToNow(oldMSTime));
+        TC_LOG_INFO("server.loading", ">> Loaded %u mail loot templates in %u ms", count, GetMSTimeDiffToNow(oldMSTime));
     else
         TC_LOG_ERROR("server.loading", ">> Loaded 0 mail loot templates. DB table `mail_loot_template` is empty");
 }
@@ -2629,7 +2650,7 @@ void LoadLootTemplates_Skinning()
     LootTemplates_Skinning.ReportUnusedIds(lootIdSet);
 
     if (count)
-        TC_LOG_INFO("server.loading", ">> Loaded {} skinning loot templates in {} ms", count, GetMSTimeDiffToNow(oldMSTime));
+        TC_LOG_INFO("server.loading", ">> Loaded %u skinning loot templates in %u ms", count, GetMSTimeDiffToNow(oldMSTime));
     else
         TC_LOG_ERROR("server.loading", ">> Loaded 0 skinning loot templates. DB table `skinning_loot_template` is empty");
 }
@@ -2671,7 +2692,7 @@ void LoadLootTemplates_Spell()
     LootTemplates_Spell.ReportUnusedIds(lootIdSet);
 
     if (count)
-        TC_LOG_INFO("server.loading", ">> Loaded {} spell loot templates in {} ms", count, GetMSTimeDiffToNow(oldMSTime));
+        TC_LOG_INFO("server.loading", ">> Loaded %u spell loot templates in %u ms", count, GetMSTimeDiffToNow(oldMSTime));
     else
         TC_LOG_ERROR("server.loading", ">> Loaded 0 spell loot templates. DB table `spell_loot_template` is empty");
 }
@@ -2702,7 +2723,7 @@ void LoadLootTemplates_Reference()
     // output error for any still listed ids (not referenced from any loot table)
     LootTemplates_Reference.ReportUnusedIds(lootIdSet);
 
-    TC_LOG_INFO("server.loading", ">> Loaded refence loot templates in {} ms", GetMSTimeDiffToNow(oldMSTime));
+    TC_LOG_INFO("server.loading", ">> Loaded refence loot templates in %u ms", GetMSTimeDiffToNow(oldMSTime));
 }
 
 uint32 BonusLootTemplate::GetLootIdForDifficulty(Difficulty difficulty) const
@@ -2746,7 +2767,7 @@ void PersonalLoot::Reward(Player* player)
     }
 
     uint32 itemId = 0;
-    if (roll_chance(sWorld->getFloatConfig(CONFIG_LFR_LOOT_CHANCE) + percent))
+    if (roll_chance_i(sWorld->getFloatConfig(CONFIG_LFR_LOOT_CHANCE) + percent))
     {
         std::vector<ItemTemplate const*> items;
         for (auto&& item : m_loot->Items)
@@ -2857,17 +2878,17 @@ void BonusLoot::Reward(Player* player)
     {
         if (m_currency->mincountOrRef < 0 || uint32(m_currency->mincountOrRef) > m_currency->maxcount)
         {
-            TC_LOG_ERROR("shitlog", "BonusLoot::Reward you are messed up with bonus roll {}", m_lootTemplate->LootIdPersonal);
+            TC_LOG_ERROR("shitlog", "BonusLoot::Reward you are messed up with bonus roll %u", m_lootTemplate->LootIdPersonal);
             return;
         }
         uint32 count = urand(m_currency->mincountOrRef, m_currency->maxcount);
         player->ModifyCurrency(m_currency->itemid, count);
         player->SendDisplayToast(0, m_currency->itemid, count, TOAST_TYPE_CURRENCY, TOAST_DISPLAY_TYPE_UNK);
     }
-    else if (alwaysLoot || roll_chance(bonusChance + sWorld->getFloatConfig(CONFIG_BONUS_ROLL_LOOT_CHANCE)))
+    else if (alwaysLoot || roll_chance_f(bonusChance + sWorld->getFloatConfig(CONFIG_BONUS_ROLL_LOOT_CHANCE)))
     {
         std::list<ItemTemplate const*>* items = nullptr;
-        if (m_sharedItems.empty() || !roll_chance(10)) // I don't know how the fuck this must be, also FIXME
+        if (m_sharedItems.empty() || !roll_chance_i(10)) // I don't know how the fuck this must be, also FIXME
             items = &m_items;
         else
             items = &m_sharedItems;
@@ -3071,7 +3092,7 @@ void LootMgr::RewardLegendaryQuestLoot(Player* player, uint32 entry)
             if (chance < 100.0f && player->HasAura(161780))
                 chance *= 2.0f;
 
-            if (!roll_chance(chance))
+            if (!roll_chance_f(chance))
                 continue;
             if (player->HasItemCount(loot.Item, loot.MaxCount))
                 continue;
@@ -3117,7 +3138,7 @@ void LootMgr::LoadCreatureLootCurrency()
         uint32 creature = fields[0].GetUInt32();
         if (!sObjectMgr->GetCreatureTemplate(creature))
         {
-            TC_LOG_ERROR("sql.sql", "LootMgr::LoadCreatureLootCurrency, not existed creature entry ({}), skipped", creature);
+            TC_LOG_ERROR("sql.sql", "LootMgr::LoadCreatureLootCurrency, not existed creature entry (%u), skipped", creature);
             continue;
         }
 
@@ -3128,14 +3149,14 @@ void LootMgr::LoadCreatureLootCurrency()
 
         if (currencyTemplate.Currency && !sCurrencyTypesStore.LookupEntry(currencyTemplate.Currency))
         {
-            TC_LOG_ERROR("sql.slq", "LootMgr::LoadCreatureLootCurrency, not existed currency {} for creature {}", currencyTemplate.Currency, creature);
+            TC_LOG_ERROR("sql.slq", "LootMgr::LoadCreatureLootCurrency, not existed currency %u for creature %u", currencyTemplate.Currency, creature);
             continue;
         }
 
         m_lootCurrncy[creature].push_back(currencyTemplate);
     } while (result->NextRow());
 
-    TC_LOG_INFO("server.loading", ">> Loaded {} creature loot currency templates in {} ms.", uint32(m_lootCurrncy.size()), GetMSTimeDiffToNow(oldMSTime));
+    TC_LOG_INFO("server.loading", ">> Loaded %u creature loot currency templates in %u ms.", uint32(m_lootCurrncy.size()), GetMSTimeDiffToNow(oldMSTime));
 }
 
 void LootMgr::LoadPersonalLoot()
@@ -3159,13 +3180,13 @@ void LootMgr::LoadPersonalLoot()
 
             if (!sObjectMgr->GetItemTemplate(loot.MoneyBag))
             {
-                TC_LOG_ERROR("sql.sql", "Table personal_loot_template has entry for non existing item {}", loot.MoneyBag);
+                TC_LOG_ERROR("sql.sql", "Table personal_loot_template has entry for non existing item %u", loot.MoneyBag);
                 continue;
             }
 
             if (loot.MoneyBagFlex && !sObjectMgr->GetItemTemplate(loot.MoneyBagFlex))
             {
-                TC_LOG_ERROR("sql.sql", "Table personal_loot_template has entry for non existing item {}", loot.MoneyBagFlex);
+                TC_LOG_ERROR("sql.sql", "Table personal_loot_template has entry for non existing item %u", loot.MoneyBagFlex);
                 continue;
             }
 
@@ -3176,7 +3197,7 @@ void LootMgr::LoadPersonalLoot()
             if (questLootType != LegendaryQuestLootType::None)
             {
                 if (questLootType >= LegendaryQuestLootType::Max)
-                    TC_LOG_ERROR("sql.sql", "Table bonus_loot_template invalid legendary loot for entry {}", entry);
+                    TC_LOG_ERROR("sql.sql", "Table bonus_loot_template invalid legendary loot for entry %u", entry);
                 else
                     m_legendaryQuestLoot[entry] = questLootType;
             }
@@ -3194,7 +3215,7 @@ void LootMgr::LoadPersonalLoot()
             uint32 item = fields[1].GetUInt32();
             if (!sObjectMgr->GetItemTemplate(item))
             {
-                TC_LOG_ERROR("sql.sql", "Table personal_loot_item has entry for non existing item {}", item);
+                TC_LOG_ERROR("sql.sql", "Table personal_loot_item has entry for non existing item %u", item);
                 continue;
             }
             auto& loot = m_personalLoot[entry];
@@ -3202,7 +3223,7 @@ void LootMgr::LoadPersonalLoot()
         } while (result->NextRow());
     }
 
-    TC_LOG_INFO("server.loading", "Loaded {} personal loot templates in {} ms", uint32(m_personalLoot.size()), GetMSTimeDiffToNow(starttime));
+    TC_LOG_INFO("server.loading", "Loaded %u personal loot templates in %u ms", uint32(m_personalLoot.size()), GetMSTimeDiffToNow(starttime));
 }
 
 void LootMgr::LoadBonusLoot()
@@ -3229,17 +3250,17 @@ void LootMgr::LoadBonusLoot()
             auto spellInfo = sSpellMgr->GetSpellInfo(loot.Spell);
             if (!spellInfo || !spellInfo->HasAura(SPELL_AURA_BONUS_ROLL_TRIGGER))
             {
-                TC_LOG_ERROR("sql.sql", "Table bonus_loot_template has invalid spell for entry {}", entry);
+                TC_LOG_ERROR("sql.sql", "Table bonus_loot_template has invalid spell for entry %u", entry);
                 continue;
             }
             if (!sCurrencyTypesStore.LookupEntry(loot.Currency))
             {
-                TC_LOG_ERROR("sql.sql", "Table bonus_loot_template has invalid currency for {}", entry);
+                TC_LOG_ERROR("sql.sql", "Table bonus_loot_template has invalid currency for %u", entry);
                 continue;
             }
             if (loot.Source != BonusLootTemplate::Creautre && loot.Source != BonusLootTemplate::GameObject)
             {
-                TC_LOG_ERROR("sql.sql", "Table bonus_loot_template invalid loot source for entry {}", entry);
+                TC_LOG_ERROR("sql.sql", "Table bonus_loot_template invalid loot source for entry %u", entry);
                 continue;
             }
             loot.LootIdPersonal = GetPersonalLoot(entry) ? entry : 0;   // Yep
@@ -3248,7 +3269,7 @@ void LootMgr::LoadBonusLoot()
         } while (result->NextRow());
     }
 
-    TC_LOG_INFO("server.loading", "Loaded {} bonus loot templates in {} ms", uint32(m_bonusLoot.size()), GetMSTimeDiffToNow(starttime));
+    TC_LOG_INFO("server.loading", "Loaded %u bonus loot templates in %u ms", uint32(m_bonusLoot.size()), GetMSTimeDiffToNow(starttime));
 }
 
 void LootMgr::LoadWorldDrop()
@@ -3268,7 +3289,7 @@ void LootMgr::LoadWorldDrop()
             Expansions expansion = Expansions(fields[0].GetUInt8());
             if (expansion >= MAX_EXPANSIONS)
             {
-                TC_LOG_ERROR("sql.sql", "LootMgr::LoadWorldDrop invalid expansion for item {}: {}", fields[1].GetUInt32(), expansion);
+                TC_LOG_ERROR("sql.sql", "LootMgr::LoadWorldDrop invalid expansion for item %u: %u", fields[1].GetUInt32(), expansion);
                 continue;
             }
 
@@ -3277,7 +3298,7 @@ void LootMgr::LoadWorldDrop()
             {
                 if (itr->second.Group != fields[5].GetUInt32())
                 {
-                    TC_LOG_ERROR("sql.sql", "LootMgr::LoadWorldDrop item {} has different groups (in one expansion)", fields[1].GetUInt32());
+                    TC_LOG_ERROR("sql.sql", "LootMgr::LoadWorldDrop item %u has different groups (in one expansion)", fields[1].GetUInt32());
                     continue;
                 }
                 itr->second.AddDrop(fields[3].GetUInt8(), fields[4].GetUInt8(), fields[2].GetFloat());
@@ -3294,5 +3315,5 @@ void LootMgr::LoadWorldDrop()
         } while (result->NextRow());
     }
 
-    TC_LOG_INFO("server.loading", "Loaded {} world drop loot templates in {} ms", count, GetMSTimeDiffToNow(starttime));
+    TC_LOG_INFO("server.loading", "Loaded %u world drop loot templates in %u ms", count, GetMSTimeDiffToNow(starttime));
 }

@@ -105,6 +105,7 @@ class Vehicle : public TransportBase
 
         uint32 _creatureEntry;                              ///< Can be different than the entry of _me in case of players
         Status _status;                                     ///< Internal variable for sanity checks
+        bool _accessoriesInstalled;                         ///< AC parity (#216): the initial non-evade Reset already ran
         Position _lastShootPos;
 };
 

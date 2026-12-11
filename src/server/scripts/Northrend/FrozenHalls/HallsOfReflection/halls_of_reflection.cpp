@@ -252,7 +252,7 @@ class npc_jaina_and_sylvanas_hor_part1 : public CreatureScript
                 return true;
             }
 
-            void SpellHit(WorldObject* /*caster*/, SpellInfo const* spell) override
+            void SpellHit(Unit* /*caster*/, SpellInfo const* spell) override
             {
                 if (spell->Id == SPELL_CAST_VISUAL)
                     me->m_Events.Schedule(1400, [this]() { me->RemoveAurasDueToSpell(SPELL_CAST_VISUAL); });
@@ -863,11 +863,11 @@ struct npc_hor_trash_ai : ScriptedAI
 
     void JustDied(Unit* killer) override
     {
-        if (roll_chance(25))
+        if (roll_chance_i(25))
             Talk(SAY_TRASH_DEATH, killer);
 
         if (InstanceScript* instance = me->GetInstanceScript())
-            instance->SetData64(DATA_WAVE_COUNT, me->GetGUID());
+            instance->SetGuidData(DATA_WAVE_COUNT, me->GetGUID());
     }
 
     void JustSummoned(Creature* summon) override
@@ -1013,7 +1013,7 @@ class npc_phantom_mage : public CreatureScript
                             events.ScheduleEvent(EVENT_FIREBALL_FROSTBOLT, urand(2000, 4000));
                             return;
                         case EVENT_FLAMESTRIKE_HALLUCINATION:
-                            if (me->GetEntry() != NPC_PHANTOM_HALLUCINATION && roll_chance(25))
+                            if (me->GetEntry() != NPC_PHANTOM_HALLUCINATION && roll_chance_i(25))
                                 DoCast(me, SPELL_HALLUCINATION);
                             else if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 40.0f))
                                 DoCast(target, SPELL_FLAMESTRIKE);
@@ -1474,9 +1474,9 @@ class npc_jaina_and_sylvanas_hor_part2 : public CreatureScript
     public:
         npc_jaina_and_sylvanas_hor_part2() : CreatureScript("npc_jaina_and_sylvanas_hor_part2") { }
 
-        struct npc_jaina_and_sylvanas_hor_part2AI : public EscortAI
+        struct npc_jaina_and_sylvanas_hor_part2AI : public npc_escortAI
         {
-            npc_jaina_and_sylvanas_hor_part2AI(Creature* creature) : EscortAI(creature)
+            npc_jaina_and_sylvanas_hor_part2AI(Creature* creature) : npc_escortAI(creature)
             {
                 instance = creature->GetInstanceScript();
             }
@@ -1530,7 +1530,7 @@ class npc_jaina_and_sylvanas_hor_part2 : public CreatureScript
                 if (instance->GetData(DATA_LICHKING_EVENT) == IN_PROGRESS || Fight != true)
                     return;
 
-                EscortAI::AttackStart(who);
+                npc_escortAI::AttackStart(who);
             }
 
             void JustDied(Unit* /*killer*/) override
@@ -1550,20 +1550,20 @@ class npc_jaina_and_sylvanas_hor_part2 : public CreatureScript
                     return false;
 
                 player->CLOSE_GOSSIP_MENU();
-                SetRun(true); Start(false);
+                Start(false, true);
                 me->RemoveFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_QUESTGIVER | UNIT_NPC_FLAG_GOSSIP);
                 me->SetTarget(ObjectGuid::Empty);
                 me->setActive(true);
 
                 if (instance)
                 {
-                    instance->SetData64(DATA_ESCAPE_LIDER, me->GetGUID());
+                    instance->SetGuidData(DATA_ESCAPE_LIDER, me->GetGUID());
                     instance->SetData(DATA_LICHKING_EVENT, IN_PROGRESS);
                 }
                 return true;
             }
 
-            void WaypointReached(uint32 waypointId, uint32 pathId) override
+            void WaypointReached(uint32 waypointId) override
             {
                 switch (waypointId)
                 {

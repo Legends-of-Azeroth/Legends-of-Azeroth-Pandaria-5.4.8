@@ -417,6 +417,8 @@ class LFGMgr
         void InitBoot(ObjectGuid gguid, ObjectGuid kguid, ObjectGuid vguid, std::string const& reason);
         /// Updates player boot proposal with new player answer
         void UpdateBoot(ObjectGuid guid, bool accept);
+        /// Ends the boot vote of a group once enough votes are in (kicks the victim if it passed)
+        void ResolveBoot(ObjectGuid gguid);
         /// Updates proposal to join dungeon with player answer
         void UpdateProposal(uint32 proposalId, ObjectGuid guid, bool accept);
         /// Updates the role check with player answer
@@ -516,12 +518,6 @@ class LFGMgr
 
         friend class QueueTests;
 };
-
-inline int32 format_as(LFGMgrEnum e) { return e; }
-inline int32 format_as(LfgProposalState e) { return e; }
-inline uint8 format_as(LfgTeleportError e) { return e; }
-inline int32 format_as(LfgJoinResult e) { return e; }
-inline int32 format_as(LfgRoleCheckState e) { return e; }
 
 } // namespace lfg
 

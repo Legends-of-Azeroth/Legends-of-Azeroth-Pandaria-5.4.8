@@ -66,7 +66,29 @@ class boss_ionar : public CreatureScript
     public:
         boss_ionar() : CreatureScript("boss_ionar") { }
 
+        bool OnDummyEffect(Unit* /*pcaster*/, uint32 SpellId, SpellEffIndex EffIndex, Creature* Target) override
+        {
+            // always check spellid and effectindex
+            if (SpellId == SPELL_DISPERSE && EffIndex == 0)
+            {
+                if (Target->GetEntry() != NPC_IONAR)
+                    return true;
 
+                for (uint8 i = 0; i < DATA_MAX_SPARKS; ++i)
+                    Target->CastSpell(Target, SPELL_SUMMON_SPARK, true);
+
+                Target->AttackStop();
+                Target->SetVisible(false);
+                Target->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE|UNIT_FLAG_NOT_SELECTABLE|UNIT_FLAG_DISABLE_MOVE);
+
+                Target->GetMotionMaster()->Clear();
+                Target->GetMotionMaster()->MoveIdle();
+
+                // always return true when we are handling this spell and effect
+                return true;
+            }
+            return false;
+        }
 
         struct boss_ionarAI : public ScriptedAI
         {
@@ -103,8 +125,7 @@ class boss_ionar : public CreatureScript
 
                 uiDisperseHealth = 45 + urand(0, 10);
 
-                me->RemoveUnitFlag(UNIT_FLAG_NON_ATTACKABLE | UNIT_FLAG_NOT_SELECTABLE);
-                me->SetControlled(false, UNIT_STATE_ROOT);
+                me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE|UNIT_FLAG_NOT_SELECTABLE|UNIT_FLAG_DISABLE_MOVE);
 
                 if (!me->IsVisible())
                     me->SetVisible(true);
@@ -216,8 +237,7 @@ class boss_ionar : public CreatureScript
                         else if (lSparkList.empty())
                         {
                             me->SetVisible(true);
-                            me->RemoveUnitFlag(UNIT_FLAG_NON_ATTACKABLE | UNIT_FLAG_NOT_SELECTABLE);
-                            me->SetControlled(false, UNIT_STATE_ROOT);
+                            me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE|UNIT_FLAG_NOT_SELECTABLE|UNIT_FLAG_DISABLE_MOVE);
 
                             DoCast(me, SPELL_SPARK_DESPAWN, false);
 
@@ -267,24 +287,7 @@ class boss_ionar : public CreatureScript
 
                 DoMeleeAttackIfReady();
             }
-        
-            void SpellHit(WorldObject* /*caster*/, SpellInfo const* spellInfo) override
-            {
-                if (spellInfo->Id == SPELL_DISPERSE)
-                {
-                    for (uint8 i = 0; i < DATA_MAX_SPARKS; ++i)
-                        me->CastSpell(me, SPELL_SUMMON_SPARK, true);
-
-                    me->AttackStop();
-                    me->SetVisible(false);
-                    me->SetUnitFlag(UNIT_FLAG_NON_ATTACKABLE | UNIT_FLAG_NOT_SELECTABLE);
-                    me->SetControlled(true, UNIT_STATE_ROOT);
-
-                    me->GetMotionMaster()->Clear();
-                    me->GetMotionMaster()->MoveIdle();
-                }
-            }
-};
+        };
 
         CreatureAI* GetAI(Creature* creature) const override
         {

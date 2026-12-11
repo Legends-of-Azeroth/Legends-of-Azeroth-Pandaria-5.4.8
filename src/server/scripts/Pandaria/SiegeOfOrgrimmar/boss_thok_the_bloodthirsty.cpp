@@ -17,7 +17,6 @@
 
 #include "ScriptMgr.h"
 #include "ScriptedCreature.h"
-#include "GameObjectAI.h"
 #include "siege_of_orgrimmar.h"
 
 enum eSpells
@@ -771,7 +770,7 @@ class boss_thok_the_bloodthirsty : public CreatureScript
                                 berserkerEvents.RescheduleEvent(EVENT_SHOCK_BLAST, 2.5 * IN_MILLISECONDS);
 
                             // also delay for fearsome roar to victim
-                            if (events.GetTimeUntilEvent(EVENT_FEARSOME_ROAR) < Milliseconds(1500) && canUseShockBlast()) // delay only if it possible
+                            if (events.GetTimeUntilEvent(EVENT_FEARSOME_ROAR) < 1.5 * IN_MILLISECONDS && canUseShockBlast()) // delay only if it possible
                                 events.RescheduleEvent(EVENT_FEARSOME_ROAR, 1.5 * IN_MILLISECONDS);
                             break;
                         case EVENT_FEARSOME_ROAR:
@@ -1390,25 +1389,12 @@ class go_thok_helper_prisons : public GameObjectScript
     public:
         go_thok_helper_prisons() : GameObjectScript("go_thok_helper_prisons") { }
 
-        
-        struct go_thok_helper_prisonsAI : public GameObjectAI
+        bool OnGossipHello(Player* player, GameObject* go) override
         {
-            go_thok_helper_prisonsAI(GameObject* go) : GameObjectAI(go) { }
+            if (player->HasAura(SPELL_SKELETON_KEY) && go->GetInstanceScript() && go->GetInstanceScript()->GetBossState(DATA_THOK_THE_BLOODTHIRSTY) == IN_PROGRESS)
+                player->CastSpell(go, SPELL_UNLOCKING, true);
 
-            bool OnGossipHello(Player* player, bool isUse) override
-            {
-
-                if (player->HasAura(SPELL_SKELETON_KEY) && me->GetInstanceScript() && me->GetInstanceScript()->GetBossState(DATA_THOK_THE_BLOODTHIRSTY) == IN_PROGRESS)
-                    player->CastSpell(me, SPELL_UNLOCKING, true);
-
-                return true; // not open by default
-        
-            }
-        };
-
-        GameObjectAI* GetAI(GameObject* go) const override
-        {
-            return new go_thok_helper_prisonsAI(go);
+            return true; // not open by default
         }
 };
 
@@ -1418,41 +1404,28 @@ class go_thok_third_locked_cage : public GameObjectScript
     public:
         go_thok_third_locked_cage() : GameObjectScript("go_thok_third_locked_cage") { }
 
-        
-        struct go_thok_third_locked_cageAI : public GameObjectAI
+        bool OnGossipHello(Player* player, GameObject* go) override
         {
-            go_thok_third_locked_cageAI(GameObject* go) : GameObjectAI(go) { }
-
-            bool OnGossipHello(Player* player, bool isUse) override
+            if (player->HasAura(SPELL_SKELETON_KEY) && go->GetInstanceScript() && go->GetInstanceScript()->GetBossState(DATA_THOK_THE_BLOODTHIRSTY) == IN_PROGRESS)
             {
-
-                if (player->HasAura(SPELL_SKELETON_KEY) && me->GetInstanceScript() && me->GetInstanceScript()->GetBossState(DATA_THOK_THE_BLOODTHIRSTY) == IN_PROGRESS)
+                if (Creature* thok = ObjectAccessor::GetCreature(*player, player->GetInstanceScript() ? player->GetInstanceScript()->GetGuidData(DATA_THOK_THE_BLOODTHIRSTY) : ObjectGuid::Empty))
                 {
-                    if (Creature* thok = ObjectAccessor::GetCreature(*player, player->GetInstanceScript() ? player->GetInstanceScript()->GetGuidData(DATA_THOK_THE_BLOODTHIRSTY) : ObjectGuid::Empty))
+                    thok->AI()->SetData(TYPE_GIANT_SNAIL_LOCKED_COUNT, 1);
+
+                    player->RemoveAurasDueToSpell(SPELL_SKELETON_KEY);
+
+                    // Summon Jailer
+                    thok->SummonCreature(NPC_KORKRON_JAILER, jailerEntrancePos, TEMPSUMMON_MANUAL_DESPAWN);
+
+                    if (thok->AI()->GetData(TYPE_GIANT_SNAIL_LOCKED_COUNT) > 2)
                     {
-                        thok->AI()->SetData(TYPE_GIANT_SNAIL_LOCKED_COUNT, 1);
-
-                        player->RemoveAurasDueToSpell(SPELL_SKELETON_KEY);
-
-                        // Summon Jailer
-                        thok->SummonCreature(NPC_KORKRON_JAILER, jailerEntrancePos, TEMPSUMMON_MANUAL_DESPAWN);
-
-                        if (thok->AI()->GetData(TYPE_GIANT_SNAIL_LOCKED_COUNT) > 2)
-                        {
-                            me->SetGoState(GO_STATE_ACTIVE);
-                            me->SetLootState(GO_ACTIVATED);
-                        }
+                        go->SetGoState(GO_STATE_ACTIVE);
+                        go->SetLootState(GO_ACTIVATED);
                     }
                 }
-
-                return true; // not open by default
-        
             }
-        };
 
-        GameObjectAI* GetAI(GameObject* go) const override
-        {
-            return new go_thok_third_locked_cageAI(go);
+            return true; // not open by default
         }
 };
 

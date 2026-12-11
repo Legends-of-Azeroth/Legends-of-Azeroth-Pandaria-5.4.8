@@ -41,7 +41,6 @@ EndContentData */
 
 #include "ScriptMgr.h"
 #include "ScriptedCreature.h"
-#include "GameObjectAI.h"
 #include "ScriptedGossip.h"
 #include "ScriptedEscortAI.h"
 #include "Group.h"
@@ -101,18 +100,14 @@ public:
             CastTimer = 5000;
         }
 
-        void SpellHit(WorldObject* pCaster, SpellInfo const* spell) override
+        void SpellHit(Unit* pCaster, SpellInfo const* spell) override
         {
-                Unit* unitCaster = pCaster ? pCaster->ToUnit() : nullptr;
-                if (!unitCaster)
-                    return;
-
             if (bCanEat || bIsEating)
                 return;
 
-            if (unitCaster->GetTypeId() == TYPEID_PLAYER && spell->Id == SPELL_PLACE_CARCASS && !me->HasAura(SPELL_JUST_EATEN))
+            if (pCaster->GetTypeId() == TYPEID_PLAYER && spell->Id == SPELL_PLACE_CARCASS && !me->HasAura(SPELL_JUST_EATEN))
             {
-                uiPlayerGUID = unitCaster->GetGUID();
+                uiPlayerGUID = pCaster->GetGUID();
                 bCanEat = true;
             }
         }
@@ -243,22 +238,18 @@ public:
             me->SetVisible(true);
         }
 
-        void SpellHit(WorldObject* caster, const SpellInfo* spell) override
+        void SpellHit(Unit* caster, const SpellInfo* spell) override
         {
-                Unit* unitCaster = caster ? caster->ToUnit() : nullptr;
-                if (!unitCaster)
-                    return;
-
-            if (!unitCaster)
+            if (!caster)
                 return;
 
-            if (unitCaster->GetTypeId() == TYPEID_PLAYER && spell->Id == SPELL_HIT_FORCE_OF_NELTHARAKU && !Tapped)
+            if (caster->GetTypeId() == TYPEID_PLAYER && spell->Id == SPELL_HIT_FORCE_OF_NELTHARAKU && !Tapped)
             {
                 Tapped = true;
-                PlayerGUID = unitCaster->GetGUID();
+                PlayerGUID = caster->GetGUID();
 
                 me->SetFaction(FACTION_FRIENDLY);
-                DoCast(unitCaster, SPELL_FORCE_OF_NELTHARAKU, true);
+                DoCast(caster, SPELL_FORCE_OF_NELTHARAKU, true);
 
                 Unit* Dragonmaw = me->FindNearestCreature(NPC_DRAGONMAW_SUBJUGATOR, 50);
                 if (Dragonmaw)
@@ -267,7 +258,7 @@ public:
                     AttackStart(Dragonmaw);
                 }
 
-                me->GetThreatManager().ClearThreat(unitCaster);
+                me->GetThreatManager().ClearThreat(caster);
             }
         }
 
@@ -368,22 +359,18 @@ public:
             PoisonTimer = 0;
         }
 
-        void SpellHit(WorldObject* caster, const SpellInfo* spell) override
+        void SpellHit(Unit* caster, const SpellInfo* spell) override
         {
-                Unit* unitCaster = caster ? caster->ToUnit() : nullptr;
-                if (!unitCaster)
-                    return;
-
-            if (!unitCaster)
+            if (!caster)
                 return;
 
-            if (unitCaster->GetTypeId() == TYPEID_PLAYER && spell->Id == 40468 && !Tapped)
+            if (caster->GetTypeId() == TYPEID_PLAYER && spell->Id == 40468 && !Tapped)
             {
-                PlayerGUID = unitCaster->GetGUID();
+                PlayerGUID = caster->GetGUID();
 
                 Tapped = true;
                 float x, y, z;
-                unitCaster->GetClosePoint(x, y, z, me->GetObjectSize());
+                caster->GetClosePoint(x, y, z, me->GetObjectSize());
 
                 me->SetWalk(false);
                 me->GetMotionMaster()->MovePoint(1, x, y, z);
@@ -431,41 +418,24 @@ class npc_drake_dealer_hurlunk : public CreatureScript
 public:
     npc_drake_dealer_hurlunk() : CreatureScript("npc_drake_dealer_hurlunk") { }
 
+    bool OnGossipSelect(Player* player, Creature* creature, uint32 /*sender*/, uint32 action) override
+    {
+        player->PlayerTalkClass->ClearMenus();
+        if (action == GOSSIP_ACTION_TRADE)
+            player->GetSession()->SendListInventory(creature->GetGUID());
 
+        return true;
+    }
 
-    
-        struct npc_drake_dealer_hurlunkAI : public ScriptedAI
-        {
-            npc_drake_dealer_hurlunkAI(Creature* creature) : ScriptedAI(creature) { }
+    bool OnGossipHello(Player* player, Creature* creature) override
+    {
+        if (creature->IsVendor() && player->GetReputationRank(1015) == REP_EXALTED)
+            player->ADD_GOSSIP_ITEM(GOSSIP_ICON_VENDOR, GOSSIP_TEXT_BROWSE_GOODS, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_TRADE);
 
-            bool OnGossipHello(Player* player) override
-            {
+        player->SEND_GOSSIP_MENU(player->GetGossipTextId(creature), creature->GetGUID());
 
-            if (me->IsVendor() && player->GetReputationRank(1015) == REP_EXALTED)
-                player->ADD_GOSSIP_ITEM(GOSSIP_ICON_VENDOR, GOSSIP_TEXT_BROWSE_GOODS, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_TRADE);
-
-            player->SEND_GOSSIP_MENU(player->GetGossipTextId(me), me->GetGUID());
-
-            return true;
-    
-            }
-        
-            bool OnGossipSelect(Player* player, uint32 sender, uint32 action) override
-            {
-
-                    player->PlayerTalkClass->ClearMenus();
-                    if (action == GOSSIP_ACTION_TRADE)
-                        player->GetSession()->SendListInventory(me->GetGUID());
-
-                    return true;
-    
-            }
-};
-
-        CreatureAI* GetAI(Creature* creature) const override
-        {
-            return new npc_drake_dealer_hurlunkAI(creature);
-        }
+        return true;
+    }
 };
 
 /*######
@@ -480,60 +450,43 @@ class npcs_flanis_swiftwing_and_kagrosh : public CreatureScript
 public:
     npcs_flanis_swiftwing_and_kagrosh() : CreatureScript("npcs_flanis_swiftwing_and_kagrosh") { }
 
-
-
-    
-        struct npcs_flanis_swiftwing_and_kagroshAI : public ScriptedAI
+    bool OnGossipSelect(Player* player, Creature* /*creature*/, uint32 /*sender*/, uint32 action) override
+    {
+        player->PlayerTalkClass->ClearMenus();
+        if (action == GOSSIP_ACTION_INFO_DEF+1)
         {
-            npcs_flanis_swiftwing_and_kagroshAI(Creature* creature) : ScriptedAI(creature) { }
-
-            bool OnGossipHello(Player* player) override
+            ItemPosCountVec dest;
+            uint8 msg = player->CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, 30658, 1, NULL);
+            if (msg == EQUIP_ERR_OK)
             {
-
-            if (player->GetQuestStatus(10583) == QUEST_STATUS_INCOMPLETE && !player->HasItemCount(30658, 1, true))
-                player->ADD_GOSSIP_ITEM(0, GOSSIP_HSK1, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF+1);
-            if (player->GetQuestStatus(10601) == QUEST_STATUS_INCOMPLETE && !player->HasItemCount(30659, 1, true))
-                player->ADD_GOSSIP_ITEM(0, GOSSIP_HSK2, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF+2);
-
-            player->SEND_GOSSIP_MENU(player->GetGossipTextId(me), me->GetGUID());
-
-            return true;
-    
+                player->StoreNewItem(dest, 30658, 1, true);
+                player->PlayerTalkClass->ClearMenus();
             }
-        
-            bool OnGossipSelect(Player* player, uint32 sender, uint32 action) override
-            {
-
-                    player->PlayerTalkClass->ClearMenus();
-                    if (action == GOSSIP_ACTION_INFO_DEF+1)
-                    {
-                        ItemPosCountVec dest;
-                        uint8 msg = player->CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, 30658, 1, NULL);
-                        if (msg == EQUIP_ERR_OK)
-                        {
-                            player->StoreNewItem(dest, 30658, 1, true);
-                            player->PlayerTalkClass->ClearMenus();
-                        }
-                    }
-                    if (action == GOSSIP_ACTION_INFO_DEF+2)
-                    {
-                        ItemPosCountVec dest;
-                        uint8 msg = player->CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, 30659, 1, NULL);
-                        if (msg == EQUIP_ERR_OK)
-                        {
-                            player->StoreNewItem(dest, 30659, 1, true);
-                            player->PlayerTalkClass->ClearMenus();
-                        }
-                    }
-                    return true;
-    
-            }
-};
-
-        CreatureAI* GetAI(Creature* creature) const override
-        {
-            return new npcs_flanis_swiftwing_and_kagroshAI(creature);
         }
+        if (action == GOSSIP_ACTION_INFO_DEF+2)
+        {
+            ItemPosCountVec dest;
+            uint8 msg = player->CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, 30659, 1, NULL);
+            if (msg == EQUIP_ERR_OK)
+            {
+                player->StoreNewItem(dest, 30659, 1, true);
+                player->PlayerTalkClass->ClearMenus();
+            }
+        }
+        return true;
+    }
+
+    bool OnGossipHello(Player* player, Creature* creature) override
+    {
+        if (player->GetQuestStatus(10583) == QUEST_STATUS_INCOMPLETE && !player->HasItemCount(30658, 1, true))
+            player->ADD_GOSSIP_ITEM(0, GOSSIP_HSK1, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF+1);
+        if (player->GetQuestStatus(10601) == QUEST_STATUS_INCOMPLETE && !player->HasItemCount(30659, 1, true))
+            player->ADD_GOSSIP_ITEM(0, GOSSIP_HSK2, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF+2);
+
+        player->SEND_GOSSIP_MENU(player->GetGossipTextId(creature), creature->GetGUID());
+
+        return true;
+    }
 };
 
 /*######
@@ -554,71 +507,54 @@ class npc_murkblood_overseer : public CreatureScript
 public:
     npc_murkblood_overseer() : CreatureScript("npc_murkblood_overseer") { }
 
-
-
-    
-        struct npc_murkblood_overseerAI : public ScriptedAI
+    bool OnGossipSelect(Player* player, Creature* creature, uint32 /*sender*/, uint32 action) override
+    {
+        player->PlayerTalkClass->ClearMenus();
+        switch (action)
         {
-            npc_murkblood_overseerAI(Creature* creature) : ScriptedAI(creature) { }
-
-            bool OnGossipHello(Player* player) override
-            {
-
-            if (player->GetQuestStatus(QUEST_11082) == QUEST_STATUS_INCOMPLETE)
-                player->ADD_GOSSIP_ITEM(0, GOSSIP_HMO, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF+1);
-
-            player->SEND_GOSSIP_MENU(10940, me->GetGUID());
-            return true;
-    
-            }
-        
-            bool OnGossipSelect(Player* player, uint32 sender, uint32 action) override
-            {
-
-                    player->PlayerTalkClass->ClearMenus();
-                    switch (action)
-                    {
-                        case GOSSIP_ACTION_INFO_DEF+1:
-                            player->ADD_GOSSIP_ITEM(GOSSIP_ICON_CHAT, GOSSIP_SMO1, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF+2);
-                                                                            //correct id not known
-                            player->SEND_GOSSIP_MENU(10940, me->GetGUID());
-                            break;
-                        case GOSSIP_ACTION_INFO_DEF+2:
-                            player->ADD_GOSSIP_ITEM(GOSSIP_ICON_CHAT, GOSSIP_SMO2, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF+3);
-                                                                            //correct id not known
-                            player->SEND_GOSSIP_MENU(10940, me->GetGUID());
-                            break;
-                        case GOSSIP_ACTION_INFO_DEF+3:
-                            player->ADD_GOSSIP_ITEM(GOSSIP_ICON_CHAT, GOSSIP_SMO3, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF+4);
-                                                                            //correct id not known
-                            player->SEND_GOSSIP_MENU(10940, me->GetGUID());
-                            break;
-                        case GOSSIP_ACTION_INFO_DEF+4:
-                            player->ADD_GOSSIP_ITEM(GOSSIP_ICON_CHAT, GOSSIP_SMO4, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF+5);
-                                                                            //correct id not known
-                            player->SEND_GOSSIP_MENU(10940, me->GetGUID());
-                            break;
-                        case GOSSIP_ACTION_INFO_DEF+5:
-                            player->ADD_GOSSIP_ITEM(GOSSIP_ICON_CHAT, GOSSIP_SMO5, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF+6);
-                                                                            //correct id not known
-                            player->SEND_GOSSIP_MENU(10940, me->GetGUID());
-                            break;
-                        case GOSSIP_ACTION_INFO_DEF+6:
-                                                                            //correct id not known
-                            player->SEND_GOSSIP_MENU(10940, me->GetGUID());
-                            me->CastSpell(player, 41121, false);
-                            player->AreaExploredOrEventHappens(QUEST_11082);
-                            break;
-                    }
-                    return true;
-    
-            }
-};
-
-        CreatureAI* GetAI(Creature* creature) const override
-        {
-            return new npc_murkblood_overseerAI(creature);
+            case GOSSIP_ACTION_INFO_DEF+1:
+                player->ADD_GOSSIP_ITEM(GOSSIP_ICON_CHAT, GOSSIP_SMO1, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF+2);
+                                                                //correct id not known
+                player->SEND_GOSSIP_MENU(10940, creature->GetGUID());
+                break;
+            case GOSSIP_ACTION_INFO_DEF+2:
+                player->ADD_GOSSIP_ITEM(GOSSIP_ICON_CHAT, GOSSIP_SMO2, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF+3);
+                                                                //correct id not known
+                player->SEND_GOSSIP_MENU(10940, creature->GetGUID());
+                break;
+            case GOSSIP_ACTION_INFO_DEF+3:
+                player->ADD_GOSSIP_ITEM(GOSSIP_ICON_CHAT, GOSSIP_SMO3, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF+4);
+                                                                //correct id not known
+                player->SEND_GOSSIP_MENU(10940, creature->GetGUID());
+                break;
+            case GOSSIP_ACTION_INFO_DEF+4:
+                player->ADD_GOSSIP_ITEM(GOSSIP_ICON_CHAT, GOSSIP_SMO4, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF+5);
+                                                                //correct id not known
+                player->SEND_GOSSIP_MENU(10940, creature->GetGUID());
+                break;
+            case GOSSIP_ACTION_INFO_DEF+5:
+                player->ADD_GOSSIP_ITEM(GOSSIP_ICON_CHAT, GOSSIP_SMO5, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF+6);
+                                                                //correct id not known
+                player->SEND_GOSSIP_MENU(10940, creature->GetGUID());
+                break;
+            case GOSSIP_ACTION_INFO_DEF+6:
+                                                                //correct id not known
+                player->SEND_GOSSIP_MENU(10940, creature->GetGUID());
+                creature->CastSpell(player, 41121, false);
+                player->AreaExploredOrEventHappens(QUEST_11082);
+                break;
         }
+        return true;
+    }
+
+    bool OnGossipHello(Player* player, Creature* creature) override
+    {
+        if (player->GetQuestStatus(QUEST_11082) == QUEST_STATUS_INCOMPLETE)
+            player->ADD_GOSSIP_ITEM(0, GOSSIP_HMO, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF+1);
+
+        player->SEND_GOSSIP_MENU(10940, creature->GetGUID());
+        return true;
+    }
 };
 
 /*######
@@ -638,79 +574,62 @@ class npc_oronok_tornheart : public CreatureScript
 public:
     npc_oronok_tornheart() : CreatureScript("npc_oronok_tornheart") { }
 
-
-
-    
-        struct npc_oronok_tornheartAI : public ScriptedAI
+    bool OnGossipSelect(Player* player, Creature* creature, uint32 /*sender*/, uint32 action) override
+    {
+        player->PlayerTalkClass->ClearMenus();
+        switch (action)
         {
-            npc_oronok_tornheartAI(Creature* creature) : ScriptedAI(creature) { }
-
-            bool OnGossipHello(Player* player) override
-            {
-
-            if (me->IsQuestGiver())
-                player->PrepareQuestMenu(me->GetGUID());
-            if (me->IsVendor())
-                player->ADD_GOSSIP_ITEM(GOSSIP_ICON_VENDOR, GOSSIP_TEXT_BROWSE_GOODS, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_TRADE);
-
-            if (player->GetQuestStatus(10519) == QUEST_STATUS_INCOMPLETE)
-            {
-                player->ADD_GOSSIP_ITEM(0, GOSSIP_ORONOK1, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF);
-                player->SEND_GOSSIP_MENU(10312, me->GetGUID());
-            }else
-            player->SEND_GOSSIP_MENU(player->GetGossipTextId(me), me->GetGUID());
-
-            return true;
-    
-            }
-        
-            bool OnGossipSelect(Player* player, uint32 sender, uint32 action) override
-            {
-
-                    player->PlayerTalkClass->ClearMenus();
-                    switch (action)
-                    {
-                        case GOSSIP_ACTION_TRADE:
-                            player->GetSession()->SendListInventory(me->GetGUID());
-                            break;
-                        case GOSSIP_ACTION_INFO_DEF:
-                            player->ADD_GOSSIP_ITEM(0, GOSSIP_ORONOK2, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF+1);
-                            player->SEND_GOSSIP_MENU(10313, me->GetGUID());
-                            break;
-                        case GOSSIP_ACTION_INFO_DEF+1:
-                            player->ADD_GOSSIP_ITEM(0, GOSSIP_ORONOK3, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF+2);
-                            player->SEND_GOSSIP_MENU(10314, me->GetGUID());
-                            break;
-                        case GOSSIP_ACTION_INFO_DEF+2:
-                            player->ADD_GOSSIP_ITEM(0, GOSSIP_ORONOK4, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF+3);
-                            player->SEND_GOSSIP_MENU(10315, me->GetGUID());
-                            break;
-                        case GOSSIP_ACTION_INFO_DEF+3:
-                            player->ADD_GOSSIP_ITEM(0, GOSSIP_ORONOK5, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF+4);
-                            player->SEND_GOSSIP_MENU(10316, me->GetGUID());
-                            break;
-                        case GOSSIP_ACTION_INFO_DEF+4:
-                            player->ADD_GOSSIP_ITEM(0, GOSSIP_ORONOK6, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF+5);
-                            player->SEND_GOSSIP_MENU(10317, me->GetGUID());
-                            break;
-                        case GOSSIP_ACTION_INFO_DEF+5:
-                            player->ADD_GOSSIP_ITEM(0, GOSSIP_ORONOK7, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF+6);
-                            player->SEND_GOSSIP_MENU(10318, me->GetGUID());
-                            break;
-                        case GOSSIP_ACTION_INFO_DEF+6:
-                            player->CLOSE_GOSSIP_MENU();
-                            player->AreaExploredOrEventHappens(10519);
-                            break;
-                    }
-                    return true;
-    
-            }
-};
-
-        CreatureAI* GetAI(Creature* creature) const override
-        {
-            return new npc_oronok_tornheartAI(creature);
+            case GOSSIP_ACTION_TRADE:
+                player->GetSession()->SendListInventory(creature->GetGUID());
+                break;
+            case GOSSIP_ACTION_INFO_DEF:
+                player->ADD_GOSSIP_ITEM(0, GOSSIP_ORONOK2, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF+1);
+                player->SEND_GOSSIP_MENU(10313, creature->GetGUID());
+                break;
+            case GOSSIP_ACTION_INFO_DEF+1:
+                player->ADD_GOSSIP_ITEM(0, GOSSIP_ORONOK3, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF+2);
+                player->SEND_GOSSIP_MENU(10314, creature->GetGUID());
+                break;
+            case GOSSIP_ACTION_INFO_DEF+2:
+                player->ADD_GOSSIP_ITEM(0, GOSSIP_ORONOK4, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF+3);
+                player->SEND_GOSSIP_MENU(10315, creature->GetGUID());
+                break;
+            case GOSSIP_ACTION_INFO_DEF+3:
+                player->ADD_GOSSIP_ITEM(0, GOSSIP_ORONOK5, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF+4);
+                player->SEND_GOSSIP_MENU(10316, creature->GetGUID());
+                break;
+            case GOSSIP_ACTION_INFO_DEF+4:
+                player->ADD_GOSSIP_ITEM(0, GOSSIP_ORONOK6, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF+5);
+                player->SEND_GOSSIP_MENU(10317, creature->GetGUID());
+                break;
+            case GOSSIP_ACTION_INFO_DEF+5:
+                player->ADD_GOSSIP_ITEM(0, GOSSIP_ORONOK7, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF+6);
+                player->SEND_GOSSIP_MENU(10318, creature->GetGUID());
+                break;
+            case GOSSIP_ACTION_INFO_DEF+6:
+                player->CLOSE_GOSSIP_MENU();
+                player->AreaExploredOrEventHappens(10519);
+                break;
         }
+        return true;
+    }
+
+    bool OnGossipHello(Player* player, Creature* creature) override
+    {
+        if (creature->IsQuestGiver())
+            player->PrepareQuestMenu(creature->GetGUID());
+        if (creature->IsVendor())
+            player->ADD_GOSSIP_ITEM(GOSSIP_ICON_VENDOR, GOSSIP_TEXT_BROWSE_GOODS, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_TRADE);
+
+        if (player->GetQuestStatus(10519) == QUEST_STATUS_INCOMPLETE)
+        {
+            player->ADD_GOSSIP_ITEM(0, GOSSIP_ORONOK1, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF);
+            player->SEND_GOSSIP_MENU(10312, creature->GetGUID());
+        }else
+        player->SEND_GOSSIP_MENU(player->GetGossipTextId(creature), creature->GetGUID());
+
+        return true;
+    }
 };
 
 /*####
@@ -732,28 +651,15 @@ class npc_karynaku : public CreatureScript
     public:
         npc_karynaku() : CreatureScript("npc_karynaku") { }
 
-        
-        struct npc_karynakuAI : public ScriptedAI
+        bool OnQuestAccept(Player* player, Creature* creature, Quest const* quest) override
         {
-            npc_karynakuAI(Creature* creature) : ScriptedAI(creature) { }
+            if (quest->GetQuestId() == QUEST_ALLY_OF_NETHER)
+                player->ActivateTaxiPathTo(TAXI_PATH_ID);
 
-            void OnQuestAccept(Player* player, Quest const* quest) override
-            {
+            if (quest->GetQuestId() == QUEST_ZUHULED_THE_WACK)
+                creature->SummonCreature(NPC_ZUHULED_THE_WACKED, -4204.94f, 316.397f, 122.508f, 1.309f, TEMPSUMMON_TIMED_OR_DEAD_DESPAWN, 300000ms);
 
-                if (quest->GetQuestId() == QUEST_ALLY_OF_NETHER)
-                    player->ActivateTaxiPathTo(TAXI_PATH_ID);
-
-                if (quest->GetQuestId() == QUEST_ZUHULED_THE_WACK)
-                    me->SummonCreature(NPC_ZUHULED_THE_WACKED, -4204.94f, 316.397f, 122.508f, 1.309f, TEMPSUMMON_TIMED_OR_DEAD_DESPAWN, 300000ms);
-
-                return;
-        
-            }
-        };
-
-        CreatureAI* GetAI(Creature* creature) const override
-        {
-            return new npc_karynakuAI(creature);
+            return true;
         }
 };
 
@@ -799,7 +705,16 @@ class npc_overlord_morghor : public CreatureScript
 public:
     npc_overlord_morghor() : CreatureScript("npc_overlord_morghor") { }
 
-    
+    bool OnQuestAccept(Player* player, Creature* creature, const Quest *_Quest) override
+    {
+        if (_Quest->GetQuestId() == QUEST_LORD_ILLIDAN_STORMRAGE)
+        {
+            CAST_AI(npc_overlord_morghor::npc_overlord_morghorAI, creature->AI())->PlayerGUID = player->GetGUID();
+            CAST_AI(npc_overlord_morghor::npc_overlord_morghorAI, creature->AI())->StartEvent();
+            return true;
+        }
+        return false;
+    }
 
     CreatureAI* GetAI(Creature* creature) const override
     {
@@ -1062,19 +977,7 @@ public:
                     ConversationTimer = NextStep(++Step);
             } else ConversationTimer -= diff;
         }
-                void OnQuestAccept(Player* player, Quest const* _Quest) override
-            {
-
-            if (_Quest->GetQuestId() == QUEST_LORD_ILLIDAN_STORMRAGE)
-            {
-                this->PlayerGUID = player->GetGUID();
-                this->StartEvent();
-                return;
-            }
-            return;
-    
-            }
-        };
+    };
 };
 
 /*####
@@ -1106,16 +1009,27 @@ class npc_earthmender_wilda : public CreatureScript
 public:
     npc_earthmender_wilda() : CreatureScript("npc_earthmender_wilda") { }
 
-    
+    bool OnQuestAccept(Player* player, Creature* creature, const Quest* quest) override
+    {
+        if (quest->GetQuestId() == QUEST_ESCAPE_COILSCAR)
+        {
+            creature->AI()->Talk(SAY_WIL_START, player);
+            creature->SetFaction(FACTION_EARTHEN);
+
+            if (npc_earthmender_wildaAI* pEscortAI = CAST_AI(npc_earthmender_wilda::npc_earthmender_wildaAI, creature->AI()))
+                pEscortAI->Start(false, false, player->GetGUID(), quest);
+        }
+        return true;
+    }
 
     CreatureAI* GetAI(Creature* creature) const override
     {
         return new npc_earthmender_wildaAI(creature);
     }
 
-    struct npc_earthmender_wildaAI : public EscortAI
+    struct npc_earthmender_wildaAI : public npc_escortAI
     {
-        npc_earthmender_wildaAI(Creature* creature) : EscortAI(creature) { }
+        npc_earthmender_wildaAI(Creature* creature) : npc_escortAI(creature) { }
 
         uint32 m_uiHealingTimer;
 
@@ -1124,7 +1038,7 @@ public:
             m_uiHealingTimer = 0;
         }
 
-        void WaypointReached(uint32 waypointId, uint32 pathId) override
+        void WaypointReached(uint32 waypointId) override
         {
             Player* player = GetPlayerForEscort();
             if (!player)
@@ -1217,7 +1131,7 @@ public:
 
         void UpdateAI(uint32 uiDiff) override
         {
-            EscortAI::UpdateAI(uiDiff);
+            npc_escortAI::UpdateAI(uiDiff);
 
             if (!UpdateVictim())
                 return;
@@ -1234,21 +1148,7 @@ public:
                     m_uiHealingTimer -= uiDiff;
             }
         }
-                void OnQuestAccept(Player* player, Quest const* quest) override
-            {
-
-            if (quest->GetQuestId() == QUEST_ESCAPE_COILSCAR)
-            {
-                Talk(SAY_WIL_START, player);
-                me->SetFaction(FACTION_EARTHEN);
-
-                if (npc_earthmender_wildaAI* pEscortAI = this)
-                    pEscortAI->Start(false, player->GetGUID(), quest);
-            }
-            return;
-    
-            }
-        };
+    };
 };
 
 /*#####
@@ -1835,34 +1735,21 @@ class go_crystal_prison : public GameObjectScript
 public:
     go_crystal_prison() : GameObjectScript("go_crystal_prison") { }
 
-    
-        struct go_crystal_prisonAI : public GameObjectAI
+    bool OnQuestAccept(Player* player, GameObject* /*go*/, Quest const* quest) override
+    {
+        if (quest->GetQuestId() == QUEST_BATTLE_OF_THE_CRIMSON_WATCH)
         {
-            go_crystal_prisonAI(GameObject* go) : GameObjectAI(go) { }
+            Creature* Illidan = player->FindNearestCreature(22083, 50);
 
-            void OnQuestAccept(Player* player, Quest const* quest) override
+            if (Illidan && !CAST_AI(npc_lord_illidan_stormrage::npc_lord_illidan_stormrageAI, Illidan->AI())->EventStarted)
             {
-
-            if (quest->GetQuestId() == QUEST_BATTLE_OF_THE_CRIMSON_WATCH)
-            {
-                Creature* Illidan = player->FindNearestCreature(22083, 50);
-
-                if (Illidan && !CAST_AI(npc_lord_illidan_stormrage::npc_lord_illidan_stormrageAI, Illidan->AI())->EventStarted)
-                {
-                    CAST_AI(npc_lord_illidan_stormrage::npc_lord_illidan_stormrageAI, Illidan->AI())->PlayerGUID = player->GetGUID();
-                    CAST_AI(npc_lord_illidan_stormrage::npc_lord_illidan_stormrageAI, Illidan->AI())->LiveCount = 0;
-                    CAST_AI(npc_lord_illidan_stormrage::npc_lord_illidan_stormrageAI, Illidan->AI())->EventStarted=true;
-                }
+                CAST_AI(npc_lord_illidan_stormrage::npc_lord_illidan_stormrageAI, Illidan->AI())->PlayerGUID = player->GetGUID();
+                CAST_AI(npc_lord_illidan_stormrage::npc_lord_illidan_stormrageAI, Illidan->AI())->LiveCount = 0;
+                CAST_AI(npc_lord_illidan_stormrage::npc_lord_illidan_stormrageAI, Illidan->AI())->EventStarted=true;
             }
-         return;
-    
-            }
-        };
-
-        GameObjectAI* GetAI(GameObject* go) const override
-        {
-            return new go_crystal_prisonAI(go);
         }
+     return true;
+    }
 };
 
 /*####
@@ -2070,7 +1957,7 @@ public:
             }
         }
 
-        void SpellHit(WorldObject* /*caster*/, const SpellInfo* spell) override
+        void SpellHit(Unit* /*caster*/, const SpellInfo* spell) override
         {
             if (!tapped && spell->Id == SPELL_WHISTLE)
             {

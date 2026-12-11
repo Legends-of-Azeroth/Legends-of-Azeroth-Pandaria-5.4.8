@@ -48,7 +48,6 @@ enum DataTypes
     DATA_GO_CHALICE         = 19,
 
     DATA_GHOSTKILL          = 20,
-    DATA_EVENSTARTER        = 21,
 
     DATA_GOLEM_DOOR_N       = 22,
     DATA_GOLEM_DOOR_S       = 23,
@@ -58,6 +57,9 @@ enum DataTypes
     DATA_SF_BRAZIER_N       = 25,
     DATA_SF_BRAZIER_S       = 26,
     DATA_MOIRA              = 27,
+    DATA_TIME_RING_FAIL     = 28,
+    DATA_ARENA_MOBS         = 29,
+    DATA_ARENA_BOSS         = 30,
 };
 
 #endif

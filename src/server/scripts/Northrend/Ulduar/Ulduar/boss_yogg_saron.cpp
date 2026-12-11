@@ -871,9 +871,9 @@ class boss_sara : public CreatureScript
                 }
             }
 
-            void SpellHitTarget(WorldObject* /*target*/, SpellInfo const* spell) override
+            void SpellHitTarget(Unit* /*target*/, SpellInfo const* spell) override
             {
-                if (!roll_chance(30) || _events.IsInPhase(PHASE_TRANSFORM))
+                if (!roll_chance_i(30) || _events.IsInPhase(PHASE_TRANSFORM))
                     return;
 
                 switch (spell->Id)
@@ -1102,7 +1102,7 @@ class boss_yogg_saron : public CreatureScript
                     me->GetMap()->SetWorldState(WORLDSTATE_ALONE_IN_DARKNESS, 1);
             }
 
-            void SpellHit(WorldObject* /*caster*/, SpellInfo const* spell) override
+            void SpellHit(Unit* /*caster*/, SpellInfo const* spell) override
             {
                 if (spell->Id == SPELL_IN_THE_MAWS_OF_THE_OLD_GOD)
                     me->AddLootMode(LOOT_QUEST);
@@ -1884,7 +1884,24 @@ class npc_observation_ring_keeper : public CreatureScript
     public:
         npc_observation_ring_keeper() : CreatureScript("npc_observation_ring_keeper") { }
 
-        
+        bool OnGossipHello(Player* player, Creature* creature) override
+        {
+            if (!player || !creature)
+                return false;
+
+            if (Group* group = player->GetGroup())
+            {
+                if (player->GetGUID() == group->GetLeaderGUID())
+                    return false;
+            }
+            else
+                return false;
+
+            player->PlayerTalkClass->GetGossipMenu().SetMenuId(0);
+            player->ADD_GOSSIP_ITEM(GOSSIP_ICON_CHAT, player->GetSession()->GetSessionDbLocaleIndex() == LOCALE_ruRU ? "Я не лидер рейда..." : "I'm not the raid leader...", 0, 0);
+            player->SEND_GOSSIP_MENU(player->GetGossipTextId(creature), creature->GetGUID());
+            return true;
+        }
 
         struct npc_observation_ring_keeperAI : public ScriptedAI
         {
@@ -1926,25 +1943,6 @@ class npc_observation_ring_keeper : public CreatureScript
             }
 
             void UpdateAI(uint32 /*diff*/) override { }
-                    bool OnGossipHello(Player* player) override
-            {
-                if (!player || !me)
-                    return false;
-
-                if (Group* group = player->GetGroup())
-                {
-                    if (player->GetGUID() == group->GetLeaderGUID())
-                        return false;
-                }
-                else
-                    return false;
-
-                player->PlayerTalkClass->GetGossipMenu().SetMenuId(0);
-                player->ADD_GOSSIP_ITEM(GOSSIP_ICON_CHAT, player->GetSession()->GetSessionDbLocaleIndex() == LOCALE_ruRU ? "Я не лидер рейда..." : "I'm not the raid leader...", 0, 0);
-                player->SEND_GOSSIP_MENU(player->GetGossipTextId(me), me->GetGUID());
-                return true;
-        
-            }
         };
 
         CreatureAI* GetAI(Creature* creature) const override

@@ -16,7 +16,6 @@
 */
 
 #include "ScriptPCH.h"
-#include "ScriptedGossip.h"
 #include "bastion_of_twilight.h"
 
 enum ValionaScriptTexts
@@ -50,9 +49,9 @@ enum Spells
     SPELL_TWILIGHT_METEORITE_MARK                     = 88518,
     SPELL_DEEP_BREATH                                 = 86059,
     SPELL_TWILIGHT_FLAMES_TRIGGER                     = 86194,
-    SPELL_TWILIGHT_FLAME_DMG_1                        = 86199, // ���� �� �������� ����
-    SPELL_TWILIGHT_FLAME_DMG_2                        = 86228, // ���� �� ����������� ����
-    SPELL_COSMETIC_TWILIGHT_BREATH                    = 78954, // �������� ��������
+    SPELL_TWILIGHT_FLAME_DMG_1                        = 86199, // Damage from ranged fire
+    SPELL_TWILIGHT_FLAME_DMG_2                        = 86228, // Damage from twilight fire
+    SPELL_COSMETIC_TWILIGHT_BREATH                    = 78954, // Cosmetic breath effect
 
     // Theralion
     SPELL_ENGULFING_MAGIC                             = 86607,
@@ -73,8 +72,8 @@ enum Spells
 
     // twilight ream & mobs spells
     SPELL_TWILIGHT_PROTECTION_BUFF                    = 86415,
-    SPELL_TWILIGHT_SHIFT_AURA_1                       = 86202, // �� ��������� �������
-    SPELL_TWILIGHT_SHIFT_AURA_2                       = 88436, // �� ����������
+    SPELL_TWILIGHT_SHIFT_AURA_1                       = 86202, // At phase start
+    SPELL_TWILIGHT_SHIFT_AURA_2                       = 88436, // At phase transition
     SPELL_COLLAPSING_TWILIGHT_PORTAL_VISUAL           = 86291,
     SPELL_UNSTABLE_TWILIGHT_VISUAL                    = 86302,
     SPELL_UNSTABLE_TWILIGHT_DMG                       = 86305,
@@ -1108,6 +1107,15 @@ class npc_collapsing_twilight_portal : public CreatureScript
     public:
         npc_collapsing_twilight_portal() : CreatureScript("npc_collapsing_twilight_portal") { }
 
+        bool OnGossipHello(Player* player, Creature* creature) override
+        {
+            player->RemoveAurasDueToSpell(SPELL_TWILIGHT_PROTECTION_BUFF);
+            player->RemoveAurasDueToSpell(SPELL_TWILIGHT_SHIFT_AURA_1);
+            player->RemoveAurasDueToSpell(SPELL_TWILIGHT_SHIFT_AURA_2);
+            player->RemoveAurasDueToSpell(SPELL_TWILIGHT_ZONE_DMG);
+            return true;
+        }
+
         struct npc_collapsing_twilight_portalAI : public ScriptedAI
         {
             npc_collapsing_twilight_portalAI(Creature* creature) : ScriptedAI(creature)
@@ -1118,15 +1126,6 @@ class npc_collapsing_twilight_portal : public CreatureScript
             }
 
             EventMap events;
-
-            bool OnGossipHello(Player* player) override
-            {
-                player->RemoveAurasDueToSpell(SPELL_TWILIGHT_PROTECTION_BUFF);
-                player->RemoveAurasDueToSpell(SPELL_TWILIGHT_SHIFT_AURA_1);
-                player->RemoveAurasDueToSpell(SPELL_TWILIGHT_SHIFT_AURA_2);
-                player->RemoveAurasDueToSpell(SPELL_TWILIGHT_ZONE_DMG);
-                return true;
-            }
 
             void Reset() override
             {
@@ -1172,7 +1171,7 @@ struct npc_dazzling_destruction_stalker : public ScriptedAI
         DoCast(me, SPELL_DAZZLING_DESTRUCTION_STALKER_VISUAL);
     }
 
-    void SpellHit(WorldObject* /*caster*/, const SpellInfo* spell) override
+    void SpellHit(Unit* /*caster*/, const SpellInfo* spell) override
     {
         if (spell->Id == SPELL_DAZZLING_DESTRUCTION_DMG)
             me->DespawnOrUnsummon();

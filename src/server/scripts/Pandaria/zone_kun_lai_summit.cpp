@@ -17,15 +17,11 @@
 
 #include "ScriptMgr.h"
 #include "ScriptedCreature.h"
-#include "GameObjectAI.h"
 #include "ScriptedGossip.h"
 #include "ScriptedEscortAI.h"
 #include "Vehicle.h"
 #include "CombatAI.h"
 #include "Random.h"
-#include "SpellScript.h"
-#include "SpellAuraEffects.h"
-#include "Player.h"
 
 enum ZoneKunLaiSummitSpellData
 {
@@ -251,7 +247,7 @@ enum ZoneKunLaiSummitTexts
 
     SAY_BORGINN_DARKFIST_AGGRO              = 0,
 
-    SAY_SCRITCH_AGGRO                       = 1,
+    SAY_SCRITCH_AGGRO                       = 0, // #1021: its one creature_text group is 0 (was 1: "Could not find TextGroup 1")
 
     SAY_YOWLER_AGGRO                        = 0,
 
@@ -955,9 +951,37 @@ class npc_waterspeaker_gorai : public CreatureScript
     public:
         npc_waterspeaker_gorai() : CreatureScript("npc_waterspeaker_gorai") { }
 
-        
+        bool OnGossipHello(Player* player, Creature* creature) override
+        {
+            if (creature->IsQuestGiver())
+                player->PrepareQuestMenu(creature->GetGUID());
 
-    
+            if (creature->IsVendor())
+                player->ADD_GOSSIP_ITEM(GOSSIP_ICON_VENDOR, GOSSIP_TEXT_BROWSE_GOODS, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_TRADE);
+
+            if (player->GetQuestStatus(QUEST_THE_RITUAL) == QUEST_STATUS_INCOMPLETE)
+                player->ADD_GOSSIP_ITEM(GOSSIP_ICON_CHAT, "I'm ready. Begin the ritual.", GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 1);
+
+            player->SEND_GOSSIP_MENU(player->GetGossipTextId(creature), creature->GetGUID());
+            return true;
+        }
+
+        bool OnGossipSelect(Player* player, Creature* creature, uint32 /*sender*/, uint32 action) override
+        {
+            player->PlayerTalkClass->ClearMenus();
+
+            if (action == GOSSIP_ACTION_INFO_DEF + 1)
+            {
+                player->KilledMonsterCredit(creature->GetEntry());
+                creature->AI()->SetGUID(player->GetGUID(), ObjectGuid::Empty);
+                creature->RemoveFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_QUESTGIVER | UNIT_NPC_FLAG_GOSSIP);
+                player->CLOSE_GOSSIP_MENU();
+            }
+            else if (action == GOSSIP_ACTION_TRADE)
+                player->GetSession()->SendListInventory(creature->GetGUID());
+
+            return false;
+        }
 
         struct npc_waterspeaker_goraiAI : public ScriptedAI
         {
@@ -1058,42 +1082,7 @@ class npc_waterspeaker_gorai : public CreatureScript
                 else
                     phaseTimer -= diff;
             }
-                    bool OnGossipHello(Player* player) override
-            {
-
-                if (me->IsQuestGiver())
-                    player->PrepareQuestMenu(me->GetGUID());
-
-                if (me->IsVendor())
-                    player->ADD_GOSSIP_ITEM(GOSSIP_ICON_VENDOR, GOSSIP_TEXT_BROWSE_GOODS, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_TRADE);
-
-                if (player->GetQuestStatus(QUEST_THE_RITUAL) == QUEST_STATUS_INCOMPLETE)
-                    player->ADD_GOSSIP_ITEM(GOSSIP_ICON_CHAT, "I'm ready. Begin the ritual.", GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 1);
-
-                player->SEND_GOSSIP_MENU(player->GetGossipTextId(me), me->GetGUID());
-                return true;
-        
-            }
-        
-            bool OnGossipSelect(Player* player, uint32 sender, uint32 action) override
-            {
-
-                        player->PlayerTalkClass->ClearMenus();
-
-                        if (action == GOSSIP_ACTION_INFO_DEF + 1)
-                        {
-                            player->KilledMonsterCredit(me->GetEntry());
-                            me->AI()->SetGUID(player->GetGUID(), ObjectGuid::Empty);
-                            me->RemoveFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_QUESTGIVER | UNIT_NPC_FLAG_GOSSIP);
-                            player->CLOSE_GOSSIP_MENU();
-                        }
-                        else if (action == GOSSIP_ACTION_TRADE)
-                            player->GetSession()->SendListInventory(me->GetGUID());
-
-                        return false;
-        
-            }
-};
+        };
 
         CreatureAI* GetAI(Creature* creature) const override
         {
@@ -1167,35 +1156,22 @@ class go_yaungol_banner : public GameObjectScript
     public:
         go_yaungol_banner() : GameObjectScript("go_yaungol_banner") { }
 
-        
-        struct go_yaungol_bannerAI : public GameObjectAI
+        bool OnGossipHello(Player* player, GameObject* go) override
         {
-            go_yaungol_bannerAI(GameObject* go) : GameObjectAI(go) { }
-
-            bool OnGossipHello(Player* player, bool isUse) override
+            if (player->GetQuestStatus(QUEST_CHALLENGE_ACCEPTED) == QUEST_STATUS_INCOMPLETE)
             {
+                if (GetClosestCreatureWithEntry(player, NPC_URBATAAR, 30.f))
+                    return false;
 
-                if (player->GetQuestStatus(QUEST_CHALLENGE_ACCEPTED) == QUEST_STATUS_INCOMPLETE)
+                player->SummonGameObject(NPC_URBATAAR, go->GetPositionX(), go->GetPositionY(), go->GetPositionZ(), 0, { }, 60 * IN_MILLISECONDS);
+
+                if (auto urbataar = player->SummonCreature(NPC_URBATAAR, 2110.05f, 1182.91f, 476.32f, 0, TEMPSUMMON_TIMED_DESPAWN, Milliseconds(120 * IN_MILLISECONDS)))
                 {
-                    if (GetClosestCreatureWithEntry(player, NPC_URBATAAR, 30.f))
-                        return false;
-
-                    player->SummonGameObject(NPC_URBATAAR, me->GetPositionX(), me->GetPositionY(), me->GetPositionZ(), 0, { }, 60 * IN_MILLISECONDS);
-
-                    if (auto urbataar = player->SummonCreature(NPC_URBATAAR, 2110.05f, 1182.91f, 476.32f, 0, TEMPSUMMON_TIMED_DESPAWN, Milliseconds(120 * IN_MILLISECONDS)))
-                    {
-                        urbataar->AI()->Talk(SAY_URBATAAR);
-                        urbataar->AI()->AttackStart(player);
-                    }
+                    urbataar->AI()->Talk(SAY_URBATAAR);
+                    urbataar->AI()->AttackStart(player);
                 }
-                return true;
-        
             }
-        };
-
-        GameObjectAI* GetAI(GameObject* go) const override
-        {
-            return new go_yaungol_bannerAI(go);
+            return true;
         }
 };
 
@@ -1275,49 +1251,32 @@ class npc_inkgill_dissenter : public CreatureScript
     public:
         npc_inkgill_dissenter() : CreatureScript("npc_inkgill_dissenter") { }
 
-        
-
-    
-        struct npc_inkgill_dissenterAI : public ScriptedAI
+        bool OnGossipHello(Player* player, Creature* creature) override
         {
-            npc_inkgill_dissenterAI(Creature* creature) : ScriptedAI(creature) { }
+            if (player->GetQuestStatus(QUEST_FREE_THE_DISSENTERS) == QUEST_STATUS_INCOMPLETE)
+                player->ADD_GOSSIP_ITEM(GOSSIP_ICON_CHAT, "There's still hope - Gorai is still alive, to the south. Go!", GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 1);
 
-            bool OnGossipHello(Player* player) override
-            {
+            player->SEND_GOSSIP_MENU(player->GetGossipTextId(creature), creature->GetGUID());
+            return true;
+        }
 
-                if (player->GetQuestStatus(QUEST_FREE_THE_DISSENTERS) == QUEST_STATUS_INCOMPLETE)
-                    player->ADD_GOSSIP_ITEM(GOSSIP_ICON_CHAT, "There's still hope - Gorai is still alive, to the south. Go!", GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 1);
-
-                player->SEND_GOSSIP_MENU(player->GetGossipTextId(me), me->GetGUID());
-                return true;
-        
-            }
-        
-            bool OnGossipSelect(Player* player, uint32 sender, uint32 action) override
-            {
-
-                        player->PlayerTalkClass->ClearMenus();
-
-                        if (action == GOSSIP_ACTION_INFO_DEF + 1)
-                        {
-                            player->KilledMonsterCredit(RESCUE_DISSENTER_KILL_CREDIT);
-                            me->RemoveFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP);
-                            me->AI()->Talk(0);
-                            me->DespawnOrUnsummon(3 * IN_MILLISECONDS);
-                            float x, y, z;
-                            me->GetClosePoint(x, y, z, me->GetObjectSize() / 3, 10.f);
-                            me->GetMotionMaster()->MovePoint(1, x, y, z);
-                            player->CLOSE_GOSSIP_MENU();
-                        }
-
-                        return false;
-        
-            }
-};
-
-        CreatureAI* GetAI(Creature* creature) const override
+        bool OnGossipSelect(Player* player, Creature* creature, uint32 /*sender*/, uint32 action) override
         {
-            return new npc_inkgill_dissenterAI(creature);
+            player->PlayerTalkClass->ClearMenus();
+
+            if (action == GOSSIP_ACTION_INFO_DEF + 1)
+            {
+                player->KilledMonsterCredit(RESCUE_DISSENTER_KILL_CREDIT);
+                creature->RemoveFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP);
+                creature->AI()->Talk(0);
+                creature->DespawnOrUnsummon(3 * IN_MILLISECONDS);
+                float x, y, z;
+                creature->GetClosePoint(x, y, z, creature->GetObjectSize() / 3, 10.f);
+                creature->GetMotionMaster()->MovePoint(1, x, y, z);
+                player->CLOSE_GOSSIP_MENU();
+            }
+
+            return false;
         }
 };
 
@@ -1326,9 +1285,46 @@ class npc_shado_pan_sentinel : public CreatureScript
     public:
         npc_shado_pan_sentinel() : CreatureScript("npc_shado_pan_sentinel") { }
 
-        
+        bool OnGossipHello(Player* player, Creature* creature) override
+        {
+            if (player->GetQuestStatus(QUEST_UNBELIEVABLE) == QUEST_STATUS_INCOMPLETE)
+                player->ADD_GOSSIP_ITEM_DB(GOSSIP_MENU_SENTINEL, 0, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 1);
 
-    
+            player->SEND_GOSSIP_MENU(player->GetGossipTextId(creature), creature->GetGUID());
+            return true;
+        }
+
+        bool OnGossipSelect(Player* player, Creature* creature, uint32 /*sender*/, uint32 action) override
+        {
+            player->PlayerTalkClass->ClearMenus();
+
+            if (action == GOSSIP_ACTION_INFO_DEF + 1)
+            {
+                player->CLOSE_GOSSIP_MENU();
+                creature->AI()->Talk(SAY_SENTINEL_1);
+                creature->HandleEmoteCommand(EMOTE_ONESHOT_POINT);
+
+                uint32 delay = 0;
+                creature->m_Events.Schedule(delay += 3000, [creature]()
+                {
+                    creature->AI()->Talk(SAY_SENTINEL_2);
+                    creature->HandleEmoteCommand(EMOTE_ONESHOT_SHOUT);
+                });
+
+                creature->m_Events.Schedule(delay += 5000, [creature]()
+                {
+                    creature->CastSpell(creature, SPELL_POSSESSED_BY_RAGE);
+                });
+
+                creature->m_Events.Schedule(delay += 1000, [creature, player]()
+                {
+                    creature->SetFaction(14);
+                    creature->Attack(player, true);
+                });
+            }
+
+            return false;
+        }
 
         struct npc_shado_pan_sentinelAI : public ScriptedAI
         {
@@ -1338,51 +1334,7 @@ class npc_shado_pan_sentinel : public CreatureScript
             {
                 me->SetFaction(me->GetCreatureTemplate()->faction);
             }
-                    bool OnGossipHello(Player* player) override
-            {
-
-                if (player->GetQuestStatus(QUEST_UNBELIEVABLE) == QUEST_STATUS_INCOMPLETE)
-                    player->ADD_GOSSIP_ITEM_DB(GOSSIP_MENU_SENTINEL, 0, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 1);
-
-                player->SEND_GOSSIP_MENU(player->GetGossipTextId(me), me->GetGUID());
-                return true;
-        
-            }
-        
-            bool OnGossipSelect(Player* player, uint32 sender, uint32 action) override
-            {
-
-                        player->PlayerTalkClass->ClearMenus();
-
-                        if (action == GOSSIP_ACTION_INFO_DEF + 1)
-                        {
-                            player->CLOSE_GOSSIP_MENU();
-                            me->AI()->Talk(SAY_SENTINEL_1);
-                            me->HandleEmoteCommand(EMOTE_ONESHOT_POINT);
-
-                            uint32 delay = 0;
-                            me->m_Events.Schedule(delay += 3000, [this]()
-                            {
-                                me->AI()->Talk(SAY_SENTINEL_2);
-                                me->HandleEmoteCommand(EMOTE_ONESHOT_SHOUT);
-                            });
-
-                            me->m_Events.Schedule(delay += 5000, [this]()
-                            {
-                                me->CastSpell(me, SPELL_POSSESSED_BY_RAGE);
-                            });
-
-                            me->m_Events.Schedule(delay += 1000, [this, player]()
-                            {
-                                me->SetFaction(14);
-                                me->Attack(player, true);
-                            });
-                        }
-
-                        return false;
-        
-            }
-};
+        };
 
         CreatureAI* GetAI(Creature* creature) const override
         {
@@ -1395,50 +1347,33 @@ class npc_lorewalker_cho_bashon : public CreatureScript
     public:
         npc_lorewalker_cho_bashon() : CreatureScript("npc_lorewalker_cho_bashon") { }
 
-    
-
-        
-        struct npc_lorewalker_cho_bashonAI : public ScriptedAI
+        bool OnGossipSelect(Player* player, Creature* creature, uint32 /*sender*/, uint32 action) override
         {
-            npc_lorewalker_cho_bashonAI(Creature* creature) : ScriptedAI(creature) { }
+            player->PlayerTalkClass->ClearMenus();
 
-            bool OnGossipHello(Player* player) override
+            if (action == GOSSIP_ACTION_INFO_DEF + 1)
             {
-
-                if (me->IsQuestGiver())
-                    player->PrepareQuestMenu(me->GetGUID());
-
-                if (player->GetQuestStatus(QUEST_TONGUE_OF_BASHON) != QUEST_STATUS_INCOMPLETE)
-                    return true;
-
-                player->ADD_GOSSIP_ITEM_DB(player->GetDefaultGossipMenuForSource(me), 0, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 1);
-
-                player->SEND_GOSSIP_MENU(player->GetGossipTextId(me), me->GetGUID());
-                return true;
-        
+                creature->CastSpell(player, SPELL_SUMMON_CHO_FORCE, true);
+                player->AddAura(SPELL_SUMMON_CHO, player);
             }
-        
-            bool OnGossipSelect(Player* player, uint32 sender, uint32 action) override
-            {
 
-                        player->PlayerTalkClass->ClearMenus();
+            player->CLOSE_GOSSIP_MENU();
 
-                        if (action == GOSSIP_ACTION_INFO_DEF + 1)
-                        {
-                            me->CastSpell(player, SPELL_SUMMON_CHO_FORCE, true);
-                            player->AddAura(SPELL_SUMMON_CHO, player);
-                        }
+            return true;
+        }
 
-                        player->CLOSE_GOSSIP_MENU();
-
-                        return true;
-        
-            }
-};
-
-        CreatureAI* GetAI(Creature* creature) const override
+        bool OnGossipHello(Player* player, Creature* creature) override
         {
-            return new npc_lorewalker_cho_bashonAI(creature);
+            if (creature->IsQuestGiver())
+                player->PrepareQuestMenu(creature->GetGUID());
+
+            if (player->GetQuestStatus(QUEST_TONGUE_OF_BASHON) != QUEST_STATUS_INCOMPLETE)
+                return false;
+
+            player->ADD_GOSSIP_ITEM_DB(player->GetDefaultGossipMenuForSource(creature), 0, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 1);
+
+            player->SEND_GOSSIP_MENU(player->GetGossipTextId(creature), creature->GetGUID());
+            return true;
         }
 };
 
@@ -1604,7 +1539,20 @@ class npc_master_hight : public CreatureScript
     public:
         npc_master_hight() : CreatureScript("npc_master_hight") { }
 
-        
+        bool OnQuestAccept(Player* player, Creature* creature, Quest const* quest) override
+        {
+            if (quest->GetQuestId() == QUEST_BEGIN_YOUR_TRAINING)
+            {
+                creature->AI()->Talk(SAY_INTRO);
+
+                if (Creature* initiate = player->FindNearestCreature(NPC_INITIATE_CHUANGE_SPAWN, 100.0f, true))
+                    player->CastSpell(initiate, SPELL_SUMMON_GUIDE_TOUR_FORCE, true);
+
+                player->AddAura(SPELL_SUMMON_GUIDE_TOUR, player);
+            }
+
+            return false;
+        }
 
         struct npc_master_hightAI : public ScriptedAI
         {
@@ -1613,22 +1561,6 @@ class npc_master_hight : public CreatureScript
             EventMap events;
 
             void IsSummonedBy(Unit* summoner) override { }
-                    void OnQuestAccept(Player* player, Quest const* quest) override
-            {
-
-                if (quest->GetQuestId() == QUEST_BEGIN_YOUR_TRAINING)
-                {
-                    Talk(SAY_INTRO);
-
-                    if (Creature* initiate = player->FindNearestCreature(NPC_INITIATE_CHUANGE_SPAWN, 100.0f, true))
-                        player->CastSpell(initiate, SPELL_SUMMON_GUIDE_TOUR_FORCE, true);
-
-                    player->AddAura(SPELL_SUMMON_GUIDE_TOUR, player);
-                }
-
-                return;
-        
-            }
         };
 
         CreatureAI* GetAI(Creature* creature) const override
@@ -1758,7 +1690,20 @@ class npc_xuen_celestial_experience : public CreatureScript
     public:
         npc_xuen_celestial_experience() : CreatureScript("npc_xuen_celestial_experience") { }
 
-        
+        bool OnGossipHello(Player* player, Creature* creature) override
+        {
+            if (creature->IsQuestGiver())
+                player->PrepareQuestMenu(creature->GetGUID());
+
+            if (!creature->GetDBTableGUIDLow() || (player->GetQuestStatus(QUEST_CELESTIAL_EXPERIENCE_A) != QUEST_STATUS_INCOMPLETE && player->GetQuestStatus(QUEST_CELESTIAL_EXPERIENCE_H) != QUEST_STATUS_INCOMPLETE))
+                return false;
+
+            player->KilledMonsterCredit(NPC_XUEN);
+            player->SummonCreature(NPC_XUEN, *creature, TEMPSUMMON_TIMED_DESPAWN, Milliseconds(300 * IN_MILLISECONDS));
+            player->SetPhaseMask(3, true);
+            player->CLOSE_GOSSIP_MENU();;
+            return true;
+        }
 
         struct npc_xuen_celestial_experienceAI : public ScriptedAI
         {
@@ -1959,22 +1904,6 @@ class npc_xuen_celestial_experience : public CreatureScript
                         break;
                 }
             }
-                    bool OnGossipHello(Player* player) override
-            {
-
-                if (me->IsQuestGiver())
-                    player->PrepareQuestMenu(me->GetGUID());
-
-                if (!me->GetDBTableGUIDLow() || (player->GetQuestStatus(QUEST_CELESTIAL_EXPERIENCE_A) != QUEST_STATUS_INCOMPLETE && player->GetQuestStatus(QUEST_CELESTIAL_EXPERIENCE_H) != QUEST_STATUS_INCOMPLETE))
-                    return false;
-
-                player->KilledMonsterCredit(NPC_XUEN);
-                player->SummonCreature(NPC_XUEN, *me, TEMPSUMMON_TIMED_DESPAWN, Milliseconds(300 * IN_MILLISECONDS));
-                player->SetPhaseMask(3, true);
-                player->CLOSE_GOSSIP_MENU();;
-                return true;
-        
-            }
         };
 
         CreatureAI* GetAI(Creature* creature) const override
@@ -2035,7 +1964,7 @@ struct celestial_experience_sha : public ScriptedAI
             me->RemoveChanneledCast(victimGUID);
     }
 
-    void SpellHit(WorldObject* caster, SpellInfo const* spell) override
+    void SpellHit(Unit* caster, SpellInfo const* spell) override
     {
         if (caster->ToPlayer() && (HasAnyControlEffects() || spell->HasEffect(SPELL_EFFECT_KNOCK_BACK)))
             me->RemoveChanneledCast(victimGUID);
@@ -2553,7 +2482,7 @@ struct hozen_grind_baseAI : public customCreatureAI
 
     void JustDied(Unit* killer) override
     {
-        if (killer && killer->ToPlayer() && roll_chance(10) && !killer->ToPlayer()->HasItemCount(ITEM_HOZEN_FUR_FUSE, 1) && killer->ToPlayer()->GetQuestStatus(QUEST_BOOM_BOOMS_FUSE) == QUEST_STATUS_NONE)
+        if (killer && killer->ToPlayer() && roll_chance_i(10) && !killer->ToPlayer()->HasItemCount(ITEM_HOZEN_FUR_FUSE, 1) && killer->ToPlayer()->GetQuestStatus(QUEST_BOOM_BOOMS_FUSE) == QUEST_STATUS_NONE)
             killer->ToPlayer()->AddItem(ITEM_HOZEN_FUR_FUSE, 1);
     }
 };
@@ -2633,201 +2562,6 @@ struct npc_broketooth_leaper : public hozen_grind_baseAI
     }
 };
 
-namespace DailyRepairs
-{
-    bool IsQuarry(uint32 entry)
-    {
-        return entry == 67436 || entry == 67438 || entry == 67439 || entry == 67498 || entry == 67508;
-    }
-
-    uint32 QuarryItem(uint32 entry)
-    {
-        if (entry == 67436) return 91834;
-        if (entry == 67438 || entry == 67498) return 91835;
-        return 91836;
-    }
-
-    bool Active(Player* player, uint32 quest)
-    {
-        return player && player->IsAlive() && player->GetQuestStatus(quest) == QUEST_STATUS_INCOMPLETE;
-    }
-}
-
-struct npc_daily_repair_targetAI : public ScriptedAI
-{
-    npc_daily_repair_targetAI(Creature* creature) : ScriptedAI(creature) { }
-    ObjectGuid captor;
-    uint32 releaseTimer = 0;
-
-    void Reset() override
-    {
-        captor = ObjectGuid::Empty;
-        releaseTimer = 0;
-        if (DailyRepairs::IsQuarry(me->GetEntry()))
-        {
-            me->SetFaction(14);
-            me->RemoveFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP | UNIT_NPC_FLAG_QUESTGIVER);
-            me->SetStandState(UNIT_STAND_STATE_STAND);
-            me->SetReactState(REACT_AGGRESSIVE);
-        }
-    }
-
-    ObjectGuid GetGUID(int32 = 0) const override { return captor; }
-
-    void DamageTaken(Unit* attacker, uint32& damage) override
-    {
-        if (!DailyRepairs::IsQuarry(me->GetEntry())) return;
-        if (captor) { damage = 0; return; }
-        Player* player = attacker ? attacker->GetCharmerOrOwnerPlayerOrPlayerItself() : nullptr;
-        if (!player || !me->HealthBelowPctDamaged(20, damage)) return;
-        damage = 0;
-        captor = player->GetGUID();
-        releaseTimer = 120000;
-        me->SetHealth(std::max(1u, me->CountPctFromMaxHealth(20)));
-        me->CombatStop(true);
-        me->GetThreatManager().RemoveMeFromThreatLists();
-        me->GetThreatManager().ClearAllThreat();
-        me->SetFaction(35);
-        me->SetReactState(REACT_PASSIVE);
-        me->SetStandState(UNIT_STAND_STATE_SIT);
-        me->SetFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP | UNIT_NPC_FLAG_QUESTGIVER);
-    }
-
-    void SpellHit(WorldObject* caster, SpellInfo const* spell) override
-    {
-        Player* player = caster ? caster->ToPlayer() : nullptr;
-        if (!player || !player->IsAlive() || !me->IsAlive()) return;
-        if (me->GetEntry() == 33308 && spell->Id == 62990 && DailyRepairs::Active(player, 13627) &&
-            player->HasItemCount(45046, 1) && !player->HasItemCount(45045, 12))
-        {
-            if (player->AddItem(45045, 2)) me->DespawnOrUnsummon();
-        }
-        else if (me->GetEntry() == 67285 && spell->Id == 135422 && DailyRepairs::Active(player, 32446) &&
-            player->HasItemCount(93180, 1) && !player->HasItemCount(93179, 6))
-        {
-            if (player->AddItem(93179, 1)) player->Kill(me);
-        }
-    }
-
-    bool OnGossipHello(Player* player) override
-    {
-        player->PlayerTalkClass->ClearMenus();
-        if (!player->IsAlive() || !me->IsWithinDistInMap(player, INTERACTION_DISTANCE)) return true;
-        uint32 entry = me->GetEntry();
-        if (DailyRepairs::IsQuarry(entry))
-        {
-            if (GetGUID() != player->GetGUID()) return true;
-            player->PrepareQuestMenu(me->GetGUID());
-            SendGossipMenuFor(player, DEFAULT_GOSSIP_MESSAGE, me->GetGUID());
-        }
-        else if (entry == 68700 && DailyRepairs::Active(player, 32156) && !player->HasItemCount(93009, 7))
-        {
-            if (player->AddItem(93009, 1)) me->DespawnOrUnsummon();
-        }
-        else if (DailyRepairs::Active(player, 32133))
-        {
-            uint32 spell = entry == 67742 ? 133536 : entry == 67743 ? 133543 : entry == 67744 ? 133544 : 0;
-            if (spell) player->CastSpell(player, spell, true);
-        }
-        if (DailyRepairs::Active(player, 32143))
-        {
-            uint32 spell = entry == 67544 ? 133245 : entry == 67546 ? 133257 : entry == 67547 ? 133337 : 0;
-            if (spell) player->CastSpell(player, spell, true);
-        }
-        return true;
-    }
-
-    void OnQuestAccept(Player* player, Quest const* quest) override
-    {
-        if (DailyRepairs::IsQuarry(me->GetEntry()) && GetGUID() == player->GetGUID() &&
-            quest->GetQuestId() >= 32181 && quest->GetQuestId() <= 32186)
-            me->DespawnOrUnsummon(1000);
-    }
-
-    void UpdateAI(uint32 diff) override
-    {
-        if (releaseTimer)
-        {
-            if (releaseTimer <= diff) me->DespawnOrUnsummon();
-            else releaseTimer -= diff;
-            return;
-        }
-        if (UpdateVictim()) DoMeleeAttackIfReady();
-    }
-};
-
-struct npc_daily_scoutAI : public ScriptedAI
-{
-    npc_daily_scoutAI(Creature* creature) : ScriptedAI(creature) { }
-    bool OnGossipHello(Player* player) override
-    {
-        if (me->IsWithinDistInMap(player, INTERACTION_DISTANCE))
-        {
-            if (me->GetEntry() == 67985 && DailyRepairs::Active(player, 32523))
-                player->KilledMonsterCredit(67985);
-            if (me->GetEntry() == 67998 && DailyRepairs::Active(player, 32567))
-                player->KilledMonsterCredit(67998);
-        }
-        player->PrepareGossipMenu(me, player->GetDefaultGossipMenuForSource(me));
-        player->SendPreparedGossip(me);
-        return true;
-    }
-};
-
-struct npc_daily_torch_keeperAI : public ScriptedAI
-{
-    npc_daily_torch_keeperAI(Creature* creature) : ScriptedAI(creature) { }
-    void OnQuestAccept(Player* player, Quest const* quest) override
-    {
-        if (quest->GetQuestId() == 31492) player->CastSpell(player, 126656, true);
-    }
-    bool OnGossipHello(Player* player) override
-    {
-        player->PlayerTalkClass->ClearMenus();
-        player->PrepareQuestMenu(me->GetGUID());
-        if (DailyRepairs::Active(player, 31492) && !player->IsMounted())
-            AddGossipItemFor(player, GOSSIP_ICON_CHAT, "I need another Torch of Strength.", GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF);
-        SendGossipMenuFor(player, DEFAULT_GOSSIP_MESSAGE, me->GetGUID());
-        return true;
-    }
-    bool OnGossipSelect(Player* player, uint32 /*menuId*/, uint32 action) override
-    {
-        CloseGossipMenuFor(player);
-        if (action == GOSSIP_ACTION_INFO_DEF &&
-            me->IsWithinDistInMap(player, INTERACTION_DISTANCE) && DailyRepairs::Active(player, 31492) && !player->IsMounted())
-            player->CastSpell(player, 126656, true);
-        return true;
-    }
-};
-
-struct go_daily_strong_brazierAI : public GameObjectAI
-{
-    go_daily_strong_brazierAI(GameObject* go) : GameObjectAI(go) { }
-    bool OnGossipHello(Player* player, bool /*isUse*/) override
-    {
-        if (me->IsWithinDistInMap(player, INTERACTION_DISTANCE) && DailyRepairs::Active(player, 31492) &&
-            player->HasAura(126656) && !player->IsMounted())
-            player->CastSpell(player, 131051, true);
-        return true;
-    }
-};
-
-class spell_daily_burn_out : public SpellScript
-{
-    PrepareSpellScript(spell_daily_burn_out);
-    void HandleAfterCast()
-    {
-        Player* player = GetCaster()->ToPlayer();
-        WorldLocation const* dest = GetExplTargetDest();
-        if (!DailyRepairs::Active(player, 32154) || !dest || !player->HasItemCount(93187, 1)) return;
-        for (uint32 entry : { 68784u, 68785u, 68786u })
-            if (Creature* marker = player->FindNearestCreature(entry, 60.0f, true))
-                if (marker->GetDistance(*dest) <= 12.0f)
-                    player->KilledMonsterCredit(entry);
-    }
-    void Register() override { AfterCast += SpellCastFn(spell_daily_burn_out::HandleAfterCast); }
-};
-
 void AddSC_kun_lai_summit()
 {
     new creature_script<npc_nessos_the_oracle>("npc_nessos_the_oracle");
@@ -2859,7 +2593,7 @@ void AddSC_kun_lai_summit()
     new creature_script<npc_varatus_the_conqueror>("npc_varatus_the_conqueror");
     new aura_script<spell_summ_lorewalker_cho_bashon>("spell_summ_lorewalker_cho_bashon");
     new aura_script<spell_celestial_experience_whirlwind_of_anger>("spell_celestial_experience_whirlwind_of_anger");
-    RegisterSpellScript(spell_celestial_experience_devastation);
+    new spell_script<spell_celestial_experience_devastation>("spell_celestial_experience_devastation");
     new scene_memory_wine();
     new creature_script<npc_kota_kon>("npc_kota_kon");
     new creature_script<npc_korda_torros>("npc_korda_torros");
@@ -2867,15 +2601,9 @@ void AddSC_kun_lai_summit()
     new creature_script<npc_scritch>("npc_scritch");
     new creature_script<npc_the_yowler>("npc_the_yowler");
     new creature_script<npc_kun_lai_grandpa_grumplefloot>("npc_kun_lai_grandpa_grumplefloot");
-    RegisterSpellScript(spell_kunlai_release_old_poot_poot);
+    new spell_script<spell_kunlai_release_old_poot_poot>("spell_kunlai_release_old_poot_poot");
     new creature_script<npc_kunlai_old_poof_poof>("npc_kunlai_old_poof_poof");
     new creature_script<npc_ooking_shaman>("npc_ooking_shaman");
     new creature_script<npc_silverback_piker>("npc_silverback_piker");
     new creature_script<npc_broketooth_leaper>("npc_broketooth_leaper");
-    // Daily repairs quest
-    RegisterCreatureAI(npc_daily_repair_targetAI);
-    RegisterCreatureAI(npc_daily_scoutAI);
-    RegisterCreatureAI(npc_daily_torch_keeperAI);
-    RegisterGameObjectAI(go_daily_strong_brazierAI);
-    RegisterSpellScript(spell_daily_burn_out);
 }

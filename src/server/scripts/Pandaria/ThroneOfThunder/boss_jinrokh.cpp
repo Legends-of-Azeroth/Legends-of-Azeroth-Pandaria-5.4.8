@@ -368,16 +368,12 @@ class boss_jinrokh : public CreatureScript
                 }
             }
 
-            void SpellHitTarget(WorldObject* target, const SpellInfo* spell) override
+            void SpellHitTarget(Unit* target, const SpellInfo* spell) override
             {
-                Unit* unitTarget = target ? target->ToUnit() : nullptr;
-                if (!unitTarget)
-                    return;
-
-                if (unitTarget && spell->Id == SPELL_THUNDERING_THROW_FORCED_PLAYER)
+                if (target && spell->Id == SPELL_THUNDERING_THROW_FORCED_PLAYER)
                 {
-                    if (me->GetThreatManager().GetThreat(unitTarget))
-                        me->GetThreatManager().ModifyThreatByPercent(unitTarget, -100);
+                    if (me->GetThreatManager().GetThreat(target))
+                        me->GetThreatManager().ModifyThreatByPercent(target, -100);
                 }
             }
 
@@ -952,7 +948,7 @@ class spell_lightning_storm : public AuraScript
     void OnTrigger(AuraEffect const* /*aurEff*/)
     {
         if (Unit* caster = GetCaster())
-            if (caster->GetMap()->IsHeroic() && roll_chance(85))
+            if (caster->GetMap()->IsHeroic() && roll_chance_i(85))
                 caster->CastSpell(caster, SPELL_LIGHTNING_STORM_SUMM, true);
     }
 

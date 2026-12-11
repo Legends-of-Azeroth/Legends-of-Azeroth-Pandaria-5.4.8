@@ -41,6 +41,9 @@
 
 uint32 WorldSession::AdjustClientMovementTime(uint32 time) const
 {
+    if (_isBot)
+        return GameTime::GetGameTimeMS();
+
     int64 movementTime = int64(time) + _timeSyncClockDelta;
     if (_timeSyncClockDelta == 0 || movementTime < 0 || movementTime > SI64LIT(0xFFFFFFFF))
     {
@@ -124,7 +127,7 @@ void WorldSession::HandleMoveWorldportAck()
 
     if (GetPlayer()->IsInWorld())
     {
-        TC_LOG_ERROR("network", "Player {} (GUID: {}) is still in world when teleported from map {} ({}) to new map {} ({})", GetPlayer()->GetName().c_str(), GetPlayer()->GetGUID().GetCounter(), oldMap->GetMapName(), oldMap->GetId(), newMap ? newMap->GetMapName() : "Unknown", loc.GetMapId());
+        TC_LOG_ERROR("network", "Player %s (GUID: %u) is still in world when teleported from map %s (%u) to new map %s (%u)", GetPlayer()->GetName().c_str(), GetPlayer()->GetGUID().GetCounter(), oldMap->GetMapName(), oldMap->GetId(), newMap ? newMap->GetMapName() : "Unknown", loc.GetMapId());
         oldMap->RemovePlayerFromMap(GetPlayer(), false);
     }
 
@@ -134,7 +137,7 @@ void WorldSession::HandleMoveWorldportAck()
     if (!newMap || !newMap->CanEnter(GetPlayer()))
     {
         GetPlayer()->SetrSemaphoreTeleportForcedFar(false);
-        TC_LOG_ERROR("network", "Map {} ({}) could not be created for player {} ({}), porting player to homebind", loc.GetMapId(), newMap ? newMap->GetMapName() : "Unknown", GetPlayer()->GetGUID().GetCounter(), GetPlayer()->GetName().c_str());
+        TC_LOG_ERROR("network", "Map %d (%s) could not be created for player %d (%s), porting player to homebind", loc.GetMapId(), newMap ? newMap->GetMapName() : "Unknown", GetPlayer()->GetGUID().GetCounter(), GetPlayer()->GetName().c_str());
         GetPlayer()->TeleportTo(GetPlayer()->m_homebindMapId, GetPlayer()->m_homebindX, GetPlayer()->m_homebindY, GetPlayer()->m_homebindZ, GetPlayer()->GetOrientation());
         return;
     }
@@ -150,14 +153,14 @@ void WorldSession::HandleMoveWorldportAck()
     bool invalidZ = false;
     if (GetPlayer()->GetPositionZ() > 500000.0f || GetPlayer()->GetPositionZ() <= -200000.0f)
     {
-        TC_LOG_ERROR("shitlog", "WorldSession::HandleMoveWorldportAckOpcode z coordinate fucked: {}, map {}, z {}\n", GetPlayerInfo().c_str(), newMap->GetId(), GetPlayer()->GetPositionZ());
+        TC_LOG_ERROR("shitlog", "WorldSession::HandleMoveWorldportAckOpcode z coordinate fucked: %s, map %u, z %f\n", GetPlayerInfo().c_str(), newMap->GetId(), GetPlayer()->GetPositionZ());
         invalidZ = true;
     }
 
     GetPlayer()->SendInitialPacketsBeforeAddToMap();
     if (invalidZ || !GetPlayer()->GetMap()->AddPlayerToMap(GetPlayer()))
     {
-        TC_LOG_ERROR("network", "WORLD: failed to teleport player {} ({}) to map {} ({}) because of unknown reason!",
+        TC_LOG_ERROR("network", "WORLD: failed to teleport player %s (%d) to map %d (%s) because of unknown reason!",
             GetPlayer()->GetName().c_str(), GetPlayer()->GetGUID().GetCounter(), loc.GetMapId(), newMap ? newMap->GetMapName() : "Unknown");
         GetPlayer()->ResetMap();
         GetPlayer()->SetMap(oldMap);
@@ -188,15 +191,44 @@ void WorldSession::HandleMoveWorldportAck()
     GetPlayer()->SendInitialPacketsAfterAddToMap();
 
     // flight fast teleport case
-    if (uint32 sourceNode = GetPlayer()->m_taxi.GetTaxiSource())
+    // #250: gate on IsInFlight(), not m_taxi.GetTaxiSource() - AC parity
+    // (azerothcore-wotlk src/server/game/Handlers/MovementHandler.cpp:218). The stale-bit shape of
+    // this bug is IsInFlight() true + m_taxi empty (an interrupted flight: group invite, group
+    // teleport, zone change, .summon). MoP's old source-node gate skipped the whole block for
+    // exactly that state, so the flight was never resumed and never cleaned up, and the
+    // UNIT_STATE_IN_FLIGHT bit (playerbot [PROBE] flags=taxi) stayed set for the rest of the session.
+    // #960: or a route without the flight state. On this core Unit::RemoveFromWorld clears the motion master at every far
+    // teleport (Unit.cpp, no such call on AC), so a cross-map taxi hop (TELE_TO_NOT_LEAVE_TAXI) arrives NOT in flight and
+    // was never resumed (36 of 36 hops in a 1 h run at 1000 bots ended "[TELEPORT] pos-mismatch ... corrected").
+    // Player::TeleportTo now drops a leftover route on every other teleport, so a route here is a hop's.
+    if (GetPlayer()->IsInFlight() || GetPlayer()->m_taxi.GetTaxiSource())
     {
-        if (!_player->InBattleground())
+        if (!GetPlayer()->InBattleground())
         {
-            GetPlayer()->ContinueTaxiFlight();
+            if (GetPlayer()->m_taxi.GetTaxiSource())
+            {
+                // short preparations to continue flight (AC:223-225, Initialize() == MoP's
+                // ContinueTaxiFlight(), which re-sends SMSG_FLIGHT to the client)
+                GetPlayer()->ContinueTaxiFlight();
+            }
+            else
+            {
+                // AC's non-BG branch re-initializes the top generator unconditionally. MoP cannot:
+                // ContinueTaxiFlight() early-returns on a zero source node, so with the source node
+                // already gone it would return and leave the bit set. Nothing to resume -> stop the
+                // flight properly, same as AC's stop-flight pair below.
+                GetPlayer()->GetMotionMaster()->MovementExpired();
+                GetPlayer()->CleanupAfterTaxiFlight();
+            }
             return;
         }
 
         // battleground state prepare, stop flight
+        // #250: AC:229 calls MovementExpired() first. Without it FlightPathMovementGenerator::
+        // DoFinalize never runs, and DoFinalize is the only thing that does
+        // ClearUnitState(UNIT_STATE_IN_FLIGHT) on this path - Player::CleanupAfterTaxiFlight()
+        // (Player.cpp:23562) only removes UNIT_FIELD_FLAGS, on both cores.
+        GetPlayer()->GetMotionMaster()->MovementExpired();
         GetPlayer()->CleanupAfterTaxiFlight();
     }
 
@@ -261,7 +293,7 @@ void WorldSession::HandleMoveTeleportAck(WorldPackets::Movement::MoveTeleportAck
     TC_LOG_DEBUG("network", "CMSG_MOVE_TELEPORT_ACK");
 
     TC_LOG_DEBUG("network", "Guid " UI64FMTD, uint64(packet.MoverGUID));
-    TC_LOG_DEBUG("network", "Flags {}, time {}", packet.Flags, packet.MoveTime/IN_MILLISECONDS);
+    TC_LOG_DEBUG("network", "Flags %u, time %u", packet.Flags, packet.MoveTime/IN_MILLISECONDS);
 
     Player* plMover = _player->m_mover->ToPlayer();
 
@@ -469,12 +501,12 @@ void WorldSession::HandleMovementOpcode(OpcodeClient opcode, MovementInfo& movem
     }
 }
 
-void WorldSession::HandleForceSpeedChangeAck(WorldPackets::Movement::MovementSpeedAck& packet)
+void WorldSession::HandleForceSpeedChangeAck(WorldPackets::Movement::MoveSpeedChangeAck& packet)
 {
     uint32 opcode = packet.GetOpcode();
 
     /* extract packet */
-    MovementInfo const& movementInfo = packet.Ack;
+    MovementInfo const& movementInfo = packet.Status;
 
     // now can skip not our packet
     if (_player->GetGUID() != movementInfo.guid)
@@ -512,7 +544,7 @@ void WorldSession::HandleForceSpeedChangeAck(WorldPackets::Movement::MovementSpe
         case CMSG_MOVE_FORCE_FLIGHT_BACK_SPEED_CHANGE_ACK: move_type = MOVE_FLIGHT_BACK; break;
         case CMSG_MOVE_FORCE_PITCH_RATE_CHANGE_ACK:        move_type = MOVE_PITCH_RATE;  break;
         default:
-            TC_LOG_ERROR("network", "WorldSession::HandleForceSpeedChangeAck: Unknown move type opcode: {}", opcode);
+            TC_LOG_ERROR("network", "WorldSession::HandleForceSpeedChangeAck: Unknown move type opcode: %u", opcode);
             return;
     }
 
@@ -529,20 +561,20 @@ void WorldSession::HandleForceSpeedChangeAck(WorldPackets::Movement::MovementSpe
     {
         if (_player->GetSpeed(move_type) > newspeed)         // must be greater - just correct
         {
-            TC_LOG_ERROR("network", "{}SpeedChange player {} is NOT correct (must be {} instead {}), force set to correct value",
+            TC_LOG_ERROR("network", "%sSpeedChange player %s is NOT correct (must be %f instead %f), force set to correct value",
                 move_type_name[move_type], _player->GetName().c_str(), _player->GetSpeed(move_type), newspeed);
             _player->SetSpeed(move_type, _player->GetSpeedRate(move_type), true);
         }
         else                                                // must be lesser - cheating
         {
-            TC_LOG_DEBUG("misc", "Player {} from account id {} kicked for incorrect speed (must be {} instead {})",
+            TC_LOG_DEBUG("misc", "Player %s from account id %u kicked for incorrect speed (must be %f instead %f)",
                 _player->GetName().c_str(), _player->GetSession()->GetAccountId(), _player->GetSpeed(move_type), newspeed);
             _player->GetSession()->KickPlayer();
         }
     }
 }
 
-void WorldSession::HandleSetActiveMoverOpcode(WorldPackets::Movement::SetActiveMover& packet)
+void WorldSession::HandleSetActiveMoverOpcode(WorldPackets::Movement::MoveSetActiveMover& packet)
 {
     TC_LOG_DEBUG("network", "WORLD: Recvd CMSG_SET_ACTIVE_MOVER");
 
@@ -563,7 +595,7 @@ void WorldSession::HandleMoveNotActiveMover(WorldPacket &recvData)
     _player->m_movementInfo = mi;
 }
 
-void WorldSession::HandleMountSpecialAnimOpcode(WorldPackets::Movement::MountSpecialAnim& /*packet*/)
+void WorldSession::HandleMountSpecialAnimOpcode(WorldPacket& /*recvData*/)
 {
     ObjectGuid guid = GetPlayer()->GetGUID();
 
@@ -595,7 +627,7 @@ void WorldSession::HandleMoveKnockBackAck(WorldPackets::Movement::MoveKnockBackA
 {
     TC_LOG_DEBUG("network", "CMSG_MOVE_KNOCK_BACK_ACK");
 
-    MovementInfo movementInfo = packet.Ack;
+    MovementInfo movementInfo = packet.Status;
 
     if (_player->m_mover->GetGUID() != movementInfo.guid)
         return;
@@ -632,9 +664,9 @@ void WorldSession::HandleSetCollisionHeightAck(WorldPackets::Movement::MoveSetCo
     TC_LOG_DEBUG("network", "CMSG_MOVE_SET_COLLISION_HEIGHT_ACK");
 }
 
-void WorldSession::HandleMovementForceAck(WorldPackets::Movement::MoveApplyMovementForceAck& packet)
+void WorldSession::HandleMovementForceAck(WorldPackets::Movement::MovementForceAck& packet)
 {
-    TC_LOG_DEBUG("network", "{}", packet.GetOpcode() == CMSG_MOVE_APPLY_MOVEMENT_FORCE_ACK ? "CMSG_MOVE_APPLY_MOVEMENT_FORCE_ACK" : "CMSG_MOVE_REMOVE_MOVEMENT_FORCE_ACK");
+    TC_LOG_DEBUG("network", "%s", packet.GetOpcode() == CMSG_MOVE_APPLY_MOVEMENT_FORCE_ACK ? "CMSG_MOVE_APPLY_MOVEMENT_FORCE_ACK" : "CMSG_MOVE_REMOVE_MOVEMENT_FORCE_ACK");
 }
 
 void WorldSession::HandleMoveSetCanTurnWhileFallingAck(WorldPackets::Movement::MoveSetCanTurnWhileFallingAck& /*packet*/)

@@ -21,8 +21,6 @@
 #include "Creature.h"
 #include "Optional.h"
 #include "UnitAI.h"
-
-class AuraApplication;
 #include "Common.h"
 #include "Duration.h"
 #include <vector>
@@ -112,6 +110,12 @@ class TC_GAME_API CreatureAI : public UnitAI
         // Distract creature, if player gets too close while stealthed/prowling
         void TriggerAlert(Unit const* who) const;
 
+        // Periodic melee repositioning, called from Creature::Update
+        void MoveCircleChecks();
+        void MoveBackwardsChecks();
+        // False when the script turned combat movement off (AC keeps this flag on the creature)
+        virtual bool IsCombatMovementAllowed() const { return true; }
+
         bool CanSeeEvenInPassiveMode() { return m_canSeeEvenInPassiveMode; }
         void SetCanSeeEvenInPassiveMode(bool canSeeEvenInPassiveMode) { m_canSeeEvenInPassiveMode = canSeeEvenInPassiveMode; }
         
@@ -157,20 +161,13 @@ class TC_GAME_API CreatureAI : public UnitAI
         virtual void SummonedCreatureDies(Creature* /*summon*/, Unit* /*killer*/) { }
 
         // Called when hit by a spell
-        virtual void SpellHit(WorldObject* /*caster*/, SpellInfo const* /*spell*/) { }
+        virtual void SpellHit(Unit* /*caster*/, SpellInfo const* /*spell*/) { }
 
         // Called when spell hits a target
-        virtual void SpellHitTarget(WorldObject* /*target*/, SpellInfo const* /*spell*/) { }
+        virtual void SpellHitTarget(Unit* /*target*/, SpellInfo const* /*spell*/) { }
 
         // Called after spell is casted
         virtual void SpellCasted(Spell const* spell) { }
-
-        virtual void OnSpellCast(SpellInfo const* /*spell*/) { }
-        virtual void OnSpellFailed(SpellInfo const* /*spell*/) { }
-        virtual void OnSpellStart(SpellInfo const* /*spell*/) { }
-        virtual void OnChannelFinished(SpellInfo const* /*spell*/) { }
-        virtual void OnAuraApplied(AuraApplication const* /*aurApp*/) { }
-        virtual void OnAuraRemoved(AuraApplication const* /*aurApp*/) { }
 
         // Called when spellcast was interrupted for any reason
         virtual void CastInterrupted(SpellInfo const* /*spell*/) {}
@@ -292,13 +289,6 @@ class TC_GAME_API CreatureAI : public UnitAI
         void EngagementStart(Unit* who);
         void EngagementOver();
 
-    public:
-        // The creature just entered combat (Unit::SetInCombatState): tells the script that the fight starts,
-        // unless EngagementStart did so for this same pull
-        void EngageFromCombatState(Unit* who);
-
-    protected:
-
         bool _EnterEvadeMode(EvadeReason why = EVADE_REASON_OTHER);
 
         CreatureBoundary const* _boundary;
@@ -308,7 +298,6 @@ class TC_GAME_API CreatureAI : public UnitAI
         bool m_MoveInLineOfSight_locked;
         bool m_canSeeEvenInPassiveMode;
         bool _isEngaged;
-        uint32 _engagedAt = 0;   // when the script was last told that a fight starts
 };
 
 enum Permitions

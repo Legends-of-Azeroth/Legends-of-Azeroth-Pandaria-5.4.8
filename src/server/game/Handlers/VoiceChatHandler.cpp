@@ -20,20 +20,21 @@
 #include "WorldSession.h"
 #include "Opcodes.h"
 #include "Log.h"
-#include "VoiceChatPackets.h"
 
-void WorldSession::HandleVoiceSessionEnableOpcode(WorldPackets::VoiceChat::VoiceSessionEnable& packet)
+void WorldSession::HandleVoiceSessionEnableOpcode(WorldPacket& recvData)
 {
     TC_LOG_DEBUG("network", "WORLD: CMSG_VOICE_SESSION_ENABLE");
-    bool isVoiceEnabled = packet.IsVoiceEnabled;
-    bool isMicrophoneEnabled = packet.IsMicrophoneEnabled;
+    bool isVoiceEnabled, isMicrophoneEnabled;
+    isVoiceEnabled = recvData.ReadBit();
+    isMicrophoneEnabled = recvData.ReadBit();
 }
 
-void WorldSession::HandleChannelVoiceOnOpcode(WorldPackets::Channel::ChannelVoiceOn& packet)
+void WorldSession::HandleChannelVoiceOnOpcode(WorldPacket& recvData)
 {
     TC_LOG_DEBUG("network", "WORLD: CMSG_CHANNEL_VOICE_ON");
     // Enable Voice button in channel context menu
-    //channel->EnableVoice(packet.GetOpcode() == CMSG_CHANNEL_VOICE_ON);
+    recvData.ReadString(recvData.ReadBits(8));
+    //channel->EnableVoice(recvData.GetOpcode() == CMSG_CHANNEL_VOICE_ON);
 }
 
 void WorldSession::HandleSetActiveVoiceChannel(WorldPacket& recvData)

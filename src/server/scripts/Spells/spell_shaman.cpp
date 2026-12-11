@@ -179,49 +179,71 @@ enum
 };
 
 // Hex - 51514
-class spell_sha_hex : public AuraScript
+class spell_sha_hex : public SpellScriptLoader
 {
-    PrepareAuraScript(spell_sha_hex);
+    public:
+        spell_sha_hex() : SpellScriptLoader("spell_sha_hex") { }
 
-    void OnApply(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
-    {
-        if (Unit* target = GetTarget())
+        class spell_sha_hex_AuraScript : public AuraScript
         {
-            if (target->IsMounted())
+            PrepareAuraScript(spell_sha_hex_AuraScript);
+
+            void OnApply(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
             {
-                target->Dismount();
-                target->RemoveAurasByType(SPELL_AURA_MOUNTED);
+                if (Unit* target = GetTarget())
+                {
+                    if (target->IsMounted())
+                    {
+                        target->Dismount();
+                        target->RemoveAurasByType(SPELL_AURA_MOUNTED);
+                    }
+
+                    if (target->HasUnitState(UNIT_STATE_CASTING))
+                    {
+                        target->InterruptSpell(CURRENT_GENERIC_SPELL);
+                        target->InterruptSpell(CURRENT_CHANNELED_SPELL);
+                    }
+                }
             }
 
-            if (target->HasUnitState(UNIT_STATE_CASTING))
+            void Register() override
             {
-                target->InterruptSpell(CURRENT_GENERIC_SPELL);
-                target->InterruptSpell(CURRENT_CHANNELED_SPELL);
+                OnEffectApply += AuraEffectApplyFn(spell_sha_hex_AuraScript::OnApply, EFFECT_0, SPELL_AURA_TRANSFORM, AURA_EFFECT_HANDLE_REAL);
             }
+        };
+
+        AuraScript* GetAuraScript() const override
+        {
+            return new spell_sha_hex_AuraScript();
         }
-    }
-
-    void Register() override
-    {
-        OnEffectApply += AuraEffectApplyFn(spell_sha_hex::OnApply, EFFECT_0, SPELL_AURA_TRANSFORM, AURA_EFFECT_HANDLE_REAL);
-    }
 };
 
 // Prowl - 113289
-class spell_sha_prowl : public SpellScript
+class spell_sha_prowl : public SpellScriptLoader
 {
-    PrepareSpellScript(spell_sha_prowl);
+    public:
+        spell_sha_prowl() : SpellScriptLoader("spell_sha_prowl") { }
 
-    void HandleOnHit()
-    {
-        if (Player* _player = GetCaster()->ToPlayer())
-            _player->CastSpell(_player, SPELL_SHA_GHOST_WOLF, true);
-    }
+        class spell_sha_prowl_SpellScript : public SpellScript
+        {
+            PrepareSpellScript(spell_sha_prowl_SpellScript);
 
-    void Register() override
-    {
-        OnHit += SpellHitFn(spell_sha_prowl::HandleOnHit);
-    }
+            void HandleOnHit()
+            {
+                if (Player* _player = GetCaster()->ToPlayer())
+                    _player->CastSpell(_player, SPELL_SHA_GHOST_WOLF, true);
+            }
+
+            void Register() override
+            {
+                OnHit += SpellHitFn(spell_sha_prowl_SpellScript::HandleOnHit);
+            }
+        };
+
+        SpellScript* GetSpellScript() const override
+        {
+            return new spell_sha_prowl_SpellScript();
+        }
 };
 
 // 30823 - Shamanistic Rage
@@ -248,88 +270,121 @@ class spell_sha_glyph_of_shamanistic_rage : public SpellScript
 
 // Called by Ghost Wolf - 2645
 // Glyph of Lakestrider - 55448
-class spell_sha_glyph_of_lakestrider : public SpellScript
+class spell_sha_glyph_of_lakestrider : public SpellScriptLoader
 {
-    PrepareSpellScript(spell_sha_glyph_of_lakestrider);
+    public:
+        spell_sha_glyph_of_lakestrider() : SpellScriptLoader("spell_sha_glyph_of_lakestrider") { }
 
-    void HandleOnHit()
-    {
-        if (Player* _player = GetCaster()->ToPlayer())
-            if (_player->HasAura(SPELL_SHA_GLYPH_OF_LAKESTRIDER))
-                _player->CastSpell(_player, SPELL_SHA_WATER_WALKING, true);
-    }
+        class spell_sha_glyph_of_lakestrider_SpellScript : public SpellScript
+        {
+            PrepareSpellScript(spell_sha_glyph_of_lakestrider_SpellScript);
 
-    void Register() override
-    {
-        OnHit += SpellHitFn(spell_sha_glyph_of_lakestrider::HandleOnHit);
-    }
+            void HandleOnHit()
+            {
+                if (Player* _player = GetCaster()->ToPlayer())
+                    if (_player->HasAura(SPELL_SHA_GLYPH_OF_LAKESTRIDER))
+                        _player->CastSpell(_player, SPELL_SHA_WATER_WALKING, true);
+            }
+
+            void Register() override
+            {
+                OnHit += SpellHitFn(spell_sha_glyph_of_lakestrider_SpellScript::HandleOnHit);
+            }
+        };
+
+        SpellScript* GetSpellScript() const override
+        {
+            return new spell_sha_glyph_of_lakestrider_SpellScript();
+        }
 };
 
 // Mail Specialization - 86529
-class spell_sha_mail_specialization : public AuraScript
+class spell_sha_mail_specialization : public SpellScriptLoader
 {
-    PrepareAuraScript(spell_sha_mail_specialization);
+    public:
+        spell_sha_mail_specialization() : SpellScriptLoader("spell_sha_mail_specialization") { }
 
-    void OnApply(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
-    {
-        if (!GetCaster())
-            return;
-
-        if (Player* _player = GetCaster()->ToPlayer())
+        class spell_sha_mail_specialization_AuraScript : public AuraScript
         {
-            if (_player->GetTalentSpecialization() == SPEC_SHAMAN_ELEMENTAL
-                    || _player->GetTalentSpecialization() == SPEC_SHAMAN_RESTORATION)
-                _player->CastSpell(_player, SPELL_SHA_MAIL_SPECIALISATION_INT, true);
-            else if (_player->GetTalentSpecialization() == SPEC_SHAMAN_ENHANCEMENT)
-                _player->CastSpell(_player, SPELL_SHA_MAIL_SPECIALIZATION_AGI, true);
-        }
-    }
+            PrepareAuraScript(spell_sha_mail_specialization_AuraScript);
 
-    void OnRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
-    {
-        if (!GetCaster())
-            return;
+            void OnApply(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+            {
+                if (!GetCaster())
+                    return;
 
-        if (Player* _player = GetCaster()->ToPlayer())
+                if (Player* _player = GetCaster()->ToPlayer())
+                {
+                    if (_player->GetTalentSpecialization() == SPEC_SHAMAN_ELEMENTAL
+                            || _player->GetTalentSpecialization() == SPEC_SHAMAN_RESTORATION)
+                        _player->CastSpell(_player, SPELL_SHA_MAIL_SPECIALISATION_INT, true);
+                    else if (_player->GetTalentSpecialization() == SPEC_SHAMAN_ENHANCEMENT)
+                        _player->CastSpell(_player, SPELL_SHA_MAIL_SPECIALIZATION_AGI, true);
+                }
+            }
+
+            void OnRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+            {
+                if (!GetCaster())
+                    return;
+
+                if (Player* _player = GetCaster()->ToPlayer())
+                {
+                    if (_player->HasAura(SPELL_SHA_MAIL_SPECIALISATION_INT))
+                        _player->RemoveAura(SPELL_SHA_MAIL_SPECIALISATION_INT);
+                    else if (_player->HasAura(SPELL_SHA_MAIL_SPECIALIZATION_AGI))
+                        _player->RemoveAura(SPELL_SHA_MAIL_SPECIALIZATION_AGI);
+                }
+            }
+
+            void Register() override
+            {
+                AfterEffectApply += AuraEffectApplyFn(spell_sha_mail_specialization_AuraScript::OnApply, EFFECT_0, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL);
+                AfterEffectRemove += AuraEffectRemoveFn(spell_sha_mail_specialization_AuraScript::OnRemove, EFFECT_0, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL);
+            }
+        };
+
+        AuraScript* GetAuraScript() const override
         {
-            if (_player->HasAura(SPELL_SHA_MAIL_SPECIALISATION_INT))
-                _player->RemoveAura(SPELL_SHA_MAIL_SPECIALISATION_INT);
-            else if (_player->HasAura(SPELL_SHA_MAIL_SPECIALIZATION_AGI))
-                _player->RemoveAura(SPELL_SHA_MAIL_SPECIALIZATION_AGI);
+            return new spell_sha_mail_specialization_AuraScript();
         }
-    }
-
-    void Register() override
-    {
-        AfterEffectApply += AuraEffectApplyFn(spell_sha_mail_specialization::OnApply, EFFECT_0, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL);
-        AfterEffectRemove += AuraEffectRemoveFn(spell_sha_mail_specialization::OnRemove, EFFECT_0, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL);
-    }
 };
 
 // Frost Shock - 8056
-class spell_sha_frozen_power : public SpellScript
+class spell_sha_frozen_power : public SpellScriptLoader
 {
-    PrepareSpellScript(spell_sha_frozen_power);
+    public:
+        spell_sha_frozen_power() : SpellScriptLoader("spell_sha_frozen_power") { }
 
-    bool Validate(SpellInfo const* /*spellInfo*/) override
-    {
-        if (!sSpellMgr->GetSpellInfo(8056))
-            return false;
-        return true;
-    }
+        class spell_sha_frozen_power_SpellScript : public SpellScript
+        {
+            PrepareSpellScript(spell_sha_frozen_power_SpellScript);
 
-    void HandleAfterHit()
-    {
-        if (Player* _player = GetCaster()->ToPlayer())
-            if (Unit* target = GetHitUnit())
-                if (_player->HasAura(SPELL_SHA_FROZEN_POWER))
-                    _player->CastSpell(target, SPELL_SHA_FROST_SHOCK_FREEZE, true);
-    }
+            bool Validate(SpellInfo const* /*spellInfo*/) override
+            {
+                if (!sSpellMgr->GetSpellInfo(8056))
+                    return false;
+                return true;
+            }
 
-    void Register() override
-    {
-        AfterHit += SpellHitFn(spell_sha_frozen_power::HandleAfterHit);
-    }
+            void HandleAfterHit()
+            {
+                if (Player* _player = GetCaster()->ToPlayer())
+                    if (Unit* target = GetHitUnit())
+                        if (_player->HasAura(SPELL_SHA_FROZEN_POWER))
+                            _player->CastSpell(target, SPELL_SHA_FROST_SHOCK_FREEZE, true);
+            }
+
+            void Register() override
+            {
+                AfterHit += SpellHitFn(spell_sha_frozen_power_SpellScript::HandleAfterHit);
+            }
+        };
+
+        SpellScript* GetSpellScript() const override
+        {
+            return new spell_sha_frozen_power_SpellScript();
+        }
 };
 
 static void UnleashElemts(Player* player, uint32 enchantment, Unit* target)
@@ -660,103 +715,136 @@ class spell_sha_lava_surge_cooldown_fix : public SpellScript
 };
 
 // Elemental Blast - 117014
-class spell_sha_elemental_blast : public SpellScript
+class spell_sha_elemental_blast : public SpellScriptLoader
 {
-    PrepareSpellScript(spell_sha_elemental_blast);
+    public:
+        spell_sha_elemental_blast() : SpellScriptLoader("spell_sha_elemental_blast") { }
 
-    bool Validate(SpellInfo const* /*spellInfo*/) override
-    {
-        if (!sSpellMgr->GetSpellInfo(SPELL_SHA_ELEMENTAL_BLAST))
-            return false;
-        return true;
-    }
-
-    void HandleAfterCast()
-    {
-        if (Player* _player = GetCaster()->ToPlayer())
+        class spell_sha_elemental_blast_SpellScript : public SpellScript
         {
-            _player->CastSpell(_player, SPELL_SHA_ELEMENTAL_BLAST_RATING_BONUS, true);
+            PrepareSpellScript(spell_sha_elemental_blast_SpellScript);
 
-            if (Aura* const aura = _player->GetAura(SPELL_SHA_ELEMENTAL_BLAST_RATING_BONUS, _player->GetGUID()))
+            bool Validate(SpellInfo const* /*spellInfo*/) override
             {
-                uint32 randomEffect = 0;
+                if (!sSpellMgr->GetSpellInfo(SPELL_SHA_ELEMENTAL_BLAST))
+                    return false;
+                return true;
+            }
 
-                if (_player->GetTalentSpecialization() == SPEC_SHAMAN_ENHANCEMENT)
-                    randomEffect = urand(0, 3);
-                else
-                    randomEffect = urand(0, 2);
-
-                // Iterate over all aura effects
-                for (int i = 0; i < 4; ++i)
+            void HandleAfterCast()
+            {
+                if (Player* _player = GetCaster()->ToPlayer())
                 {
-                    if (i == randomEffect)
-                        aura->GetEffect(i)->ChangeAmount(3500);
-                    else
+                    _player->CastSpell(_player, SPELL_SHA_ELEMENTAL_BLAST_RATING_BONUS, true);
+
+                    if (Aura* const aura = _player->GetAura(SPELL_SHA_ELEMENTAL_BLAST_RATING_BONUS, _player->GetGUID()))
                     {
-                        aura->GetEffect(i)->ChangeAmount(0);
+                        uint32 randomEffect = 0;
+
+                        if (_player->GetTalentSpecialization() == SPEC_SHAMAN_ENHANCEMENT)
+                            randomEffect = urand(0, 3);
+                        else
+                            randomEffect = urand(0, 2);
+
+                        // Iterate over all aura effects
+                        for (int i = 0; i < 4; ++i)
+                        {
+                            if (i == randomEffect)
+                                aura->GetEffect(i)->ChangeAmount(3500);
+                            else
+                            {
+                                aura->GetEffect(i)->ChangeAmount(0);
+                            }
+                        }
+                    }
+
+                    if (Unit* target = GetExplTargetUnit())
+                    {
+                        _player->CastSpell(target, SPELL_SHA_ELEMENTAL_BLAST_FROST_VISUAL, true);
+                        _player->CastSpell(target, SPELL_SHA_ELEMENTAL_BLAST_NATURE_VISUAL, true);
                     }
                 }
             }
 
-            if (Unit* target = GetExplTargetUnit())
+            void Register() override
             {
-                _player->CastSpell(target, SPELL_SHA_ELEMENTAL_BLAST_FROST_VISUAL, true);
-                _player->CastSpell(target, SPELL_SHA_ELEMENTAL_BLAST_NATURE_VISUAL, true);
+                AfterCast += SpellCastFn(spell_sha_elemental_blast_SpellScript::HandleAfterCast);
             }
-        }
-    }
+        };
 
-    void Register() override
-    {
-        AfterCast += SpellCastFn(spell_sha_elemental_blast::HandleAfterCast);
-    }
+        SpellScript* GetSpellScript() const override
+        {
+            return new spell_sha_elemental_blast_SpellScript();
+        }
 };
 
 // Earthquake : Ticks - 77478
-class spell_sha_earthquake_tick : public SpellScript
+class spell_sha_earthquake_tick : public SpellScriptLoader
 {
-    PrepareSpellScript(spell_sha_earthquake_tick);
+    public:
+        spell_sha_earthquake_tick() : SpellScriptLoader("spell_sha_earthquake_tick") { }
 
-    bool Validate(SpellInfo const* /*spellInfo*/) override
-    {
-        if (!sSpellMgr->GetSpellInfo(SPELL_SHA_EARTHQUAKE_TICK))
-            return false;
-        return true;
-    }
+        class spell_sha_earthquake_tick_SpellScript : public SpellScript
+        {
+            PrepareSpellScript(spell_sha_earthquake_tick_SpellScript);
 
-    void HandleOnHit()
-    {
-        // With a 10% chance of knocking down affected targets
-        if (Player* _player = GetCaster()->ToPlayer())
-            if (Unit* target = GetHitUnit())
-                if (roll_chance(10))
-                    _player->CastSpell(target, SPELL_SHA_EARTHQUAKE_KNOCKING_DOWN, true);
-    }
+            bool Validate(SpellInfo const* /*spellInfo*/) override
+            {
+                if (!sSpellMgr->GetSpellInfo(SPELL_SHA_EARTHQUAKE_TICK))
+                    return false;
+                return true;
+            }
 
-    void Register() override
-    {
-        OnHit += SpellHitFn(spell_sha_earthquake_tick::HandleOnHit);
-    }
+            void HandleOnHit()
+            {
+                // With a 10% chance of knocking down affected targets
+                if (Player* _player = GetCaster()->ToPlayer())
+                    if (Unit* target = GetHitUnit())
+                        if (roll_chance_i(10))
+                            _player->CastSpell(target, SPELL_SHA_EARTHQUAKE_KNOCKING_DOWN, true);
+            }
+
+            void Register() override
+            {
+                OnHit += SpellHitFn(spell_sha_earthquake_tick_SpellScript::HandleOnHit);
+            }
+        };
+
+        SpellScript* GetSpellScript() const override
+        {
+            return new spell_sha_earthquake_tick_SpellScript();
+        }
 };
 
 // Earthquake - 61882
-class spell_sha_earthquake : public AuraScript
+class spell_sha_earthquake : public SpellScriptLoader
 {
-    PrepareAuraScript(spell_sha_earthquake);
+    public:
+        spell_sha_earthquake() : SpellScriptLoader("spell_sha_earthquake") { }
 
-    void OnTick(AuraEffect const* /*aurEff*/)
-    {
-        if (!GetCaster())
-            return;
+        class spell_sha_earthquake_AuraScript : public AuraScript
+        {
+            PrepareAuraScript(spell_sha_earthquake_AuraScript);
 
-        if (DynamicObject* dynObj = GetCaster()->GetDynObject(SPELL_SHA_EARTHQUAKE))
-            GetCaster()->CastSpell(dynObj->GetPositionX(), dynObj->GetPositionY(), dynObj->GetPositionZ(), SPELL_SHA_EARTHQUAKE_TICK, true);
-    }
+            void OnTick(AuraEffect const* /*aurEff*/)
+            {
+                if (!GetCaster())
+                    return;
 
-    void Register() override
-    {
-        OnEffectPeriodic += AuraEffectPeriodicFn(spell_sha_earthquake::OnTick, EFFECT_1, SPELL_AURA_PERIODIC_DUMMY);
-    }
+                if (DynamicObject* dynObj = GetCaster()->GetDynObject(SPELL_SHA_EARTHQUAKE))
+                    GetCaster()->CastSpell(dynObj->GetPositionX(), dynObj->GetPositionY(), dynObj->GetPositionZ(), SPELL_SHA_EARTHQUAKE_TICK, true);
+            }
+
+            void Register() override
+            {
+                OnEffectPeriodic += AuraEffectPeriodicFn(spell_sha_earthquake_AuraScript::OnTick, EFFECT_1, SPELL_AURA_PERIODIC_DUMMY);
+            }
+        };
+
+        AuraScript* GetAuraScript() const override
+        {
+            return new spell_sha_earthquake_AuraScript();
+        }
 };
 
 // 73920 - Healing Rain
@@ -840,63 +928,74 @@ class spell_sha_healing_rain_aura : public AuraScript
 };
 
 // Ascendance - 114049
-class spell_sha_ascendance : public SpellScript
+class spell_sha_ascendance : public SpellScriptLoader
 {
-    PrepareSpellScript(spell_sha_ascendance);
+    public:
+        spell_sha_ascendance() : SpellScriptLoader("spell_sha_ascendance") { }
 
-    bool Validate(SpellInfo const* /*spellInfo*/) override
-    {
-        if (!sSpellMgr->GetSpellInfo(SPELL_SHA_ASCENDANCE))
-            return false;
-        return true;
-    }
-
-    SpellCastResult CheckCast()
-    {
-        if (Player* _player = GetCaster()->ToPlayer())
+        class spell_sha_ascendance_SpellScript : public SpellScript
         {
-            if (_player->GetTalentSpecialization() == SPEC_NONE)
+            PrepareSpellScript(spell_sha_ascendance_SpellScript);
+
+            bool Validate(SpellInfo const* /*spellInfo*/) override
             {
-                SetCustomCastResultMessage(SPELL_CUSTOM_ERROR_MUST_SELECT_TALENT_SPECIAL);
-                return SPELL_FAILED_CUSTOM_ERROR;
+                if (!sSpellMgr->GetSpellInfo(SPELL_SHA_ASCENDANCE))
+                    return false;
+                return true;
             }
 
-            return SPELL_CAST_OK;
-        }
-
-        return SPELL_CAST_OK;
-    }
-
-    void HandleAfterCast()
-    {
-        if (Player* _player = GetCaster()->ToPlayer())
-        {
-            switch(_player->GetTalentSpecialization())
+            SpellCastResult CheckCast()
             {
-                case SPEC_SHAMAN_ELEMENTAL:
-                    // Remove current spell cooldown
-                    _player->RemoveSpellCooldown(51505, true);
-                    _player->CastSpell(_player, SPELL_SHA_ASCENDANCE_ELEMENTAL, true);
-                    break;
-                case SPEC_SHAMAN_ENHANCEMENT:
-                    _player->RemoveSpellCooldown(SPELL_SHA_STORMSTRIKE, true);
-                    _player->RemoveSpellCooldown(115356, true);
-                    _player->CastSpell(_player, SPELL_SHA_ASCENDANCE_ENHANCED, true);
-                    break;
-                case SPEC_SHAMAN_RESTORATION:
-                    _player->CastSpell(_player, SPELL_SHA_ASCENDANCE_RESTORATION, true);
-                    break;
-                default:
-                    break;
-            }
-        }
-    }
+                if (Player* _player = GetCaster()->ToPlayer())
+                {
+                    if (_player->GetTalentSpecialization() == SPEC_NONE)
+                    {
+                        SetCustomCastResultMessage(SPELL_CUSTOM_ERROR_MUST_SELECT_TALENT_SPECIAL);
+                        return SPELL_FAILED_CUSTOM_ERROR;
+                    }
 
-    void Register() override
-    {
-        OnCheckCast += SpellCheckCastFn(spell_sha_ascendance::CheckCast);
-        AfterCast += SpellCastFn(spell_sha_ascendance::HandleAfterCast);
-    }
+                    return SPELL_CAST_OK;
+                }
+
+                return SPELL_CAST_OK;
+            }
+
+            void HandleAfterCast()
+            {
+                if (Player* _player = GetCaster()->ToPlayer())
+                {
+                    switch(_player->GetTalentSpecialization())
+                    {
+                        case SPEC_SHAMAN_ELEMENTAL:
+                            // Remove current spell cooldown
+                            _player->RemoveSpellCooldown(51505, true);
+                            _player->CastSpell(_player, SPELL_SHA_ASCENDANCE_ELEMENTAL, true);
+                            break;
+                        case SPEC_SHAMAN_ENHANCEMENT:
+                            _player->RemoveSpellCooldown(SPELL_SHA_STORMSTRIKE, true);
+                            _player->RemoveSpellCooldown(115356, true);
+                            _player->CastSpell(_player, SPELL_SHA_ASCENDANCE_ENHANCED, true);
+                            break;
+                        case SPEC_SHAMAN_RESTORATION:
+                            _player->CastSpell(_player, SPELL_SHA_ASCENDANCE_RESTORATION, true);
+                            break;
+                        default:
+                            break;
+                    }
+                }
+            }
+
+            void Register() override
+            {
+                OnCheckCast += SpellCheckCastFn(spell_sha_ascendance_SpellScript::CheckCast);
+                AfterCast += SpellCastFn(spell_sha_ascendance_SpellScript::HandleAfterCast);
+            }
+        };
+
+        SpellScript* GetSpellScript() const override
+        {
+            return new spell_sha_ascendance_SpellScript();
+        }
 };
 
 class EarthenPowerTargetSelector
@@ -917,52 +1016,71 @@ class EarthenPowerTargetSelector
 };
 
 // Lava Burst - 51505
-class spell_sha_lava_burst : public SpellScript
+class spell_sha_lava_burst : public SpellScriptLoader
 {
-    PrepareSpellScript(spell_sha_lava_burst)
+    public:
+        spell_sha_lava_burst() : SpellScriptLoader("spell_sha_lava_burst") { }
 
-    enum
-    {
-        SPELL_FLAME_SHOCK       = 8050,
-        SPELL_LAVA_SURGE_PROC   = 77762,
-    };
+        class spell_sha_lava_burst_SpellScript : public SpellScript
+        {
+            PrepareSpellScript(spell_sha_lava_burst_SpellScript)
 
-    void HandleOnHit(SpellEffIndex /*effIndex*/)
-    {
-        Unit* const target = GetHitUnit();
-        if (!target || !target->HasAura(SPELL_FLAME_SHOCK, GetCaster()->GetGUID()))
-            return;
+            enum
+            {
+                SPELL_FLAME_SHOCK       = 8050,
+                SPELL_LAVA_SURGE_PROC   = 77762,
+            };
 
-        SetHitDamage(GetHitDamage() * 1.5f);
-    }
+            void HandleOnHit(SpellEffIndex /*effIndex*/)
+            {
+                Unit* const target = GetHitUnit();
+                if (!target || !target->HasAura(SPELL_FLAME_SHOCK, GetCaster()->GetGUID()))
+                    return;
 
-    void Register() override
-    {
-        OnEffectHitTarget += SpellEffectFn(spell_sha_lava_burst::HandleOnHit, EFFECT_0, SPELL_EFFECT_SCHOOL_DAMAGE);
-    }
+                SetHitDamage(GetHitDamage() * 1.5f);
+            }
+
+            void Register() override
+            {
+                OnEffectHitTarget += SpellEffectFn(spell_sha_lava_burst_SpellScript::HandleOnHit, EFFECT_0, SPELL_EFFECT_SCHOOL_DAMAGE);
+            }
+        };
+
+        SpellScript* GetSpellScript() const override
+        {
+            return new spell_sha_lava_burst_SpellScript();
+        }
 };
 
 // Lava Burst (Mastery Proc) - 77451
-class spell_sha_lava_burst_mastery_proc : public SpellScript
+class spell_sha_lava_burst_mastery_proc : public SpellScriptLoader
 {
-    PrepareSpellScript(spell_sha_lava_burst_mastery_proc)
-
-    enum
+    class script_impl : public SpellScript
     {
-        SPELL_FLAME_SHOCK = 8050,
+        PrepareSpellScript(script_impl)
+
+        enum
+        {
+            SPELL_FLAME_SHOCK = 8050,
+        };
+
+        void HandleOnHit(SpellEffIndex /*effIndex*/)
+        {
+            Unit * const target = GetHitUnit();
+            if (target && target->HasAura(SPELL_FLAME_SHOCK, GetCaster()->GetGUID()))
+                SetHitDamage(GetHitDamage() * 1.5f);
+        }
+
+        void Register()
+        {
+            OnEffectHitTarget += SpellEffectFn(script_impl::HandleOnHit, EFFECT_0, SPELL_EFFECT_SCHOOL_DAMAGE);
+        }
     };
 
-    void HandleOnHit(SpellEffIndex /*effIndex*/)
-    {
-        Unit * const target = GetHitUnit();
-        if (target && target->HasAura(SPELL_FLAME_SHOCK, GetCaster()->GetGUID()))
-            SetHitDamage(GetHitDamage() * 1.5f);
-    }
+public:
+    spell_sha_lava_burst_mastery_proc() : SpellScriptLoader("spell_sha_lava_burst_mastery_proc") { }
 
-    void Register() override
-    {
-        OnEffectHitTarget += SpellEffectFn(spell_sha_lava_burst_mastery_proc::HandleOnHit, EFFECT_0, SPELL_EFFECT_SCHOOL_DAMAGE);
-    }
+    SpellScript * GetSpellScript() const { return new script_impl(); }
 };
 
 // 52007 - Earthliving Weapon (Passive)
@@ -974,7 +1092,7 @@ class spell_sha_earthliving_weapon : public AuraScript
     {
         Unit* target = event.GetActionTarget();
         if (target && !target->HasAuraState(AURA_STATE_HEALTHLESS_35_PERCENT))
-            if (!roll_chance(20))
+            if (!roll_chance_i(20))
                 PreventDefaultAction();
     }
 
@@ -1007,7 +1125,7 @@ class spell_sha_elemental_oveload : public AuraScript
                 return;
         }
 
-        if (!roll_chance(chance))
+        if (!roll_chance_f(chance))
             return;
 
         eventInfo.GetActor()->CastSpell(eventInfo.GetActionTarget(), spellId, true, nullptr, mastery);
@@ -1171,7 +1289,7 @@ class spell_sha_echo_of_the_elements : public AuraScript
         if (!(eventInfo.GetDamageInfo()->GetDamageType() == SPELL_DIRECT_DAMAGE) && !(eventInfo.GetDamageInfo()->GetDamageType() == HEAL))
             return;
 
-        if (!roll_chance(chance))
+        if (!roll_chance_i(chance))
             return;
 
         Player* targetPlayer = target->GetAffectingPlayer();
@@ -1757,7 +1875,7 @@ class spell_sha_windfury_weapon : public AuraScript
         SpellInfo const* windfurySpellInfo = sSpellMgr->GetSpellInfo(8232);
         if (!windfurySpellInfo)
         {
-            TC_LOG_ERROR("server", "spell_sha_windfurry_weapon::HandleProc Windfury ({}) spell not found", spellId);
+            TC_LOG_ERROR("server", "spell_sha_windfurry_weapon::HandleProc Windfury (%u) spell not found", spellId);
             return;
         }
 
@@ -2816,7 +2934,9 @@ struct npc_sha_earth_elemental : public ScriptedAI
             ctx.Repeat(Milliseconds(5000));
 
             if (Unit* target = me->GetVictim())
-                if (target->GetThreatManager().GetCurrentVictim())
+                // Players and player-controlled summons do not own a threat
+                // list. Querying their victim would enter Creature-only AI.
+                if (target->GetThreatManager().CanHaveThreatList())
                     if (Unit* tank = target->GetThreatManager().GetCurrentVictim())
                         if (tank->GetTypeId() == TYPEID_PLAYER && tank->ToPlayer()->GetRoleForGroup() == ROLES_TANK)
                             return;
@@ -2915,12 +3035,7 @@ class spell_sha_maelstrom_weapon_visual : public AuraScript
     void HandleApply(AuraEffect const*, AuraEffectHandleModes)
     {
         if (GetAura()->GetStackAmount() == GetAura()->GetMaxStackAmount())
-        {
-            if (!GetUnitOwner()->HasAura(SPELL_SHA_MAELSTROM_WEAPON_FULL_STACKS))
-                GetUnitOwner()->CastSpell(GetUnitOwner(), SPELL_SHA_MAELSTROM_WEAPON_FULL_STACKS, true);
-        }
-        else
-            GetUnitOwner()->RemoveAurasDueToSpell(SPELL_SHA_MAELSTROM_WEAPON_FULL_STACKS);
+            GetUnitOwner()->CastSpell(GetUnitOwner(), SPELL_SHA_MAELSTROM_WEAPON_FULL_STACKS, true);
     }
 
     void HandleRemove(AuraEffect const*, AuraEffectHandleModes)
@@ -2930,7 +3045,7 @@ class spell_sha_maelstrom_weapon_visual : public AuraScript
 
     void Register() override
     {
-        OnEffectApply += AuraEffectApplyFn(spell_sha_maelstrom_weapon_visual::HandleApply, EFFECT_0, SPELL_AURA_ADD_PCT_MODIFIER, AURA_EFFECT_HANDLE_REAL_OR_REAPPLY_MASK);
+        OnEffectApply += AuraEffectApplyFn(spell_sha_maelstrom_weapon_visual::HandleApply, EFFECT_0, SPELL_AURA_ADD_PCT_MODIFIER, AURA_EFFECT_HANDLE_REAPPLY);
         OnEffectRemove += AuraEffectRemoveFn(spell_sha_maelstrom_weapon_visual::HandleRemove, EFFECT_0, SPELL_AURA_ADD_PCT_MODIFIER, AURA_EFFECT_HANDLE_REAL);
     }
 };
@@ -3029,7 +3144,7 @@ class spell_sha_glyph_of_eternal_earth : public AuraScript
 
     void HandleProc(ProcEventInfo& eventInfo)
     {
-        if (roll_chance(15))
+        if (roll_chance_i(15))
         {
             if (auto list = GetUnitOwner()->GetBoundAurasBySpellId(SPELL_SHA_EARTH_SHIELD)) // It's singletarget, bound by default
                 if (list->front()->GetCharges() < 9)
@@ -3165,124 +3280,135 @@ class spell_sha_elemental_familiar_selector : public SpellScript
 ## npc_capacitor_totem
 ######*/
 
-struct npc_capacitor_totem : public ScriptedAI
+class npc_capacitor_totem : public CreatureScript
 {
-    bool despawn = false;
+public:
+    npc_capacitor_totem() : CreatureScript("npc_capacitor_totem") { }
 
-    npc_capacitor_totem(Creature* creature) : ScriptedAI(creature) { }
-
-    void UpdateAI(uint32 const /*diff*/) override
+    struct npc_capacitor_totemAI : public ScriptedAI
     {
-        if (me->HasUnitState(UNIT_STATE_CASTING))
-            return;
+        bool despawn = false;
 
-        if (!despawn)
+        npc_capacitor_totemAI(Creature* creature) : ScriptedAI(creature) { }
+
+        void UpdateAI(uint32 const /*diff*/) override
         {
-            me->CastSpell(me, 118905, false);
-            despawn = true;
+            if (me->HasUnitState(UNIT_STATE_CASTING))
+                return;
+
+            if (!despawn)
+            {
+                me->CastSpell(me, 118905, false);
+                despawn = true;
+            }
+            else
+                me->DespawnOrUnsummon();
         }
-        else
-            me->DespawnOrUnsummon();
+    };
+
+    CreatureAI* GetAI(Creature* creature) const override
+    {
+        return new npc_capacitor_totemAI(creature);
     }
 };
 
 void AddSC_shaman_spell_scripts()
 {
-    RegisterCreatureAI(npc_capacitor_totem);
-    RegisterSpellScript(spell_sha_hex);
-    RegisterSpellScript(spell_sha_prowl);
-    RegisterSpellScript(spell_sha_glyph_of_shamanistic_rage);
-    RegisterSpellScript(spell_sha_glyph_of_lakestrider);
-    RegisterSpellScript(spell_sha_mail_specialization);
-    RegisterSpellScript(spell_sha_frozen_power);
-    RegisterSpellScript(spell_sha_unleash_elements);
-    RegisterSpellScript(spell_sha_unleashed_fury_earthliving);
-    RegisterSpellScript(spell_sha_unleashed_fury_earthliving_riptide);
-    RegisterSpellScript(spell_sha_unleashed_fury_rockbiter);
-    RegisterSpellScript(spell_sha_unleash_frost);
-    RegisterSpellScript(spell_sha_fulmination);
-    RegisterSpellScript(spell_sha_lava_surge);
-    RegisterSpellScript(spell_sha_lava_surge_cooldown_fix);
-    RegisterSpellScript(spell_sha_elemental_blast);
-    RegisterSpellScript(spell_sha_earthquake_tick);
-    RegisterSpellScript(spell_sha_earthquake);
-    RegisterSpellScript(spell_sha_healing_rain);
-    RegisterSpellScript(spell_sha_healing_rain_aura);
-    RegisterSpellScript(spell_sha_ascendance);
-    RegisterSpellScript(spell_sha_lava_burst);
-    RegisterSpellScript(spell_sha_lava_burst_mastery_proc);
-    RegisterSpellScript(spell_sha_earthliving_weapon);
-    RegisterSpellScript(spell_sha_elemental_oveload);
-    RegisterSpellScript(spell_sha_rolling_thunder);
-    RegisterSpellScript(spell_sha_glyph_of_telluric_currents);
-    RegisterSpellScript(spell_sha_lighting_shield);
-    RegisterSpellScript(spell_sha_earth_shield);
-    RegisterSpellScript(spell_sha_echo_of_the_elements);
-    RegisterSpellScript(spell_sha_water_ascendant);
-    RegisterSpellScript(spell_sha_primal_elementalist);
-    RegisterSpellScript(spell_sha_restorative_mists);
-    RegisterSpellScript(spell_sha_conductivity);
-    RegisterSpellScript(spell_sha_chain_heal);
-    RegisterSpellScript(spell_sha_earthgrab);
-    RegisterSpellScript(spell_sha_tidal_waves);
-    RegisterSpellScript(spell_sha_natures_guardian);
-    RegisterSpellScript(spell_sha_stone_bulwark);
-    RegisterSpellScript(spell_sha_stone_bulwark_totem_passive);
-    RegisterSpellScript(spell_sha_hp_based_totem);
-    RegisterSpellScript(spell_sha_totemic_projection);
-    RegisterSpellScript(spell_sha_spirit_link);
-    RegisterSpellScript(spell_sha_elemental_totem_summon);
-    RegisterSpellScript(spell_sha_lava_lash);
-    RegisterSpellScript(spell_sha_lava_lash_spread_flame_shock);
-    RegisterSpellScript(spell_sha_healing_stream);
-    RegisterSpellScript(spell_sha_windfury_weapon);
-    RegisterSpellScript(spell_sha_call_of_the_elements);
-    RegisterSpellScript(spell_sha_fire_nova);
-    RegisterSpellScript(spell_sha_glyph_of_purging);
-    RegisterSpellScript(spell_sha_stormstrike);
-    RegisterSpellScript(spell_sha_static_charge);
-    RegisterSpellScript(spell_sha_ancestral_awakening);
-    RegisterSpellScriptWithArgs(spell_sha_ancestral_awakening, "spell_sha_t15_restoration_4p_bonus");
-    RegisterSpellScript(spell_sha_ancestral_awakening_selector);
-    RegisterSpellScript(spell_sha_searing_flames_summon);
-    RegisterSpellScript(spell_sha_searing_flames_proc_aura);
-    RegisterSpellScript(spell_sha_ancestral_guidance);
-    RegisterSpellScript(spell_sha_acestral_guidance_heal);
-    RegisterSpellScript(spell_sha_purification);
-    RegisterSpellScript(spell_sha_static_shock);
-    RegisterSpellScript(spell_sha_enchanced_elements);
-    RegisterSpellScript(spell_sha_elemental_totem);
-    RegisterSpellScript(spell_sha_flametongue_weapon);
-    RegisterSpellScript(spell_sha_resurgence);
-    RegisterSpellScript(spell_sha_glyph_of_flame_shock);
-    RegisterSpellScript(spell_sha_spiritwalkers_grace);
-    RegisterSpellScript(spell_sha_grounding_totem_effect);
-    RegisterCreatureAI(npc_sha_spirit_wolf);
-    RegisterSpellScript(spell_sha_spirit_hunt);
-    RegisterSpellScript(spell_sha_stormlash_totem);
-    RegisterSpellScript(spell_sha_glyph_of_cleansing_waters);
-    RegisterSpellScript(spell_sha_maelstrom_weapon_haste_fix);
-    RegisterSpellScript(spell_sha_t15_enhancement_2p_bonus);
-    RegisterSpellScript(spell_sha_lightning_strike);
-    RegisterSpellScript(spell_sha_flow_elements);
-    RegisterSpellScript(spell_sha_t15_elemental_4p_bonus);
-    RegisterSpellScript(spell_sha_t16_enchancement_4p_bonus);
-    RegisterSpellScript(spell_sha_t16_restoration_2p_bonus);
-    RegisterCreatureAI(npc_sha_spiritwalker_champion);
-    RegisterSpellScript(spell_sha_t16_restoration_4p_heal_trigger);
-    RegisterSpellScript(spell_sha_t16_restoration_4p_selector);
-    RegisterSpellScript(spell_sha_t16_elemental_2p_bonus);
-    RegisterCreatureAI(npc_sha_lightning_elemental);
-    RegisterCreatureAI(npc_sha_earth_elemental);
-    RegisterCreatureAI(npc_sha_fire_elemental);
-    RegisterSpellScript(spell_sha_glyph_of_healing_wave);
-    RegisterSpellScript(spell_sha_maelstrom_weapon_visual);
-    RegisterSpellScript(spell_sha_glyph_of_thunder);
-    RegisterSpellScript(spell_sha_mana_tide);
-    RegisterSpellScript(spell_sha_clearcasting);
-    RegisterSpellScript(spell_sha_glyph_of_totemic_encirclement);
-    RegisterSpellScript(spell_sha_glyph_of_eternal_earth);
-    RegisterSpellScript(spell_sha_glyph_of_spirit_wolf);
-    RegisterSpellScript(spell_sha_summon_elemental_familiar);
-    RegisterSpellScript(spell_sha_elemental_familiar_selector);
+    new npc_capacitor_totem();
+    new spell_sha_hex();
+    new spell_sha_prowl();
+    new spell_script<spell_sha_glyph_of_shamanistic_rage>("spell_sha_glyph_of_shamanistic_rage");
+    new spell_sha_glyph_of_lakestrider();
+    new spell_sha_mail_specialization();
+    new spell_sha_frozen_power();
+    new spell_script<spell_sha_unleash_elements>("spell_sha_unleash_elements");
+    new spell_script<spell_sha_unleashed_fury_earthliving>("spell_sha_unleashed_fury_earthliving");
+    new aura_script<spell_sha_unleashed_fury_earthliving_riptide>("spell_sha_unleashed_fury_earthliving_riptide");
+    new aura_script<spell_sha_unleashed_fury_rockbiter>("spell_sha_unleashed_fury_rockbiter");
+    new aura_script<spell_sha_unleash_frost>("spell_sha_unleash_frost");
+    new spell_script<spell_sha_fulmination>("spell_sha_fulmination");
+    new aura_script<spell_sha_lava_surge>("spell_sha_lava_surge");
+    new spell_script<spell_sha_lava_surge_cooldown_fix>("spell_sha_lava_surge_cooldown_fix");
+    new spell_sha_elemental_blast();
+    new spell_sha_earthquake_tick();
+    new spell_sha_earthquake();
+    new spell_script<spell_sha_healing_rain>("spell_sha_healing_rain");
+    new aura_script<spell_sha_healing_rain_aura>("spell_sha_healing_rain_aura");
+    new spell_sha_ascendance();
+    new spell_sha_lava_burst();
+    new spell_sha_lava_burst_mastery_proc();
+    new aura_script<spell_sha_earthliving_weapon>("spell_sha_earthliving_weapon");
+    new aura_script<spell_sha_elemental_oveload>("spell_sha_elemental_oveload");
+    new aura_script<spell_sha_rolling_thunder>("spell_sha_rolling_thunder");
+    new aura_script<spell_sha_glyph_of_telluric_currents>("spell_sha_glyph_of_telluric_currents");
+    new aura_script<spell_sha_lighting_shield>("spell_sha_lighting_shield");
+    new aura_script<spell_sha_earth_shield>("spell_sha_earth_shield");
+    new aura_script<spell_sha_echo_of_the_elements>("spell_sha_echo_of_the_elements");
+    new aura_script<spell_sha_water_ascendant>("spell_sha_water_ascendant");
+    new aura_script<spell_sha_primal_elementalist>("spell_sha_primal_elementalist");
+    new spell_script<spell_sha_restorative_mists>("spell_sha_restorative_mists");
+    new aura_script<spell_sha_conductivity>("spell_sha_conductivity");
+    new spell_script<spell_sha_chain_heal>("spell_sha_chain_heal");
+    new spell_script<spell_sha_earthgrab>("spell_sha_earthgrab");
+    new aura_script<spell_sha_tidal_waves>("spell_sha_tidal_waves");
+    new aura_script<spell_sha_natures_guardian>("spell_sha_natures_guardian");
+    new aura_script<spell_sha_stone_bulwark>("spell_sha_stone_bulwark");
+    new aura_script<spell_sha_stone_bulwark_totem_passive>("spell_sha_stone_bulwark_totem_passive");
+    new spell_script<spell_sha_hp_based_totem>("spell_sha_hp_based_totem");
+    new spell_script<spell_sha_totemic_projection>("spell_sha_totemic_projection");
+    new spell_script<spell_sha_spirit_link>("spell_sha_spirit_link");
+    new spell_script<spell_sha_elemental_totem_summon>("spell_sha_elemental_totem_summon");
+    new spell_script<spell_sha_lava_lash>("spell_sha_lava_lash");
+    new spell_script<spell_sha_lava_lash_spread_flame_shock>("spell_sha_lava_lash_spread_flame_shock");
+    new spell_script<spell_sha_healing_stream>("spell_sha_healing_stream");
+    new aura_script<spell_sha_windfury_weapon>("spell_sha_windfury_weapon");
+    new spell_script<spell_sha_call_of_the_elements>("spell_sha_call_of_the_elements");
+    new spell_script<spell_sha_fire_nova>("spell_sha_fire_nova");
+    new spell_script<spell_sha_glyph_of_purging>("spell_sha_glyph_of_purging");
+    new spell_script<spell_sha_stormstrike>("spell_sha_stormstrike");
+    new spell_script<spell_sha_static_charge>("spell_sha_static_charge");
+    new aura_script<spell_sha_ancestral_awakening>("spell_sha_ancestral_awakening");
+    new aura_script<spell_sha_ancestral_awakening>("spell_sha_t15_restoration_4p_bonus");
+    new spell_script<spell_sha_ancestral_awakening_selector>("spell_sha_ancestral_awakening_selector");
+    new spell_script<spell_sha_searing_flames_summon>("spell_sha_searing_flames_summon");
+    new aura_script<spell_sha_searing_flames_proc_aura>("spell_sha_searing_flames_proc_aura");
+    new aura_script<spell_sha_ancestral_guidance>("spell_sha_ancestral_guidance");
+    new spell_script<spell_sha_acestral_guidance_heal>("spell_sha_acestral_guidance_heal");
+    new aura_script<spell_sha_purification>("spell_sha_purification");
+    new aura_script<spell_sha_static_shock>("spell_sha_static_shock");
+    new aura_script<spell_sha_enchanced_elements>("spell_sha_enchanced_elements");
+    new aura_script<spell_sha_elemental_totem>("spell_sha_elemental_totem");
+    new aura_script<spell_sha_flametongue_weapon>("spell_sha_flametongue_weapon");
+    new aura_script<spell_sha_resurgence>("spell_sha_resurgence");
+    new aura_script<spell_sha_glyph_of_flame_shock>("spell_sha_glyph_of_flame_shock");
+    new spell_script<spell_sha_spiritwalkers_grace>("spell_sha_spiritwalkers_grace");
+    new aura_script<spell_sha_grounding_totem_effect>("spell_sha_grounding_totem_effect");
+    new creature_script<npc_sha_spirit_wolf>("npc_sha_spirit_wolf");
+    new aura_script<spell_sha_spirit_hunt>("spell_sha_spirit_hunt");
+    new aura_script<spell_sha_stormlash_totem>("spell_sha_stormlash_totem");
+    new spell_script<spell_sha_glyph_of_cleansing_waters>("spell_sha_glyph_of_cleansing_waters");
+    new spell_script<spell_sha_maelstrom_weapon_haste_fix>("spell_sha_maelstrom_weapon_haste_fix");
+    new spell_script<spell_sha_t15_enhancement_2p_bonus>("spell_sha_t15_enhancement_2p_bonus");
+    new spell_script<spell_sha_lightning_strike>("spell_sha_lightning_strike");
+    new aura_script<spell_sha_flow_elements>("spell_sha_flow_elements");
+    new spell_script<spell_sha_t15_elemental_4p_bonus>("spell_sha_t15_elemental_4p_bonus");
+    new aura_script<spell_sha_t16_enchancement_4p_bonus>("spell_sha_t16_enchancement_4p_bonus");
+    new spell_script<spell_sha_t16_restoration_2p_bonus>("spell_sha_t16_restoration_2p_bonus");
+    new creature_script<npc_sha_spiritwalker_champion>("npc_sha_spiritwalker_champion");
+    new aura_script<spell_sha_t16_restoration_4p_heal_trigger>("spell_sha_t16_restoration_4p_heal_trigger");
+    new spell_script<spell_sha_t16_restoration_4p_selector>("spell_sha_t16_restoration_4p_selector");
+    new aura_script<spell_sha_t16_elemental_2p_bonus>("spell_sha_t16_elemental_2p_bonus");
+    new creature_script<npc_sha_lightning_elemental>("npc_sha_lightning_elemental");
+    new creature_script<npc_sha_earth_elemental>("npc_sha_earth_elemental");
+    new creature_script<npc_sha_fire_elemental>("npc_sha_fire_elemental");
+    new aura_script<spell_sha_glyph_of_healing_wave>("spell_sha_glyph_of_healing_wave");
+    new aura_script<spell_sha_maelstrom_weapon_visual>("spell_sha_maelstrom_weapon_visual");
+    new spell_script<spell_sha_glyph_of_thunder>("spell_sha_glyph_of_thunder");
+    new aura_script<spell_sha_mana_tide>("spell_sha_mana_tide");
+    new aura_script<spell_sha_clearcasting>("spell_sha_clearcasting");
+    new aura_script<spell_sha_glyph_of_totemic_encirclement>("spell_sha_glyph_of_totemic_encirclement");
+    new aura_script<spell_sha_glyph_of_eternal_earth>("spell_sha_glyph_of_eternal_earth");
+    new spell_script<spell_sha_glyph_of_spirit_wolf>("spell_sha_glyph_of_spirit_wolf");
+    new spell_script<spell_sha_summon_elemental_familiar>("spell_sha_summon_elemental_familiar");
+    new spell_script<spell_sha_elemental_familiar_selector>("spell_sha_elemental_familiar_selector");
 }

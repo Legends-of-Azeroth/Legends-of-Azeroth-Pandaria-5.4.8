@@ -15,15 +15,7 @@
 * with this program. If not, see <http://www.gnu.org/licenses/>.
 */
 
-/* ScriptData
-SDName: Icecrown Citadel
-SD%Complete: 100
-SDComment: Quest support: 24545, 24549, 24743, 24912, 24915-24919 (Shadowmourne quest line; questgiver NPCs now SmartAI-driven)
-SDCategory: Icecrown Citadel
-EndScriptData */
-
 #include "ObjectMgr.h"
-#include "GameObjectAI.h"
 #include "ScriptMgr.h"
 #include "ScriptedCreature.h"
 #include "ScriptedEscortAI.h"
@@ -1081,16 +1073,12 @@ class boss_sister_svalna : public CreatureScript
                 }
             }
 
-            void SpellHit(WorldObject* caster, SpellInfo const* spell) override
+            void SpellHit(Unit* caster, SpellInfo const* spell) override
             {
-                Unit* unitCaster = caster ? caster->ToUnit() : nullptr;
-                if (!unitCaster)
-                    return;
-
                 if (spell->Id == SPELL_HURL_SPEAR && me->HasAura(SPELL_AETHER_SHIELD))
                 {
                     me->RemoveAurasDueToSpell(SPELL_AETHER_SHIELD);
-                    Talk(EMOTE_SVALNA_BROKEN_SHIELD, unitCaster);
+                    Talk(EMOTE_SVALNA_BROKEN_SHIELD, caster);
                 }
             }
 
@@ -1106,22 +1094,18 @@ class boss_sister_svalna : public CreatureScript
                 DoZoneInCombat(me, 150.0f);
             }
 
-            void SpellHitTarget(WorldObject* target, SpellInfo const* spell) override
+            void SpellHitTarget(Unit* target, SpellInfo const* spell) override
             {
-                Unit* unitTarget = target ? target->ToUnit() : nullptr;
-                if (!unitTarget)
-                    return;
-
                 switch (spell->Id)
                 {
                     case SPELL_IMPALING_SPEAR_KILL:
-                        me->Kill(unitTarget);
+                        me->Kill(target);
                         break;
                     case SPELL_IMPALING_SPEAR:
-                        if (TempSummon* summon = unitTarget->SummonCreature(NPC_IMPALING_SPEAR, *unitTarget))
+                        if (TempSummon* summon = target->SummonCreature(NPC_IMPALING_SPEAR, *target))
                         {
-                            Talk(EMOTE_SVALNA_IMPALE, unitTarget);
-                            summon->CastCustomSpell(VEHICLE_SPELL_RIDE_HARDCODED, SPELLVALUE_BASE_POINT0, 1, unitTarget, false);
+                            Talk(EMOTE_SVALNA_IMPALE, target);
+                            summon->CastCustomSpell(VEHICLE_SPELL_RIDE_HARDCODED, SPELLVALUE_BASE_POINT0, 1, target, false);
                             summon->SetFlag(UNIT_FIELD_FLAGS_2, UNIT_FLAG2_UNK1 | 0x4000);
                             // give item
                             //ItemPosCountVec dest;
@@ -1194,9 +1178,9 @@ class npc_crok_scourgebane : public CreatureScript
     public:
         npc_crok_scourgebane() : CreatureScript("npc_crok_scourgebane") { }
 
-        struct npc_crok_scourgebaneAI : public EscortAI
+        struct npc_crok_scourgebaneAI : public npc_escortAI
         {
-            npc_crok_scourgebaneAI(Creature* creature) : EscortAI(creature),
+            npc_crok_scourgebaneAI(Creature* creature) : npc_escortAI(creature),
                 _instance(creature->GetInstanceScript()), _respawnTime(creature->GetRespawnDelay()),
                 _corpseDelay(creature->GetCorpseDelay())
             {
@@ -1296,7 +1280,7 @@ class npc_crok_scourgebane : public CreatureScript
                 }
             }
 
-            void WaypointReached(uint32 waypointId, uint32 pathId) override
+            void WaypointReached(uint32 waypointId) override
             {
                 switch (waypointId)
                 {
@@ -1444,7 +1428,7 @@ class npc_crok_scourgebane : public CreatureScript
                             break;
                         case EVENT_START_PATHING:
                             me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE);
-                            SetRun(true); Start(true);
+                            Start(true, true);
                             break;
                         case EVENT_SCOURGE_STRIKE:
                             DoCastVictim(SPELL_SCOURGE_STRIKE);
@@ -1486,7 +1470,7 @@ class npc_crok_scourgebane : public CreatureScript
                     me->DespawnOrUnsummon(30000);
                 }
                 else
-                    EscortAI::MovementInform(type, pointId);
+                    npc_escortAI::MovementInform(type, pointId);
             }
 
             bool CanAIAttack(Unit const* target) const override
@@ -1599,7 +1583,7 @@ struct npc_argent_captainAI : public ScriptedAI
             Reset();
         }
 
-        void SpellHit(WorldObject* /*caster*/, SpellInfo const* spell) override
+        void SpellHit(Unit* /*caster*/, SpellInfo const* spell) override
         {
             if (spell->Id == SPELL_REVIVE_CHAMPION && !IsUndead)
             {
@@ -2125,58 +2109,58 @@ class spell_icc_sprit_alarm : public SpellScriptLoader
         }
     };
 
-class spell_icc_geist_alarm : public SpellScript
+class spell_icc_geist_alarm : public SpellScriptLoader
 {
-    PrepareSpellScript(spell_icc_geist_alarm);
+    public:
+        spell_icc_geist_alarm() : SpellScriptLoader("spell_icc_geist_alarm") { }
 
-    void HandleEvent(SpellEffIndex effIndex)
-    {
-        Unit* caster = GetCaster();
-        if (!caster)
-            return;
-
-        PreventHitDefaultEffect(effIndex);
-
-        Position pos = { 4356.851563f, 3002.722412f, 360.514130f, M_PI / 2 };
-        for (uint32 i = 0; i < 10; ++i)
+        class spell_icc_geist_alarm_SpellScript : public SpellScript
         {
-            Position sumPos = pos.GetPosition();
-            sumPos.RelocateOffset(frand(0, M_PI * 2), frand(0, 10.0f));
-            if (Creature* summon = caster->SummonCreature(NPC_VENGEFUL_FLESHREAPER, sumPos, TEMPSUMMON_DEAD_DESPAWN))
-                summon->AI()->DoAction(i);
-        }
-    }
+            PrepareSpellScript(spell_icc_geist_alarm_SpellScript);
 
-    void Register() override
-    {
-        OnEffectHit += SpellEffectFn(spell_icc_geist_alarm::HandleEvent, EFFECT_1, SPELL_EFFECT_SEND_EVENT);
-    }
-};
+            void HandleEvent(SpellEffIndex effIndex)
+            {
+                Unit* caster = GetCaster();
+                if (!caster)
+                    return;
+
+                PreventHitDefaultEffect(effIndex);
+
+                Position pos = { 4356.851563f, 3002.722412f, 360.514130f, M_PI / 2 };
+                for (uint32 i = 0; i < 10; ++i)
+                {
+                    Position sumPos = pos.GetPosition();
+                    sumPos.RelocateOffset(frand(0, M_PI * 2), frand(0, 10.0f));
+                    if (Creature* summon = caster->SummonCreature(NPC_VENGEFUL_FLESHREAPER, sumPos, TEMPSUMMON_DEAD_DESPAWN))
+                        summon->AI()->DoAction(i);
+                }
+            }
+
+            void Register() override
+            {
+                OnEffectHit += SpellEffectFn(spell_icc_geist_alarm_SpellScript::HandleEvent, EFFECT_1, SPELL_EFFECT_APPLY_AURA);
+            }
+        };
+
+        SpellScript* GetSpellScript() const override
+        {
+            return new spell_icc_geist_alarm_SpellScript();
+        }
+    };
 
 class go_icc_trap : public GameObjectScript
 {
     public:
         go_icc_trap() : GameObjectScript("go_icc_trap") { }
 
-                struct go_icc_trapAI : public GameObjectAI
+        void OnLootStateChanged(GameObject* go, uint32 state, Unit* unit) override
         {
-            go_icc_trapAI(GameObject* go) : GameObjectAI(go) { }
-
-    void OnLootStateChanged(uint32 state, Unit* /*unit*/) override
+            if (state == GO_JUST_DEACTIVATED)
             {
-                if (state == GO_JUST_DEACTIVATED)
-                {
-                    me->SetRespawnTime(WEEK);
-                    me->SaveRespawnTime();
-                }
+                go->SetRespawnTime(WEEK);
+                go->SaveRespawnTime();
             }
-        };
-
-        GameObjectAI* GetAI(GameObject* go) const override
-        {
-            return new go_icc_trapAI(go);
         }
-
 };
 
 class spell_icc_harvest_blight_specimen : public SpellScriptLoader
@@ -3084,7 +3068,7 @@ class go_inconspicuous_lever : public GameObjectScript
         {
             go_inconspicuous_leverAI(GameObject* go) : GameObjectAI(go) { }
 
-            void OnLootStateChanged(uint32 state, Unit* unit) override
+            void OnStateChanged(uint32 state, Unit* unit) override
             {
                 if (state != GO_JUST_DEACTIVATED)
                     return;
@@ -3327,15 +3311,11 @@ class npc_icc_empowering_orb_controller : public CreatureScript
                 events.ScheduleEvent(EVENT_STORE_TRASH, 1000);
             }
 
-            void SpellHit(WorldObject* caster, SpellInfo const* spell) override
+            void SpellHit(Unit* caster, SpellInfo const* spell) override
             {
-                Unit* unitCaster = caster ? caster->ToUnit() : nullptr;
-                if (!unitCaster)
-                    return;
-
                 if (spell->Id == SPELL_ORB_CONTROLLER_ACTIVATE)
                 {
-                    DoCast(unitCaster, SPELL_EMPOWERED_BLOOD_NPC, true);
+                    DoCast(caster, SPELL_EMPOWERED_BLOOD_NPC, true);
                     if (Creature* visual = ObjectAccessor::GetCreature(*me, visualGuid))
                     {
                         visual->CastStop();
@@ -3543,6 +3523,329 @@ enum UnsealedChestQuestgiversEnum
     QUEST_SYLVANAS_VENGEANCE            = 24918,
     QUEST_THE_LIGHTBRINGERS_REDEMPTION  = 24919,
     EVENT_GROUP_BLUE_EXPLOSION          = 1,
+};
+
+class npc_icc_unsealed_chest_questgiver : public CreatureScript
+{
+    public:
+        npc_icc_unsealed_chest_questgiver() : CreatureScript("npc_icc_unsealed_chest_questgiver") { }
+
+        bool OnDummyEffect(Unit* caster, uint32 spellId, SpellEffIndex effIndex, Creature* target) override
+        {
+            if (spellId == SPELL_MOGRAINE_FORGE && caster->GetTypeId() == TYPEID_PLAYER)
+            {
+                if (Quest const* quest = sObjectMgr->GetQuestTemplate(QUEST_THE_SACRED_AND_THE_CORRUPT))
+                {
+                    OnQuestReward(caster->ToPlayer(), target, quest, 0);
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        bool OnQuestReward(Player* player, Creature* creature, Quest const* quest, uint32 opt) override
+        {
+            if (!creature->HasFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_QUESTGIVER))
+                return false;
+
+            uint32 delay = 0;
+            switch (creature->GetEntry())
+            {
+                case NPC_HIGHLORD_DARION_MOGRAINE_QUEST:
+                    switch (quest->GetQuestId())
+                    {
+                        case QUEST_THE_SACRED_AND_THE_CORRUPT:
+                        {
+                            if (Creature* bunny = creature->FindNearestCreature(NPC_RUNEFORGE_BUNNY, 20.0f))
+                                bunny->SetStandState(UNIT_STAND_STATE_DEAD); // Probably incorrect, but results in better visual alignment
+
+                            creature->SetWalk(true);
+                            creature->m_Events.Schedule(delay +=  2000, [creature]() { creature->AI()->Talk(0); });
+                            creature->m_Events.Schedule(delay +=  3000, [creature]() { creature->GetMotionMaster()->MovePoint(0, -67.514404f, 2161.194580f, 30.654169f); }); // not from sniff
+                            creature->m_Events.Schedule(delay +=  2750, [creature]() { creature->SetFacingTo(5.846046f); }); // not from sniff
+                            creature->m_Events.Schedule(delay +=  2000, [creature]()
+                            {
+                                creature->AI()->Talk(1);
+                                creature->CastSpell(creature, SPELL_MOGRAINE_FORGE_BEAM);
+                            });
+                            creature->m_Events.Schedule(delay +=  6000, [creature]()
+                            {
+                                if (Creature* bunny = creature->FindNearestCreature(NPC_RUNEFORGE_BUNNY, 20.0f))
+                                {
+                                    bunny->m_Events.Repeated(0, 900, EVENT_GROUP_BLUE_EXPLOSION, [bunny]() { bunny->CastSpell(bunny, SPELL_BLUE_EXPLOSION); return false; });
+                                    bunny->CastSpell(bunny, SPELL_SUMMON_SHADOWS_EDGE_BUNNY, true);
+                                }
+                                if (Creature* bunny = creature->FindNearestCreature(NPC_SHADOWS_EDGE_BUNNY, 20.0f))
+                                {
+                                    bunny->SetVisible(false);
+                                    bunny->CastSpell(bunny, SPELL_SHADOWS_EDGE_AURA, true);
+                                }
+                            });
+                            creature->m_Events.Schedule(delay +=  5000, [creature]()
+                            {
+                                creature->GetMotionMaster()->MovePoint(0, creature->GetHomePosition());
+                                if (Creature* bunny = creature->FindNearestCreature(NPC_RUNEFORGE_BUNNY, 20.0f))
+                                    bunny->m_Events.KillEventsByGroup(EVENT_GROUP_BLUE_EXPLOSION);
+                            });
+                            creature->m_Events.Schedule(delay +=  3500, [creature]() { creature->SetFacingTo(creature->GetHomePosition().GetOrientation()); });
+                            creature->m_Events.Schedule(delay +=  2000, [creature]()
+                            {
+                                creature->AI()->Talk(2);
+                                if (Creature* bunny = creature->FindNearestCreature(NPC_RUNEFORGE_BUNNY, 20.0f))
+                                    bunny->CastSpell(bunny, SPELL_FORGE_FLAME_BLUE);
+                                if (Creature* bunny = creature->FindNearestCreature(NPC_SHADOWS_EDGE_BUNNY, 20.0f))
+                                {
+                                    bunny->SetWalk(true);
+                                    bunny->GetMotionMaster()->MovePoint(0, -71.016014f, 2158.688232f, bunny->GetPositionZ()/*30.654173f*/); // not from sniff
+                                    bunny->SetVisible(true);
+                                }
+                            });
+                            creature->m_Events.Schedule(delay +=  5000, [creature]()
+                            {
+                                creature->AI()->Talk(3);
+                                if (Creature* bunny = creature->FindNearestCreature(NPC_RUNEFORGE_BUNNY, 20.0f))
+                                    bunny->SetStandState(UNIT_STAND_STATE_STAND);
+                                if (Creature* bunny = creature->FindNearestCreature(NPC_SHADOWS_EDGE_BUNNY, 20.0f))
+                                    bunny->SetObjectScale(1.5f);
+                            });
+                            creature->m_Events.Schedule(delay +=  4000, [creature]()
+                            {
+                                creature->CastSpell(creature, SPELL_SUMMON_SHADOWS_EDGE_AXE, true);
+                                if (Creature* axe = creature->FindNearestCreature(NPC_SHADOWS_EDGE_AXE_BUNNY, 20.0f))
+                                    axe->UpdateEntry(NPC_SHADOWS_EDGE_MODEL); // I have no idea how else to force model of another creature onto a trigger, and there are no SPELL_AURA_TRANSFORM auras for this
+                            });
+                            creature->m_Events.Schedule(delay +=  3000, [creature]()
+                            {
+                                if (Creature* bunny = creature->FindNearestCreature(NPC_SHADOWS_EDGE_BUNNY, 20.0f))
+                                    bunny->SetObjectScale(0.1f);
+                            });
+                            creature->m_Events.Schedule(delay +=  1000, [creature]()
+                            {
+                                if (Creature* bunny = creature->FindNearestCreature(NPC_SHADOWS_EDGE_BUNNY, 20.0f))
+                                    bunny->DespawnOrUnsummon();
+                            });
+                            creature->m_Events.Schedule(delay +=   500, [creature]() { creature->CastSpell(creature, SPELL_PULL_SHADOWS_EDGE); });
+                            creature->m_Events.Schedule(delay +=   500, [creature]()
+                            {
+                                if (Creature* axe = creature->FindNearestCreature(/*NPC_SHADOWS_EDGE_AXE_BUNNY*/NPC_SHADOWS_EDGE_MODEL, 20.0f))
+                                    axe->EnterVehicle(creature);
+                            });
+                            creature->m_Events.Schedule(delay +=   500, [creature]()
+                            {
+                                creature->SetUInt32Value(UNIT_FIELD_VIRTUAL_ITEM_ID + 1, ITEM_SHADOWS_EDGE_MONSTER_OFFHAND);
+                                if (Creature* axe = creature->FindNearestCreature(/*NPC_SHADOWS_EDGE_AXE_BUNNY*/NPC_SHADOWS_EDGE_MODEL, 20.0f))
+                                    axe->DespawnOrUnsummon();
+                                creature->RemoveFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_SPELLCLICK);
+                                SetQuestGiverFlag(creature, true);
+                                creature->SetFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP);
+                            });
+
+                            SetQuestGiverFlag(creature, false);
+                            creature->RemoveFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP | UNIT_NPC_FLAG_SPELLCLICK);
+                            return false;
+                        }
+                        case QUEST_SHADOWS_EDGE:
+                        {
+                            creature->m_Events.Schedule(delay +=  1000, [creature]() { creature->SetUInt32Value(UNIT_FIELD_VIRTUAL_ITEM_ID + 1, EQUIP_UNEQUIP); });
+                            return false;
+                        }
+                        case QUEST_EMPOWERMENT:
+                        {
+                            if (Creature* bunny = creature->FindNearestCreature(NPC_RUNEFORGE_BUNNY, 20.0f))
+                                bunny->SetStandState(UNIT_STAND_STATE_DEAD); // Probably incorrect, but results in better visual alignment
+
+                            creature->SetWalk(true);
+                            creature->m_Events.Schedule(delay +=  2000, [creature]() { creature->AI()->Talk(13); });
+                            creature->m_Events.Schedule(delay +=  2000, [creature]() { creature->GetMotionMaster()->MovePoint(0, -67.514404f, 2161.194580f, 30.654169f); }); // not from sniff
+                            creature->m_Events.Schedule(delay +=  2750, [creature]() { creature->SetFacingTo(5.846046f); }); // not from sniff
+                            creature->m_Events.Schedule(delay +=  2000, [creature]()
+                            {
+                                creature->AI()->Talk(14);
+                                creature->CastSpell(creature, SPELL_MOGRAINE_FORGE_BEAM_II);
+                            });
+                            creature->m_Events.Schedule(delay +=  6000, [creature]()
+                            {
+                                if (Creature* bunny = creature->FindNearestCreature(NPC_RUNEFORGE_BUNNY, 20.0f))
+                                {
+                                    bunny->m_Events.Repeated(0, 900, EVENT_GROUP_BLUE_EXPLOSION, [bunny]() { bunny->CastSpell(bunny, SPELL_BLUE_EXPLOSION); return false; });
+                                    bunny->CastSpell(bunny, SPELL_SUMMON_SHADOWMOURNE_BUNNY, true);
+                                }
+                                if (Creature* bunny = creature->FindNearestCreature(NPC_SHADOWMOURNE_BUNNY, 20.0f))
+                                {
+                                    bunny->SetVisible(false);
+                                    bunny->CastSpell(bunny, SPELL_SHADOWS_EDGE_AURA, true);
+                                }
+                            });
+                            creature->m_Events.Schedule(delay +=  5000, [creature]()
+                            {
+                                creature->GetMotionMaster()->MovePoint(0, creature->GetHomePosition());
+                                if (Creature* bunny = creature->FindNearestCreature(NPC_RUNEFORGE_BUNNY, 20.0f))
+                                    bunny->m_Events.KillEventsByGroup(EVENT_GROUP_BLUE_EXPLOSION);
+                            });
+                            creature->m_Events.Schedule(delay +=  2750, [creature]() { creature->SetFacingTo(creature->GetHomePosition().GetOrientation()); });
+                            creature->m_Events.Schedule(delay +=  2000, [creature]()
+                            {
+                                creature->AI()->Talk(15);
+                                if (Creature* bunny = creature->FindNearestCreature(NPC_RUNEFORGE_BUNNY, 20.0f))
+                                    bunny->CastSpell(bunny, SPELL_FORGE_FLAME_BLUE);
+                                if (Creature* bunny = creature->FindNearestCreature(NPC_SHADOWMOURNE_BUNNY, 20.0f))
+                                {
+                                    bunny->SetWalk(true);
+                                    bunny->GetMotionMaster()->MovePoint(0, -71.016014f, 2158.688232f, bunny->GetPositionZ()/*30.654173f*/); // not from sniff
+                                    bunny->SetVisible(true);
+                                }
+                            });
+                            creature->m_Events.Schedule(delay +=  7000, [creature]()
+                            {
+                                if (Creature* bunny = creature->FindNearestCreature(NPC_RUNEFORGE_BUNNY, 20.0f))
+                                    bunny->SetStandState(UNIT_STAND_STATE_STAND);
+                                if (Creature* bunny = creature->FindNearestCreature(NPC_SHADOWMOURNE_BUNNY, 20.0f))
+                                    bunny->SetObjectScale(1.5f);
+                            });
+                            creature->m_Events.Schedule(delay +=  1000, [creature]() { creature->AI()->Talk(16); });
+                            creature->m_Events.Schedule(delay +=  2500, [creature]()
+                            {
+                                creature->CastSpell(creature, SPELL_SUMMON_SHADOWMOURNE_AXE, true);
+                                if (Creature* axe = creature->FindNearestCreature(NPC_SHADOWMOURNE_AXE, 20.0f))
+                                    axe->UpdateEntry(NPC_SHADOWMOURNE_AXE_MODEL); // I have no idea how else to force model of another creature onto a trigger, and there are no SPELL_AURA_TRANSFORM auras for this
+                            });
+                            creature->m_Events.Schedule(delay +=   500, [creature]() { creature->AI()->Talk(17); });
+                            creature->m_Events.Schedule(delay +=  4500, [creature]() { creature->CastSpell(creature, SPELL_PULL_SHADOWS_EDGE); });
+                            creature->m_Events.Schedule(delay +=   500, [creature]()
+                            {
+                                if (Creature* bunny = creature->FindNearestCreature(NPC_SHADOWMOURNE_BUNNY, 20.0f))
+                                    bunny->SetObjectScale(0.1f);
+                                if (Creature* axe = creature->FindNearestCreature(/*NPC_SHADOWMOURNE_AXE*/NPC_SHADOWMOURNE_AXE_MODEL, 20.0f))
+                                    axe->EnterVehicle(creature);
+                            });
+                            creature->m_Events.Schedule(delay +=   500, [creature]()
+                            {
+                                creature->SetUInt32Value(UNIT_FIELD_VIRTUAL_ITEM_ID + 1, ITEM_SHADOWMOURNE_MONSTER_OFFHAND);
+                                if (Creature* axe = creature->FindNearestCreature(/*NPC_SHADOWMOURNE_AXE*/NPC_SHADOWMOURNE_AXE_MODEL, 20.0f))
+                                    axe->DespawnOrUnsummon();
+                                creature->RemoveFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_SPELLCLICK);
+                            });
+                            creature->m_Events.Schedule(delay +=  1000, [creature]()
+                            {
+                                if (Creature* bunny = creature->FindNearestCreature(NPC_SHADOWMOURNE_BUNNY, 20.0f))
+                                    bunny->DespawnOrUnsummon();
+                                creature->AI()->Talk(18);
+                                SetQuestGiverFlag(creature, true);
+                                creature->SetFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP);
+                            });
+
+                            SetQuestGiverFlag(creature, false);
+                            creature->RemoveFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP | UNIT_NPC_FLAG_SPELLCLICK);
+                            return false;
+                        }
+                        case QUEST_SHADOWMOURNE:
+                        {
+                            creature->m_Events.Schedule(delay +=  1000, [creature]() { creature->SetUInt32Value(UNIT_FIELD_VIRTUAL_ITEM_ID + 1, EQUIP_UNEQUIP); });
+                            return false;
+                        }
+                        case QUEST_MOGRAINES_REUNION:
+                            break; // Scripted below
+                        default:
+                            return false;
+                    }
+                    creature->m_Events.Schedule(delay += 5000, [creature]()
+                    {
+                        creature->CastSpell(creature, SPELL_SUMMON_ALEXANDROS, true);
+                        if (Creature* alexandros = creature->FindNearestCreature(NPC_HIGHLORD_ALEXANDROS_MOGRAINE, 20.0f))
+                        {
+                            alexandros->CastSpell(alexandros, 72469, true);
+                            uint32 delay = 0;
+                            alexandros->m_Events.Schedule(delay += 10000, [alexandros]() { alexandros->AI()->Talk(0); });
+                            alexandros->m_Events.Schedule(delay +=  7000, [alexandros]() { alexandros->AI()->Talk(1); });
+                            alexandros->m_Events.Schedule(delay += 14000, [alexandros]() { alexandros->AI()->Talk(2); });
+                            alexandros->m_Events.Schedule(delay += 12000, [alexandros]() { alexandros->AI()->Talk(3); });
+                            alexandros->m_Events.Schedule(delay += 10000, [alexandros]() { alexandros->AI()->Talk(4); });
+                            alexandros->m_Events.Schedule(delay +=  8000, [alexandros]() { alexandros->AI()->Talk(5); });
+                            alexandros->m_Events.Schedule(delay +=  8000, [alexandros]() { alexandros->AI()->Talk(6); });
+                            alexandros->m_Events.Schedule(delay += 19000, [alexandros]() { alexandros->DespawnOrUnsummon(); });
+                        }
+                    });
+                    creature->m_Events.Schedule(delay += 6000, [creature]()
+                    {
+                        if (Creature* alexandros = creature->FindNearestCreature(NPC_HIGHLORD_ALEXANDROS_MOGRAINE, 20.0f))
+                            creature->SetFacingToObject(alexandros);
+                        creature->AI()->Talk(4);
+                    });
+                    creature->m_Events.Schedule(delay += 18000, [creature]() { creature->AI()->Talk(11); });
+                    creature->m_Events.Schedule(delay += 55000, [creature]() { creature->AI()->Talk(12); });
+                    creature->m_Events.Schedule(delay +=  7000, [creature]() { creature->SetFacingTo(creature->GetOriginalOrientation()); });
+                    creature->m_Events.Schedule(delay +=  1000, [creature]() { SetQuestGiverFlag(creature, true); });
+                    break;
+                case NPC_LADY_JAINA_PROUDMOORE_QUEST:
+                    if (quest->GetQuestId() != QUEST_JAINAS_LOCKET)
+                        return false;
+                    creature->m_Events.Schedule(delay +=  4000, [creature, player]() { creature->AI()->Talk(0, player); });
+                    creature->m_Events.Schedule(delay +=  4000, [creature, player]() { creature->AI()->Talk(1, player); });
+                    creature->m_Events.Schedule(delay +=  6000, [creature, player]() { creature->AI()->Talk(2, player); });
+                    creature->m_Events.Schedule(delay +=  4000, [creature, player]() { creature->AI()->Talk(3, player); });
+                    creature->m_Events.Schedule(delay += 11000, [creature, player]() { creature->AI()->Talk(4, player); });
+                    creature->m_Events.Schedule(delay +=  6000, [creature, player]() { creature->AI()->Talk(5, player); });
+                    creature->m_Events.Schedule(delay +=  5000, [creature, player]() { SetQuestGiverFlag(creature, true); });
+                    break;
+                case NPC_MURADIN_BRONZEBEARD_QUEST:
+                    if (quest->GetQuestId() != QUEST_MURADINS_LAMENT)
+                        return false;
+                    creature->m_Events.Schedule(delay +=  3000, [creature, player]() { creature->AI()->Talk(0, player); });
+                    creature->m_Events.Schedule(delay +=  4000, [creature, player]() { creature->AI()->Talk(1, player); });
+                    creature->m_Events.Schedule(delay +=  5000, [creature, player]() { creature->AI()->Talk(2, player); });
+                    creature->m_Events.Schedule(delay +=  5000, [creature, player]() { creature->AI()->Talk(3, player); });
+                    creature->m_Events.Schedule(delay +=  6000, [creature, player]() { creature->AI()->Talk(4, player); });
+                    creature->m_Events.Schedule(delay +=  7000, [creature, player]() { creature->AI()->Talk(5, player); });
+                    creature->m_Events.Schedule(delay +=  8000, [creature, player]() { creature->AI()->Talk(6, player); });
+                    creature->m_Events.Schedule(delay +=  6000, [creature, player]() { creature->AI()->Talk(7, player); });
+                    creature->m_Events.Schedule(delay +=  5000, [creature, player]() { SetQuestGiverFlag(creature, true); });
+                    break;
+                case NPC_UTHER_THE_LIGHTBRINGER_QUEST:
+                    if (quest->GetQuestId() != QUEST_THE_LIGHTBRINGERS_REDEMPTION)
+                        return false;
+                    creature->m_Events.Schedule(delay +=  3000, [creature, player]() { creature->AI()->Talk(0, player); });
+                    creature->m_Events.Schedule(delay +=  4000, [creature, player]() { creature->AI()->Talk(1, player); });
+                    creature->m_Events.Schedule(delay +=  8000, [creature, player]() { creature->AI()->Talk(2, player); });
+                    creature->m_Events.Schedule(delay +=  8000, [creature, player]() { creature->AI()->Talk(3, player); });
+                    creature->m_Events.Schedule(delay +=  9000, [creature, player]() { creature->AI()->Talk(4, player); });
+                    creature->m_Events.Schedule(delay += 12000, [creature, player]() { creature->AI()->Talk(5, player); });
+                    creature->m_Events.Schedule(delay +=  6000, [creature, player]() { creature->AI()->Talk(6, player); });
+                    creature->m_Events.Schedule(delay +=  7000, [creature, player]() { creature->AI()->Talk(7, player); });
+                    creature->m_Events.Schedule(delay +=  6000, [creature, player]() { creature->AI()->Talk(8, player); });
+                    creature->m_Events.Schedule(delay +=  5000, [creature, player]() { SetQuestGiverFlag(creature, true); });
+                    break;
+                case NPC_LADY_SYLVANAS_WINDRUNNER_QUEST:
+                    if (quest->GetQuestId() != QUEST_SYLVANAS_VENGEANCE)
+                        return false;
+                    creature->m_Events.Schedule(delay +=  3000, [creature, player]() { creature->AI()->Talk(0, player); });
+                    creature->m_Events.Schedule(delay +=  4000, [creature, player]() { creature->AI()->Talk(1, player); });
+                    creature->m_Events.Schedule(delay +=  8000, [creature, player]() { creature->AI()->Talk(2, player); });
+                    creature->m_Events.Schedule(delay +=  7000, [creature, player]() { creature->AI()->Talk(3, player); });
+                    creature->m_Events.Schedule(delay +=  8000, [creature, player]() { creature->AI()->Talk(4, player); });
+                    creature->m_Events.Schedule(delay +=  8000, [creature, player]() { creature->AI()->Talk(5, player); });
+                    creature->m_Events.Schedule(delay +=  3000, [creature, player]() { creature->AI()->Talk(6, player); });
+                    creature->m_Events.Schedule(delay +=  5000, [creature, player]() { SetQuestGiverFlag(creature, true); });
+                    break;
+                default:
+                    return false;
+            }
+
+            SetQuestGiverFlag(creature, false);
+            return false;
+        }
+
+    private:
+        static void SetQuestGiverFlag(Creature* source, bool on)
+        {
+            std::list<Creature*> npcs;
+            GetCreatureListWithEntryInGrid(npcs, source, NPC_HIGHLORD_DARION_MOGRAINE_QUEST, 200.0f);
+            GetCreatureListWithEntryInGrid(npcs, source, NPC_LADY_JAINA_PROUDMOORE_QUEST, 200.0f);
+            GetCreatureListWithEntryInGrid(npcs, source, NPC_MURADIN_BRONZEBEARD_QUEST, 200.0f);
+            GetCreatureListWithEntryInGrid(npcs, source, NPC_UTHER_THE_LIGHTBRINGER_QUEST, 200.0f);
+            GetCreatureListWithEntryInGrid(npcs, source, NPC_LADY_SYLVANAS_WINDRUNNER_QUEST, 200.0f);
+            for (auto&& npc : npcs)
+                npc->ApplyModFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_QUESTGIVER, on);
+        }
 };
 
 enum AshenVerdictRingsEnum
@@ -3760,7 +4063,7 @@ void AddSC_icecrown_citadel()
     new npc_arthas_teleport_visual();
     new spell_icc_stoneform();
     new spell_icc_sprit_alarm();
-    RegisterSpellScript(spell_icc_geist_alarm);
+    new spell_icc_geist_alarm();
     new go_icc_trap();
     new spell_icc_harvest_blight_specimen();
     new spell_trigger_spell_from_caster("spell_svalna_caress_of_death", SPELL_IMPALING_SPEAR_KILL);
@@ -3783,6 +4086,7 @@ void AddSC_icecrown_citadel()
     new npc_flesh_eating_insect();
     new spell_icc_leap_to_a_random_location();
     new npc_icc_empowering_orb_controller();
+    new npc_icc_unsealed_chest_questgiver();
     new npc_icc_ormus_the_penitent();
     new cond_icc_ashen_verdict_ring_retrieve();
     new at_icc_check_lich_king_availability();

@@ -1,5 +1,5 @@
 /*
-* This file is part of the Legends of Azeroth Pandria Project. See THANKS file for Copyright information
+* This file is part of the Legends of Azeroth Pandaria Project. See THANKS file for Copyright information
 *
 * This program is free software; you can redistribute it and/or modify it
 * under the terms of the GNU General Public License as published by the
@@ -134,7 +134,7 @@ public:
         if (!achievement)
             return handler->SendError("Achievement not found!");
 
-        handler->SendSysMessage(achievement->Name[handler->GetSessionDbcLocale()]);
+        handler->SendSysMessage(achievement->Name);
         handler->PSendSysMessage("Achievement ID: %u", achievement->ID);
         if (achievement->Flags & ACHIEVEMENT_FLAG_ACCOUNT)
             handler->SendSysMessage("Account wide");

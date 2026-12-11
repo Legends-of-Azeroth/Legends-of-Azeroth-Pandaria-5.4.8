@@ -124,6 +124,14 @@ class boss_lilian_voss : public CreatureScript
 
             void EnterEvadeMode(EvadeReason why = EVADE_REASON_OTHER) override
             {
+                // #659 w54: the finale (DamageTaken, Gandling = true) makes her faction 35 + REACT_PASSIVE while engaged, so
+                // her threat list empties and CreatureAI::UpdateVictim (CreatureAI.cpp:504-508) evades her; Reset() then
+                // clears Gandling before EVENT_DIE_NECROMANCE's jump lands, MovementInform never schedules EVENT_PURIFIED,
+                // and she stands friendly at ~4% for good (w54: "DIE, NECROMANCER!", then 300 s idle, encounter back to 0).
+                // nonCombatEvents run before UpdateVictim, so the jump -> EVENT_PURIFIED -> JustDied chain finishes.
+                if (Gandling)
+                    return;
+
                 BossAI::EnterEvadeMode();
                 if (instance)
                 {

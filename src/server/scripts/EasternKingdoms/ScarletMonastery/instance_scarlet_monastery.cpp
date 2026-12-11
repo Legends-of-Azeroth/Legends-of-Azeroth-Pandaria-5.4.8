@@ -1,5 +1,5 @@
 /*
-* This file is part of the Legends of Azeroth Pandaria Project. See THANKS file for Copyright information
+* This file is part of the Pandaria 5.4.8 Project. See THANKS file for Copyright information
 *
 * This program is free software; you can redistribute it and/or modify it
 * under the terms of the GNU General Public License as published by the
@@ -100,7 +100,7 @@ class instance_scarlet_monastery : public InstanceMapScript
                         break;
                     case NPC_HOODED_CRUSADER_OUTRO:
                         HoodedGUID = creature->GetGUID();
-                        creature->SetVisible(GetBossState(BOSS_WHITEMANE) == DONE);
+                        creature->SetVisible(false);
                         break;
                     case NPC_SCARLET_JUDICATOR:
                         if (!creature->HasAura(128800)) // drunked at holl must be neutral [set like default]

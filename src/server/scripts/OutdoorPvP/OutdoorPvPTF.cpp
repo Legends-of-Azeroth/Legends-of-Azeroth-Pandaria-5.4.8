@@ -1,5 +1,5 @@
 /*
-* This file is part of the Legends of Azeroth Pandaria Project. See THANKS file for Copyright information
+* This file is part of the Pandaria 5.4.8 Project. See THANKS file for Copyright information
 *
 * This program is free software; you can redistribute it and/or modify it
 * under the terms of the GNU General Public License as published by the
@@ -26,7 +26,7 @@
 #include "Language.h"
 #include "World.h"
 
-OutdoorPvPTF::OutdoorPvPTF(Map* map) : OutdoorPvP(map)
+OutdoorPvPTF::OutdoorPvPTF()
 {
     m_TypeId = OUTDOOR_PVP_TF;
 
@@ -131,13 +131,11 @@ void OPvPCapturePointTF::HandlePlayerLeave(Player* player)
     OPvPCapturePoint::HandlePlayerLeave(player);
 }
 
-void OutdoorPvPTF::Update(uint32 diff)
+bool OutdoorPvPTF::Update(uint32 diff)
 {
-    uint32 oldA = m_AllianceTowersControlled;
-    uint32 oldH = m_HordeTowersControlled;
-    OutdoorPvP::Update(diff);
+    bool changed = OutdoorPvP::Update(diff);
 
-    if (m_AllianceTowersControlled != oldA || m_HordeTowersControlled != oldH)
+    if (changed)
     {
         if (m_AllianceTowersControlled == TF_TOWER_NUM)
         {
@@ -197,6 +195,7 @@ void OutdoorPvPTF::Update(uint32 diff)
             m_LockTimer -= diff;
         }
     }
+    return changed;
 }
 
 void OutdoorPvPTF::HandlePlayerEnterZone(Player* player, uint32 zone)
@@ -262,24 +261,23 @@ bool OutdoorPvPTF::SetupOutdoorPvP()
     for (uint8 i = 0; i < OutdoorPvPTFBuffZonesNum; ++i)
         RegisterZone(OutdoorPvPTFBuffZones[i]);
 
-    AddCapturePoint(std::make_unique<OPvPCapturePointTF>(this, TF_TOWER_NW));
-    AddCapturePoint(std::make_unique<OPvPCapturePointTF>(this, TF_TOWER_N));
-    AddCapturePoint(std::make_unique<OPvPCapturePointTF>(this, TF_TOWER_NE));
-    AddCapturePoint(std::make_unique<OPvPCapturePointTF>(this, TF_TOWER_SE));
-    AddCapturePoint(std::make_unique<OPvPCapturePointTF>(this, TF_TOWER_S));
+    AddCapturePoint(new OPvPCapturePointTF(this, TF_TOWER_NW));
+    AddCapturePoint(new OPvPCapturePointTF(this, TF_TOWER_N));
+    AddCapturePoint(new OPvPCapturePointTF(this, TF_TOWER_NE));
+    AddCapturePoint(new OPvPCapturePointTF(this, TF_TOWER_SE));
+    AddCapturePoint(new OPvPCapturePointTF(this, TF_TOWER_S));
 
     return true;
 }
 
-void OPvPCapturePointTF::Update(uint32 diff)
+bool OPvPCapturePointTF::Update(uint32 diff)
 {
     // can update even in locked state if gathers the controlling faction
     bool canupdate = ((((OutdoorPvPTF*)m_PvP)->GetAllianceTowersControlled() > 0) && m_activePlayers[0].size() > m_activePlayers[1].size()) ||
             ((((OutdoorPvPTF*)m_PvP)->GetHordeTowersControlled() > 0) && m_activePlayers[0].size() < m_activePlayers[1].size());
     // if gathers the other faction, then only update if the pvp is unlocked
     canupdate = canupdate || !((OutdoorPvPTF*)m_PvP)->IsLocked();
-    if (canupdate)
-        OPvPCapturePoint::Update(diff);
+    return canupdate && OPvPCapturePoint::Update(diff);
 }
 
 void OPvPCapturePointTF::ChangeState()
@@ -342,7 +340,7 @@ void OPvPCapturePointTF::ChangeState()
         break;
     }
 
-    if (Map* map = sMapMgr->FindBaseMap(m_capturePoint->m_mapId))
+    if (Map* map = m_capturePoint ? sMapMgr->FindBaseMap(m_capturePoint->m_mapId) : nullptr)
     {
         GameObject *flag = map->GetGameObject(m_capturePointGUID);
         if (flag)
@@ -372,9 +370,9 @@ class OutdoorPvP_terokkar_forest : public OutdoorPvPScript
         {
         }
 
-        OutdoorPvP* GetOutdoorPvP(Map* map) const override
+        OutdoorPvP* GetOutdoorPvP() const override
         {
-            return new OutdoorPvPTF(map);
+            return new OutdoorPvPTF();
         }
 };
 

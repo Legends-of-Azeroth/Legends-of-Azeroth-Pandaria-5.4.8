@@ -191,7 +191,7 @@ public:
         time_t& cooldown = cooldowns[player->GetGUID().GetCounter()];
         if (now <= cooldown)
         {
-            handler->PSendSysMessage("Вы уже использовали эту команду за последнюю минуту");
+            handler->PSendSysMessage("You have already used this command in the last minute");
             handler->SetSentErrorMessage(true);
             return false;
         }

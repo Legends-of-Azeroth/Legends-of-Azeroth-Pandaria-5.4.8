@@ -15,9 +15,6 @@
 * with this program. If not, see <http://www.gnu.org/licenses/>.
 */
 #include "AccountMgr.h"
-#ifdef ELUNA
-#include "HookMgr.h"
-#endif
 #include "AreaTrigger.h"
 #include "Battleground.h"
 #include "BattlegroundMgr.h"
@@ -248,7 +245,7 @@ pEffect SpellEffects[TOTAL_SPELL_EFFECTS]=
     &Spell::EffectUpdatePlayerPhase,                        //167 SPELL_EFFECT_UPDATE_PLAYER_PHASE
     &Spell::EffectNULL,                                     //168 SPELL_EFFECT_168
     &Spell::EffectDestroyItem,                              //169 SPELL_EFFECT_DESTROY_ITEM
-    &Spell::EffectUpdateZoneAurasAndPhases,                 //170 SPELL_EFFECT_UPDATE_ZONE_AURAS_AND_PHASES
+    &Spell::EffectNULL,                                     //170 SPELL_EFFECT_UPDATE_ZONE_AURAS_AND_PHASES - #176: no-op as every public 5.4.8 core (was EffectUpdateZoneAurasAndPhases; its re-entry looped quest 31092, #174)
     &Spell::EffectSummonPersonalGameObject,                 //171 SPELL_EFFECT_SUMMON_PERSONAL_GAMEOBJECT
     &Spell::EffectResurrectWithAura,                        //172 SPELL_EFFECT_RESURRECT_WITH_AURA
     &Spell::EffectUnlockGuildVaultTab,                      //173 SPELL_EFFECT_UNLOCK_GUILD_VAULT_TAB
@@ -596,7 +593,7 @@ void Spell::EffectSchoolDMG(SpellEffIndex effIndex)
                             ((*i)->GetSpellInfo()->SpellIconID == 95))
                         {
                             int chance = (*i)->GetSpellInfo()->Effects[EFFECT_1].CalcValue(m_caster);
-                            if (roll_chance(chance))
+                            if (roll_chance_i(chance))
                                 // Mind Trauma
                                 m_caster->CastSpell(unitTarget, 48301, true, 0);
                             break;
@@ -796,7 +793,7 @@ void Spell::EffectDummy(SpellEffIndex effIndex)
 
         if (!spellInfo)
         {
-            TC_LOG_ERROR("spells", "EffectDummy of spell {}: triggering unknown spell id {}\n", m_spellInfo->Id, spell_id);
+            TC_LOG_ERROR("spells", "EffectDummy of spell %u: triggering unknown spell id %i\n", m_spellInfo->Id, spell_id);
             return;
         }
 
@@ -814,17 +811,17 @@ void Spell::EffectDummy(SpellEffIndex effIndex)
     }
 
     // normal DB scripted effect
-    TC_LOG_DEBUG("spells", "Spell ScriptStart spellid {} in EffectDummy({})", m_spellInfo->Id, effIndex);
+    TC_LOG_DEBUG("spells", "Spell ScriptStart spellid %u in EffectDummy(%u)", m_spellInfo->Id, effIndex);
     m_caster->GetMap()->ScriptsStart(sSpellScripts, uint32(m_spellInfo->Id | (effIndex << 24)), m_caster, unitTarget);
 
-#ifdef ELUNA
+    // Script based implementation. Must be used only for not good for implementation in core spell effects
+    // So called only for not proccessed cases
     if (gameObjTarget)
-        sHookMgr->OnDummyEffect(m_caster, m_spellInfo->Id, effIndex, gameObjTarget);
+        sScriptMgr->OnDummyEffect(m_caster, m_spellInfo->Id, effIndex, gameObjTarget);
     else if (unitTarget && unitTarget->GetTypeId() == TYPEID_UNIT)
-        sHookMgr->OnDummyEffect(m_caster, m_spellInfo->Id, effIndex, unitTarget->ToCreature());
+        sScriptMgr->OnDummyEffect(m_caster, m_spellInfo->Id, effIndex, unitTarget->ToCreature());
     else if (itemTarget)
-        sHookMgr->OnDummyEffect(m_caster, m_spellInfo->Id, effIndex, itemTarget);
-#endif
+        sScriptMgr->OnDummyEffect(m_caster, m_spellInfo->Id, effIndex, itemTarget);
 }
 
 void Spell::EffectTriggerSpell(SpellEffIndex effIndex)
@@ -929,7 +926,7 @@ void Spell::EffectTriggerSpell(SpellEffIndex effIndex)
     SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(triggered_spell_id);
     if (!spellInfo)
     {
-        TC_LOG_DEBUG("spells", "Spell::EffectTriggerSpell spell {} tried to trigger unknown spell {}", m_spellInfo->Id, triggered_spell_id);
+        TC_LOG_DEBUG("spells", "Spell::EffectTriggerSpell spell %u tried to trigger unknown spell %u", m_spellInfo->Id, triggered_spell_id);
         return;
     }
 
@@ -994,7 +991,7 @@ void Spell::EffectTriggerMissileSpell(SpellEffIndex effIndex)
     SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(triggered_spell_id);
     if (!spellInfo)
     {
-        TC_LOG_DEBUG("spells", "Spell::EffectTriggerMissileSpell spell {} tried to trigger unknown spell {}", m_spellInfo->Id, triggered_spell_id);
+        TC_LOG_DEBUG("spells", "Spell::EffectTriggerMissileSpell spell %u tried to trigger unknown spell %u", m_spellInfo->Id, triggered_spell_id);
         return;
     }
 
@@ -1050,7 +1047,7 @@ void Spell::EffectForceCast(SpellEffIndex effIndex)
 
     if (!spellInfo)
     {
-        TC_LOG_ERROR("spells", "Spell::EffectForceCast of spell {}: triggering unknown spell id {}", m_spellInfo->Id, triggered_spell_id);
+        TC_LOG_ERROR("spells", "Spell::EffectForceCast of spell %u: triggering unknown spell id %i", m_spellInfo->Id, triggered_spell_id);
         return;
     }
 
@@ -1098,7 +1095,7 @@ void Spell::EffectTriggerRitualOfSummoning(SpellEffIndex effIndex)
 
     if (!spellInfo)
     {
-        TC_LOG_ERROR("spells", "EffectTriggerRitualOfSummoning of spell {}: triggering unknown spell id {}", m_spellInfo->Id, triggered_spell_id);
+        TC_LOG_ERROR("spells", "EffectTriggerRitualOfSummoning of spell %u: triggering unknown spell id %i", m_spellInfo->Id, triggered_spell_id);
         return;
     }
 
@@ -1107,12 +1104,21 @@ void Spell::EffectTriggerRitualOfSummoning(SpellEffIndex effIndex)
     m_caster->CastSpell((Unit*)NULL, spellInfo, false);
 }
 
+// A creature rooted by creature_template_movement / creature_movement_override is not pulled or jumped by spell
+// effects, as knockback skips a rooted target: MotionMaster::Update does not update the jump generator under root, so it
+// would stay on top for the whole fight.
+static bool IsRootedByMovementTemplate(Unit const* unit)
+{
+    Creature const* creature = unit->ToCreature();
+    return creature && creature->IsRootedByMovementTemplate();
+}
+
 void Spell::EffectJump(SpellEffIndex effIndex)
 {
     if (effectHandleMode != SPELL_EFFECT_HANDLE_LAUNCH_TARGET)
         return;
 
-    if (m_caster->IsInFlight())
+    if (m_caster->IsInFlight() || IsRootedByMovementTemplate(m_caster))
         return;
 
     if (!unitTarget)
@@ -1131,7 +1137,7 @@ void Spell::EffectJumpDest(SpellEffIndex effIndex)
     if (effectHandleMode != SPELL_EFFECT_HANDLE_LAUNCH)
         return;
 
-    if (m_caster->IsInFlight())
+    if (m_caster->IsInFlight() || IsRootedByMovementTemplate(m_caster))
         return;
 
     if (!m_targets.HasDst())
@@ -1190,7 +1196,7 @@ void Spell::EffectTeleportUnits(SpellEffIndex effIndex)
     // If not exist data for dest location - return
     if (!m_targets.HasDst())
     {
-        TC_LOG_ERROR("spells", "Spell::EffectTeleportUnits - does not have destination for spellId {}.", m_spellInfo->Id);
+        TC_LOG_ERROR("spells", "Spell::EffectTeleportUnits - does not have destination for spellId %u.", m_spellInfo->Id);
         return;
     }
 
@@ -1207,7 +1213,7 @@ void Spell::EffectTeleportUnits(SpellEffIndex effIndex)
     destTarget->GetPosition(x, y, z, orientation);
     if (!orientation && m_targets.GetUnitTarget())
         orientation = m_targets.GetUnitTarget()->GetOrientation();
-    TC_LOG_DEBUG("spells", "Spell::EffectTeleportUnits - teleport unit to {} {} {} {} {}\n", mapid, x, y, z, orientation);
+    TC_LOG_DEBUG("spells", "Spell::EffectTeleportUnits - teleport unit to %u %f %f %f %f\n", mapid, x, y, z, orientation);
 
     if (Player* player = unitTarget->ToPlayer())
     {
@@ -1227,7 +1233,7 @@ void Spell::EffectTeleportUnits(SpellEffIndex effIndex)
         unitTarget->NearTeleportTo(x, y, z, orientation, unitTarget == m_caster);
     else
     {
-        TC_LOG_ERROR("spells", "Spell::EffectTeleportUnits - spellId {} attempted to teleport creature to a different map.", m_spellInfo->Id);
+        TC_LOG_ERROR("spells", "Spell::EffectTeleportUnits - spellId %u attempted to teleport creature to a different map.", m_spellInfo->Id);
         return;
     }
 
@@ -1250,7 +1256,7 @@ void Spell::EffectTeleportUnits(SpellEffIndex effIndex)
         // Ultrasafe Transporter: Toshley's Station
         case 36941:
         {
-            if (roll_chance(50))                        // 50% success
+            if (roll_chance_i(50))                        // 50% success
             {
                 int32 rand_eff = urand(1, 7);
                 switch (rand_eff)
@@ -1295,7 +1301,7 @@ void Spell::EffectTeleportUnits(SpellEffIndex effIndex)
         // Dimensional Ripper - Area 52
         case 36890:
         {
-            if (roll_chance(50))                        // 50% success
+            if (roll_chance_i(50))                        // 50% success
             {
                 int32 rand_eff = urand(1, 4);
                 switch (rand_eff)
@@ -1363,7 +1369,7 @@ void Spell::EffectUnlearnSpecialization(SpellEffIndex effIndex)
 
     player->RemoveSpell(spellToUnlearn);
 
-    TC_LOG_DEBUG("spells", "Spell: Player {} has unlearned spell {} from NpcGUID: {}", player->GetGUID().GetCounter(), spellToUnlearn, m_caster->GetGUID().GetCounter());
+    TC_LOG_DEBUG("spells", "Spell: Player %u has unlearned spell %u from NpcGUID: %u", player->GetGUID().GetCounter(), spellToUnlearn, m_caster->GetGUID().GetCounter());
 }
 
 void Spell::EffectPowerDrain(SpellEffIndex effIndex)
@@ -1430,7 +1436,7 @@ void Spell::EffectSendEvent(SpellEffIndex effIndex)
         /// @todo there should be a possibility to pass dest target to event script
     }
 
-    TC_LOG_DEBUG("spells", "Spell ScriptStart {} for spellid {} in EffectSendEvent ", m_spellInfo->Effects[effIndex].MiscValue, m_spellInfo->Id);
+    TC_LOG_DEBUG("spells", "Spell ScriptStart %u for spellid %u in EffectSendEvent ", m_spellInfo->Effects[effIndex].MiscValue, m_spellInfo->Id);
 
     if (ZoneScript* zoneScript = m_caster->GetZoneScript())
         zoneScript->ProcessEvent(target, m_spellInfo->Effects[effIndex].MiscValue);
@@ -1651,7 +1657,7 @@ void Spell::EffectHealthLeech(SpellEffIndex effIndex)
     damage = m_caster->SpellDamageBonusDone(unitTarget, m_spellInfo, effIndex, uint32(damage), SPELL_DIRECT_DAMAGE);
     damage = unitTarget->SpellDamageBonusTaken(m_caster, m_spellInfo, effIndex, uint32(damage), SPELL_DIRECT_DAMAGE);
 
-    TC_LOG_DEBUG("spells", "HealthLeech :{}", damage);
+    TC_LOG_DEBUG("spells", "HealthLeech :%i", damage);
 
     float healMultiplier = m_spellInfo->Effects[effIndex].CalcValueMultiplier(m_originalCaster, this);
 
@@ -1683,13 +1689,6 @@ void Spell::DoCreateItem(uint32 /*i*/, uint32 itemtype)
         player->SendEquipError(EQUIP_ERR_ITEM_NOT_FOUND, NULL, NULL);
         return;
     }
-
-    // Perfect Items
-    float perfectCreateChance = 0.0f;
-    uint32 perfectItemType = newitemid;
-    if (CanCreatePerfectItem(player, m_spellInfo->Id, perfectCreateChance, perfectItemType))
-        if (roll_chance(perfectCreateChance))
-            newitemid = perfectItemType;
 
     // bg reward have some special in code work
     uint32 bgType = 0;
@@ -1728,7 +1727,7 @@ void Spell::DoCreateItem(uint32 /*i*/, uint32 itemtype)
     if (CanCreateExtraItems(player, m_spellInfo->Id, additionalCreateChance, additionalMaxNum))
     {
         // roll with this chance till we roll not to create or we create the max num
-        while (roll_chance(additionalCreateChance) && items_count <= additionalMaxNum)
+        while (roll_chance_f(additionalCreateChance) && items_count <= additionalMaxNum)
             ++items_count;
     }
 
@@ -1826,6 +1825,140 @@ void Spell::EffectCreateItem2(SpellEffIndex effIndex)
     Player* player = unitTarget->ToPlayer();
 
     uint32 item_id = m_spellInfo->Effects[effIndex].ItemType;
+
+    // Gem Perfection
+    if (m_spellInfo->SpellIconID == 1768)
+    {
+        static std::map<uint32, uint32> const gemPerfectionMap =
+        {
+            // WotLK
+            { 39900, 41432 }, // Bold Bloodstone -> Perfect Bold Bloodstone
+            { 39905, 41434 }, // Delicate Bloodstone -> Perfect Delicate Bloodstone
+            { 39906, 41433 }, // Bright Bloodstone -> Perfect Bright Bloodstone
+            { 39907, 41439 }, // Subtle Bloodstone -> Perfect Subtle Bloodstone
+            { 39908, 41435 }, // Flashing Bloodstone -> Perfect Flashing Bloodstone
+            { 39909, 41436 }, // Fractured Bloodstone -> Perfect Fractured Bloodstone
+            { 39910, 41437 }, // Precise Bloodstone -> Perfect Precise Bloodstone
+            { 39911, 41438 }, // Runed Bloodstone -> Perfect Runed Bloodstone
+            { 39912, 41444 }, // Brilliant Sun Crystal -> Perfect Brilliant Sun Crystal
+            { 39914, 41448 }, // Smooth Sun Crystal -> Perfect Smooth Sun Crystal
+            { 39915, 41447 }, // Rigid Sun Crystal -> Perfect Rigid Sun Crystal
+            { 39916, 41449 }, // Thick Sun Crystal -> Perfect Thick Sun Crystal
+            { 39917, 41445 }, // Mystic Sun Crystal -> Perfect Mystic Sun Crystal
+            { 39918, 41446 }, // Quick Sun Crystal -> Perfect Quick Sun Crystal
+            { 39919, 41441 }, // Solid Chalcedony -> Perfect Solid Chalcedony
+            { 39920, 41442 }, // Sparkling Chalcedony -> Perfect Sparkling Chalcedony
+            { 39927, 41440 }, // Lustrous Chalcedony -> Perfect Lustrous Chalcedony
+            { 39932, 41443 }, // Stormy Chalcedony -> Perfect Stormy Chalcedony
+            { 39933, 41456 }, // Puissant Shadow Crystal -> Perfect Puissant Shadow Crystal
+            { 39934, 41461 }, // Sovereign Shadow Crystal -> Perfect Sovereign Shadow Crystal
+            { 39935, 41460 }, // Shifting Shadow Crystal -> Perfect Shifting Shadow Crystal
+            { 39936, 41452 }, // Glowing Shadow Crystal -> Perfect Glowing Shadow Crystal
+            { 39937, 41450 }, // Balanced Shadow Crystal -> Perfect Balanced Shadow Crystal
+            { 39938, 41458 }, // Regal Shadow Crystal -> Perfect Regal Shadow Crystal
+            { 39939, 41451 }, // Defender's Shadow Crystal -> Perfect Defender's Shadow Crystal
+            { 39940, 41453 }, // Guardian's Shadow Crystal -> Perfect Guardian's Shadow Crystal
+            { 39941, 41457 }, // Purified Shadow Crystal -> Perfect Purified Shadow Crystal
+            { 39942, 41462 }, // Tenuous Shadow Crystal -> Perfect Tenuous Shadow Crystal
+            { 39943, 41459 }, // Royal Shadow Crystal -> Perfect Royal Shadow Crystal
+            { 39944, 41454 }, // Infused Shadow Crystal -> Perfect Infused Shadow Crystal
+            { 39945, 41455 }, // Mysterious Shadow Crystal -> Perfect Mysterious Shadow Crystal
+            { 39946, 41494 }, // Luminous Huge Citrine -> Perfect Luminous Huge Citrine
+            { 39947, 41492 }, // Inscribed Huge Citrine -> Perfect Inscribed Huge Citrine
+            { 39948, 41488 }, // Etched Huge Citrine -> Perfect Etched Huge Citrine
+            { 39949, 41483 }, // Champion's Huge Citrine -> Perfect Champion's Huge Citrine
+            { 39950, 41499 }, // Resplendent Huge Citrine -> Perfect Resplendent Huge Citrine
+            { 39951, 41489 }, // Fierce Huge Citrine -> Perfect Fierce Huge Citrine
+            { 39952, 41484 }, // Deadly Huge Citrine -> Perfect Deadly Huge Citrine
+            { 39953, 41491 }, // Glinting Huge Citrine -> Perfect Glinting Huge Citrine
+            { 39954, 41493 }, // Lucent Huge Citrine -> Perfect Lucent Huge Citrine
+            { 39955, 41485 }, // Deft Huge Citrine -> Perfect Deft Huge Citrine
+            { 39956, 41495 }, // Potent Huge Citrine -> Perfect Potent Huge Citrine
+            { 39957, 41502 }, // Veiled Huge Citrine -> Perfect Veiled Huge Citrine
+            { 39958, 41486 }, // Durable Huge Citrine -> Perfect Durable Huge Citrine
+            { 39959, 41497 }, // Reckless Huge Citrine -> Perfect Reckless Huge Citrine
+            { 39960, 41429 }, // Wicked Huge Citrine -> Perfect Wicked Huge Citrine
+            { 39961, 41496 }, // Pristine Huge Citrine -> Perfect Pristine Huge Citrine
+            { 39962, 41487 }, // Empowered Huge Citrine -> Perfect Empowered Huge Citrine
+            { 39963, 41501 }, // Stark Huge Citrine -> Perfect Stark Huge Citrine
+            { 39964, 41500 }, // Stalwart Huge Citrine -> Perfect Stalwart Huge Citrine
+            { 39965, 41490 }, // Glimmering Huge Citrine -> Perfect Glimmering Huge Citrine
+            { 39966, 41482 }, // Accurate Huge Citrine -> Perfect Accurate Huge Citrine
+            { 39967, 41498 }, // Resolute Huge Citrine -> Perfect Resolute Huge Citrine
+            { 39968, 41479 }, // Timeless Dark Jade -> Perfect Timeless Dark Jade
+            { 39974, 41468 }, // Jagged Dark Jade -> Perfect Jagged Dark Jade
+            { 39975, 41481 }, // Vivid Dark Jade -> Perfect Vivid Dark Jade
+            { 39976, 41464 }, // Enduring Dark Jade -> Perfect Enduring Dark Jade
+            { 39977, 41476 }, // Steady Dark Jade -> Perfect Steady Dark Jade
+            { 39978, 41466 }, // Forceful Dark Jade -> Perfect Forceful Dark Jade
+            { 39979, 41473 }, // Seer's Dark Jade -> Perfect Seer's Dark Jade
+            { 39980, 41470 }, // Misty Dark Jade -> Perfect Misty Dark Jade
+            { 39981, 41475 }, // Shining Dark Jade -> Perfect Shining Dark Jade
+            { 39982, 41480 }, // Turbid Dark Jade -> Perfect Turbid Dark Jade
+            { 39983, 41467 }, // Intricate Dark Jade -> Perfect Intricate Dark Jade
+            { 39984, 41463 }, // Dazzling Dark Jade -> Perfect Dazzling Dark Jade
+            { 39985, 41477 }, // Sundered Dark Jade -> Perfect Sundered Dark Jade
+            { 39986, 41469 }, // Lambent Dark Jade -> Perfect Lambent Dark Jade
+            { 39988, 41471 }, // Opaque Dark Jade -> Perfect Opaque Dark Jade
+            { 39989, 41465 }, // Energized Dark Jade -> Perfect Energized Dark Jade
+            { 39990, 41472 }, // Radiant Dark Jade -> Perfect Radiant Dark Jade
+            { 39991, 41478 }, // Tense Dark Jade -> Perfect Tense Dark Jade
+            { 39992, 41474 }, // Shattered Dark Jade -> Perfect Shattered Dark Jade
+            // Cataclysm
+            { 52081, 52176 }, // Bold Carnelian         -> Perfect Bold Carnelian
+            { 52082, 52175 }, // Delicate Carnelian     -> Perfect Delicate Carnelian
+            { 52083, 52174 }, // Flashing Carnelian     -> Perfect Flashing Carnelian
+            { 52084, 52173 }, // Brilliant Carnelian    -> Perfect Brilliant Carnelian
+            { 52085, 52172 }, // Precise Carnelian      -> Perfect Precise Carnelian
+            { 52086, 52171 }, // Solid Zephyrite        -> Perfect Solid Zephyrite
+            { 52087, 52170 }, // Sparkling Zephyrite    -> Perfect Sparkling Zephyrite
+            { 52088, 52169 }, // Stormy Zephyrite       -> Perfect Stormy Zephyrite
+            { 52089, 52168 }, // Rigid Zephyrite        -> Perfect Rigid Zephyrite
+            { 52090, 52167 }, // Subtle Alicite         -> Perfect Subtle Alicite
+            { 52091, 52166 }, // Smooth Alicite         -> Perfect Smooth Alicite
+            { 52092, 52165 }, // Mystic Alicite         -> Perfect Mystic Alicite
+            { 52093, 52164 }, // Quick Alicite          -> Perfect Quick Alicite
+            { 52094, 52163 }, // Fractured Alicite      -> Perfect Fractured Alicite
+            { 52095, 52162 }, // Sovereign Nightstone   -> Perfect Sovereign Nightstone
+            { 52096, 52161 }, // Shifting Nightstone    -> Perfect Shifting Nightstone
+            { 52097, 52160 }, // Defender's Nightstone  -> Perfect Defender's Nightstone
+            { 52098, 52159 }, // Timeless Nightstone    -> Perfect Timeless Nightstone
+            { 52099, 52158 }, // Guardian's Nightstone  -> Perfect Guardian's Nightstone
+            { 52100, 52157 }, // Purified Nightstone    -> Perfect Purified Nightstone
+            { 52101, 52156 }, // Etched Nightstone      -> Perfect Etched Nightstone
+            { 52102, 52155 }, // Glinting Nightstone    -> Perfect Glinting Nightstone
+            { 52103, 52154 }, // Retaliating Nightstone -> Perfect Retaliating Nightstone
+            { 52104, 52153 }, // Veiled Nightstone      -> Perfect Veiled Nightstone
+            { 52105, 52152 }, // Accurate Nightstone    -> Perfect Accurate Nightstone
+            { 52106, 52151 }, // Polished Hessonite     -> Perfect Polished Hessonite
+            { 52107, 52150 }, // Resolute Hessonite     -> Perfect Resolute Hessonite
+            { 52108, 52149 }, // Inscribed Hessonite    -> Perfect Inscribed Hessonite
+            { 52109, 52148 }, // Deadly Hessonite       -> Perfect Deadly Hessonite
+            { 52110, 52147 }, // Potent Hessonite       -> Perfect Potent Hessonite
+            { 52111, 52146 }, // Fierce Hessonite       -> Perfect Fierce Hessonite
+            { 52112, 52145 }, // Deft Hessonite         -> Perfect Deft Hessonite
+            { 52113, 52144 }, // Reckless Hessonite     -> Perfect Reckless Hessonite
+            { 52114, 52143 }, // Skillful Hessonite     -> Perfect Skillful Hessonite
+            { 52115, 52142 }, // Adept Hessonite        -> Perfect Adept Hessonite
+            { 52116, 52141 }, // Fine Hessonite         -> Perfect Fine Hessonite
+            { 52117, 52140 }, // Artful Hessonite       -> Perfect Artful Hessonite
+            { 52118, 52139 }, // Keen Hessonite         -> Perfect Keen Hessonite
+            { 52119, 52138 }, // Regal Jasper           -> Perfect Regal Jasper
+            { 52120, 52137 }, // Nimble Jasper          -> Perfect Nimble Jasper
+            { 52121, 52136 }, // Jagged Jasper          -> Perfect Jagged Jasper
+            { 52122, 52135 }, // Piercing Jasper        -> Perfect Piercing Jasper
+            { 52123, 52134 }, // Steady Jasper          -> Perfect Steady Jasper
+            { 52124, 52133 }, // Forceful Jasper        -> Perfect Forceful Jasper
+            { 52125, 52132 }, // Lightning Jasper       -> Perfect Lightning Jasper
+            { 52126, 52131 }, // Puissant Jasper        -> Perfect Puissant Jasper
+            { 52127, 52130 }, // Zen Jasper             -> Perfect Zen Jasper
+            { 52128, 52129 }, // Sensei's Jasper        -> Perfect Sensei's Jasper
+        };
+
+        auto itr = gemPerfectionMap.find(item_id);
+        if (itr != gemPerfectionMap.end() && player->HasSpell(55534) && roll_chance_i(20)) // Gem Perfection
+            item_id = itr->second;
+    }
 
     if (item_id)
         DoCreateItem(effIndex, item_id);
@@ -2060,7 +2193,7 @@ void Spell::SendLoot(ObjectGuid guid, LootType loottype)
         // Players shouldn't be able to loot gameobjects that are currently despawned
         if (!gameObjTarget->isSpawned() && !player->IsGameMaster())
         {
-            TC_LOG_ERROR("spells", "Possible hacking attempt: Player {} [guid: {}] tried to loot a gameobject [entry: {} id: {}] which is on respawn time without being in GM mode!",
+            TC_LOG_ERROR("spells", "Possible hacking attempt: Player %s [guid: %u] tried to loot a gameobject [entry: %u id: %u] which is on respawn time without being in GM mode!",
                             player->GetName().c_str(), player->GetGUID().GetCounter(), gameObjTarget->GetEntry(), gameObjTarget->GetGUID().GetCounter());
             return;
         }
@@ -2071,10 +2204,8 @@ void Spell::SendLoot(ObjectGuid guid, LootType loottype)
             return;
         }
 
-#ifdef ELUNA
-        if (sHookMgr->OnGossipHello(player, gameObjTarget))
+        if (sScriptMgr->OnGossipHello(player, gameObjTarget))
             return;
-#endif
 
         if (gameObjTarget->AI()->OnGossipHello(player, true))
             return;
@@ -2101,7 +2232,7 @@ void Spell::SendLoot(ObjectGuid guid, LootType loottype)
                 /// @todo possible must be moved to loot release (in different from linked triggering)
                 if (gameObjTarget->GetGOInfo()->chest.eventId)
                 {
-                    TC_LOG_DEBUG("spells", "Chest ScriptStart id {} for GO {}", gameObjTarget->GetGOInfo()->chest.eventId, gameObjTarget->GetDBTableGUIDLow());
+                    TC_LOG_DEBUG("spells", "Chest ScriptStart id %u for GO %u", gameObjTarget->GetGOInfo()->chest.eventId, gameObjTarget->GetDBTableGUIDLow());
                     player->GetMap()->ScriptsStart(sEventScripts, gameObjTarget->GetGOInfo()->chest.eventId, player, gameObjTarget);
                 }
 
@@ -2162,9 +2293,13 @@ void Spell::EffectOpenLock(SpellEffIndex effIndex)
                 return;
             }
         }
-        else if (m_spellInfo->Id == 1842 && gameObjTarget->GetGOInfo()->type == GAMEOBJECT_TYPE_TRAP && gameObjTarget->GetOwner())
+        // #718: AC parity (AC SpellEffects.cpp:2249-2257) - Disarm Trap works on any trap; an unowned (spawned) trap
+        // comes back after its auto-close time. MoP GetAutoCloseTime() already returns seconds (AC's returns ms).
+        else if (m_spellInfo->Id == 1842 && gameObjTarget->GetGOInfo()->type == GAMEOBJECT_TYPE_TRAP)
         {
             gameObjTarget->SetLootState(GO_JUST_DEACTIVATED);
+            if (gameObjTarget->getLootState() == GO_JUST_DEACTIVATED && !gameObjTarget->GetOwner())
+                gameObjTarget->SetRespawnTime(gameObjTarget->GetGOInfo()->GetAutoCloseTime());
             return;
         }
         /// @todo Add script for spell 41920 - Filling, becouse server it freze when use this spell
@@ -2207,14 +2342,21 @@ void Spell::EffectOpenLock(SpellEffIndex effIndex)
             if (gameObjTarget->HasFlag(GAMEOBJECT_FIELD_FLAGS, GO_FLAG_LOCKED))
                 gameObjTarget->RemoveFlag(GAMEOBJECT_FIELD_FLAGS, GO_FLAG_LOCKED);
 
-        // idk how it must works, hack for Massive Seaforium Charge at Strands of the Ancients
-        if (gameObjTarget->GetGOInfo()->type != GAMEOBJECT_TYPE_TRAP)
-            SendLoot(guid, lootType);
+        // #718: AC/TC parity (AC SpellEffects.cpp:2288-2289) - every opened GO goes through SendLoot, traps included.
+        // A planted Seaforium charge (trap 190752/195235/195331, lock 1819, opened by 1843 Disarm) is defused this
+        // way: Player::SendLoot moves it GO_READY -> GO_ACTIVATED, so the bomb branch of GameObject::Update (which
+        // only fires in GO_READY) never detonates it, and the loot release (DoLootRelease, loot empty) sets
+        // GO_JUST_DEACTIVATED, which deletes the owned charge. The old MoP hack skipped SendLoot for every trap,
+        // so a defuse cast did nothing.
+        SendLoot(guid, lootType);
     }
     else if (itemTarget)
     {
         itemTarget->SetFlag(ITEM_FIELD_DYNAMIC_FLAGS, ITEM_FLAG_UNLOCKED);
-        itemTarget->SetState(ITEM_CHANGED, player);
+        // #193: queue the save for the item's owner, as AC does. The caster may not own it (a rogue
+        // unlocking a lockbox in a trade window), and Item::AddToUpdateQueueOf drops non-owners.
+        if (Player* itemOwner = itemTarget->GetOwner())
+            itemTarget->SetState(ITEM_CHANGED, itemOwner);
     }
 
     // not allow use skill grow at item base open
@@ -2226,9 +2368,11 @@ void Spell::EffectOpenLock(SpellEffIndex effIndex)
             if (gameObjTarget)
             {
                 // Allow one skill-up until respawned
-                if (!gameObjTarget->IsInSkillupList(player->GetGUID().GetCounter()) &&
-                    player->UpdateGatherSkill(skillId, pureSkillValue, reqSkillValue, 1, gameObjTarget))
+                if (!gameObjTarget->IsInSkillupList(player->GetGUID().GetCounter()))
+                {
+                    player->UpdateGatherSkill(skillId, pureSkillValue, reqSkillValue, 1, gameObjTarget);
                     gameObjTarget->AddToSkillupList(player->GetGUID().GetCounter());
+                }
             }
             else if (itemTarget)
             {
@@ -2376,7 +2520,7 @@ void Spell::EffectSummonType(SpellEffIndex effIndex)
     SummonPropertiesEntry const* properties = sSummonPropertiesStore.LookupEntry(m_spellInfo->Effects[effIndex].MiscValueB);
     if (!properties)
     {
-        TC_LOG_ERROR("spells", "EffectSummonType: Unhandled summon type {}", m_spellInfo->Effects[effIndex].MiscValueB);
+        TC_LOG_ERROR("spells", "EffectSummonType: Unhandled summon type %u", m_spellInfo->Effects[effIndex].MiscValueB);
         return;
     }
 
@@ -2562,7 +2706,6 @@ void Spell::EffectSummonType(SpellEffIndex effIndex)
             // Summoning spells (usually triggered by npc_spellclick) that spawn a vehicle and that cause the clicker
             // to cast a ride vehicle spell on the summoned unit.
             summon = m_originalCaster->GetMap()->SummonCreature(entry, *destTarget, properties, Milliseconds(duration), m_caster, m_spellInfo->Id, 0, privateObjectOwner);
-
             if (!summon || !summon->IsVehicle())
                 return;
 
@@ -2573,7 +2716,6 @@ void Spell::EffectSummonType(SpellEffIndex effIndex)
                 spellId = spellInfo->Id;
 
             // Hard coded enter vehicle spell
-
             m_originalCaster->CastSpell(summon, spellId, true);
 
             uint32 faction = properties->Faction;
@@ -2611,7 +2753,7 @@ void Spell::EffectLearnSpell(SpellEffIndex effIndex)
     uint32 spellToLearn = (m_spellInfo->Id == 483 || m_spellInfo->Id == 55884) ? damage : m_spellInfo->Effects[effIndex].TriggerSpell;
     player->LearnSpell(spellToLearn, false);
 
-    TC_LOG_DEBUG("spells", "Spell: Player {} has learned spell {} from NpcGUID={}", player->GetGUID().GetCounter(), spellToLearn, m_caster->GetGUID().GetCounter());
+    TC_LOG_DEBUG("spells", "Spell: Player %u has learned spell %u from NpcGUID=%u", player->GetGUID().GetCounter(), spellToLearn, m_caster->GetGUID().GetCounter());
 }
 
 typedef std::list< std::pair<uint32, uint64> > DispelList;
@@ -2670,7 +2812,7 @@ void Spell::EffectDispel(SpellEffIndex effIndex)
         }
         else
         {
-            if (roll_chance(chance))
+            if (roll_chance_i(chance))
             {
                 bool alreadyListed = false;
                 for (auto&& sitr : successList)
@@ -2965,13 +3107,13 @@ void Spell::EffectLearnSkill(SpellEffIndex effIndex)
     auto entry = sDBCManager.GetSkillRaceClassInfo(skillid, unitTarget->GetRace(), unitTarget->GetClass());
     if (!entry)
     {
-        TC_LOG_ERROR("spells", "Spell::EffectLearnSkill skill ({}) not found in SkillRaceClassInfo.dbc", skillid);
+        TC_LOG_ERROR("spells", "Spell::EffectLearnSkill skill (%u) not found in SkillRaceClassInfo.dbc", skillid);
         return;
     }
     auto skillTier = sSkillTiersStore.LookupEntry(entry->SkillTierID);
     if (!skillTier)
     {
-        TC_LOG_ERROR("spells", "Spell::EffectLearnSkill skill tier ({}) not found for skill {}", entry->SkillTierID, skillid);
+        TC_LOG_ERROR("spells", "Spell::EffectLearnSkill skill tier (%u) not found for skill %u", entry->SkillTierID, skillid);
         return;
     }
 
@@ -3056,7 +3198,7 @@ void Spell::EffectEnchantItemPerm(SpellEffIndex effIndex)
 
         if (item_owner != player && player->GetSession()->HasPermission(rbac::RBAC_PERM_LOG_GM_TRADE))
         {
-            sLog->OutCommand(player->GetSession()->GetAccountId(), "GM {} (Account: {}) enchanting(perm): {} (Entry: {}) for player: {} (Account: {})",
+            sLog->outCommand(player->GetSession()->GetAccountId(), "GM %s (Account: %u) enchanting(perm): %s (Entry: %d) for player: %s (Account: %u)",
                 player->GetName().c_str(), player->GetSession()->GetAccountId(),
                 itemTarget->GetTemplate()->Name1.c_str(), itemTarget->GetEntry(),
                 item_owner->GetName().c_str(), item_owner->GetSession()->GetAccountId());
@@ -3070,6 +3212,9 @@ void Spell::EffectEnchantItemPerm(SpellEffIndex effIndex)
         // remove old enchanting before applying new if equipped
         item_owner->ApplyEnchantment(itemTarget, slot, false);
 
+        // #200: write the slot chosen above. Tinkers go to ENGINEERING_ENCHANTMENT_SLOT and stack with
+        // the permanent enchant (retail 4.0.1+); writing PERM_ENCHANTMENT_SLOT replaced the real enchant
+        // while its stats stayed applied.
         itemTarget->SetEnchantment(slot, enchant_id, 0, enchant->Charges, m_caster->GetGUID());
 
         // add new enchanting if equipped
@@ -3112,7 +3257,7 @@ void Spell::EffectEnchantItemPrismatic(SpellEffIndex effIndex)
         }
         if (!add_socket)
         {
-            TC_LOG_ERROR("spells", "Spell::EffectEnchantItemPrismatic: attempt apply enchant spell {} with SPELL_EFFECT_ENCHANT_ITEM_PRISMATIC ({}) but without ITEM_ENCHANTMENT_TYPE_PRISMATIC_SOCKET ({}), not suppoted yet.",
+            TC_LOG_ERROR("spells", "Spell::EffectEnchantItemPrismatic: attempt apply enchant spell %u with SPELL_EFFECT_ENCHANT_ITEM_PRISMATIC (%u) but without ITEM_ENCHANTMENT_TYPE_PRISMATIC_SOCKET (%u), not suppoted yet.",
                 m_spellInfo->Id, SPELL_EFFECT_ENCHANT_ITEM_PRISMATIC, ITEM_ENCHANTMENT_TYPE_PRISMATIC_SOCKET);
             return;
         }
@@ -3125,7 +3270,7 @@ void Spell::EffectEnchantItemPrismatic(SpellEffIndex effIndex)
 
     if (item_owner != player && player->GetSession()->GetSecurity() > SEC_PLAYER && sWorld->getBoolConfig(CONFIG_GM_LOG_TRADE))
     {
-        sLog->OutCommand(player->GetSession()->GetAccountId(), "GM {} (Account: {}) enchanting(perm): {} (Entry: {}) for player: {} (Account: {})",
+        sLog->outCommand(player->GetSession()->GetAccountId(), "GM %s (Account: %u) enchanting(perm): %s (Entry: %d) for player: %s (Account: %u)",
             player->GetName().c_str(), player->GetSession()->GetAccountId(),
             itemTarget->GetTemplate()->Name1.c_str(), itemTarget->GetEntry(),
             item_owner->GetName().c_str(), item_owner->GetSession()->GetAccountId());
@@ -3158,14 +3303,14 @@ void Spell::EffectEnchantItemTmp(SpellEffIndex effIndex)
 
     if (!enchant_id)
     {
-        TC_LOG_ERROR("spells", "Spell {} Effect {} (SPELL_EFFECT_ENCHANT_ITEM_TEMPORARY) have 0 as enchanting id", m_spellInfo->Id, effIndex);
+        TC_LOG_ERROR("spells", "Spell %u Effect %u (SPELL_EFFECT_ENCHANT_ITEM_TEMPORARY) have 0 as enchanting id", m_spellInfo->Id, effIndex);
         return;
     }
 
     SpellItemEnchantmentEntry const* enchant = sSpellItemEnchantmentStore.LookupEntry(enchant_id);
     if (!enchant)
     {
-        TC_LOG_ERROR("spells", "Spell {} Effect {} (SPELL_EFFECT_ENCHANT_ITEM_TEMPORARY) have not existed enchanting id {} ", m_spellInfo->Id, effIndex, enchant_id);
+        TC_LOG_ERROR("spells", "Spell %u Effect %u (SPELL_EFFECT_ENCHANT_ITEM_TEMPORARY) have not existed enchanting id %u ", m_spellInfo->Id, effIndex, enchant_id);
         return;
     }
 
@@ -3202,7 +3347,7 @@ void Spell::EffectEnchantItemTmp(SpellEffIndex effIndex)
 
     if (item_owner != player && player->GetSession()->HasPermission(rbac::RBAC_PERM_LOG_GM_TRADE))
     {
-        sLog->OutCommand(player->GetSession()->GetAccountId(), "GM {} (Account: {}) enchanting(temp): {} (Entry: {}) for player: {} (Account: {})",
+        sLog->outCommand(player->GetSession()->GetAccountId(), "GM %s (Account: %u) enchanting(temp): %s (Entry: %d) for player: %s (Account: %u)",
             player->GetName().c_str(), player->GetSession()->GetAccountId(),
             itemTarget->GetTemplate()->Name1.c_str(), itemTarget->GetEntry(),
             item_owner->GetName().c_str(), item_owner->GetSession()->GetAccountId());
@@ -3784,6 +3929,19 @@ void Spell::EffectInterruptCast(SpellEffIndex effIndex)
     }
 }
 
+// #850: the map's GO low-guid sequence starts at 1 and the GUID key is (entry, counter), the same key DB-spawned GOs use
+// (counter = spawnId). With creatures now updating far from players, wild summons run often enough for the counter to
+// reach a loaded DB spawn of the same entry -> ObjectsStore Insert ASSERT in GameObject::AddToWorld. Skip every counter
+// that is a DB spawn id (loaded or not), so a wild GO can never collide with a spawn that is or becomes loaded.
+static ObjectGuid::LowType GenerateWildGameObjectLowGuid(Map* map)
+{
+    ObjectGuid::LowType low;
+    do
+        low = map->GenerateLowGuid<HighGuid::GameObject>();
+    while (sObjectMgr->GetGOData(uint32(low)));
+    return low;
+}
+
 void Spell::EffectSummonObjectWild(SpellEffIndex effIndex)
 {
     if (effectHandleMode != SPELL_EFFECT_HANDLE_HIT)
@@ -3805,7 +3963,7 @@ void Spell::EffectSummonObjectWild(SpellEffIndex effIndex)
 
     Map* map = target->GetMap();
 
-    if (!pGameObj->Create(map->GenerateLowGuid<HighGuid::GameObject>(), gameobject_id, map,
+    if (!pGameObj->Create(GenerateWildGameObjectLowGuid(map), gameobject_id, map,
         m_caster->GetPhaseMask(), x, y, z, target->GetOrientation(), { }, 100, GO_STATE_READY))
     {
         delete pGameObj;
@@ -3835,7 +3993,7 @@ void Spell::EffectSummonObjectWild(SpellEffIndex effIndex)
     if (uint32 linkedEntry = pGameObj->GetGOInfo()->GetLinkedGameObjectEntry())
     {
         GameObject* linkedGO = new GameObject;
-        if (linkedGO->Create(map->GenerateLowGuid<HighGuid::GameObject>(), linkedEntry, map,
+        if (linkedGO->Create(GenerateWildGameObjectLowGuid(map), linkedEntry, map,
             m_caster->GetPhaseMask(), x, y, z, target->GetOrientation(), { }, 100, GO_STATE_READY))
         {
             linkedGO->AddToTransportIfNeeded(m_caster->GetTransport());
@@ -3936,7 +4094,7 @@ void Spell::EffectScriptEffect(SpellEffIndex effIndex)
                     if (!itemTarget && m_caster->GetTypeId() != TYPEID_PLAYER)
                         return;
 
-                    uint32 spell_id = roll_chance(20) ? 8854 : 8855;
+                    uint32 spell_id = roll_chance_i(20) ? 8854 : 8855;
 
                     m_caster->CastSpell(m_caster, spell_id, true, NULL);
                     return;
@@ -4067,7 +4225,7 @@ void Spell::EffectScriptEffect(SpellEffIndex effIndex)
                 case 45151:
                 {
                     //Workaround for Range ... should be global for every ScriptEffect
-                    float radius = m_spellInfo->Effects[effIndex].CalcRadius();
+                    float radius = m_spellInfo->Effects[effIndex].CalcRadius(nullptr, SpellTargetIndex::TargetB); // #970: CPP SpellEffects.cpp:3249
                     if (unitTarget && unitTarget->GetTypeId() == TYPEID_PLAYER && unitTarget->GetDistance(m_caster) >= radius && !unitTarget->HasAura(46394) && unitTarget != m_caster)
                         unitTarget->CastSpell(unitTarget, 46394, true);
 
@@ -4320,7 +4478,7 @@ void Spell::EffectScriptEffect(SpellEffIndex effIndex)
                     if (!unitTarget || unitTarget->GetTypeId() != TYPEID_UNIT)
                         return;
 
-                    if (roll_chance(50))                  // chance unknown, using 50
+                    if (roll_chance_i(50))                  // chance unknown, using 50
                         return;
 
                     static uint32 const spellPlayer[5] =
@@ -4435,7 +4593,7 @@ void Spell::EffectScriptEffect(SpellEffIndex effIndex)
                 }
                 case 39395: // Victory Visual Controller
                 {
-                    if (roll_chance(10))
+                    if (roll_chance_i(10))
                     {
                         std::list<Creature*> squares;
                         unitTarget->GetCreatureListWithEntryInGrid(squares, 17208, 150.0f);
@@ -4459,7 +4617,7 @@ void Spell::EffectScriptEffect(SpellEffIndex effIndex)
     }
 
     // normal DB scripted effect
-    TC_LOG_DEBUG("spells", "Spell ScriptStart spellid {} in EffectScriptEffect({})", m_spellInfo->Id, effIndex);
+    TC_LOG_DEBUG("spells", "Spell ScriptStart spellid %u in EffectScriptEffect(%u)", m_spellInfo->Id, effIndex);
     m_caster->GetMap()->ScriptsStart(sSpellScripts, uint32(m_spellInfo->Id | (effIndex << 24)), m_caster, unitTarget);
 }
 
@@ -4657,7 +4815,7 @@ void Spell::EffectStuck(SpellEffIndex /*effIndex*/)
         return;
 
     TC_LOG_DEBUG("spells", "Spell Effect: Stuck");
-    TC_LOG_INFO("spells", "Player {} (guid {}) used auto-unstuck future at map {} ({}, {}, {})", player->GetName().c_str(), player->GetGUID().GetCounter(), player->GetMapId(), player->GetPositionX(), player->GetPositionY(), player->GetPositionZ());
+    TC_LOG_INFO("spells", "Player %s (guid %u) used auto-unstuck future at map %u (%f, %f, %f)", player->GetName().c_str(), player->GetGUID().GetCounter(), player->GetMapId(), player->GetPositionX(), player->GetPositionY(), player->GetPositionZ());
 
     if (player->IsInFlight())
         return;
@@ -4725,8 +4883,17 @@ void Spell::EffectActivateObject(SpellEffIndex effIndex)
     if (!gameObjTarget)
         return;
 
-    ScriptInfo activateCommand;
-    activateCommand.command = SCRIPT_COMMAND_ACTIVATE_OBJECT;
+    // #942: Map::ScriptCommandStart keeps a pointer to the record until the command runs. When this spell is cast from
+    // inside Map::ScriptsProcess (i_scriptLock held), that is after this function returns, so a stack record was read
+    // dead (3000-bot soak: SCRIPT_COMMAND_TALK with stale stack words as broadcast_text ids). Same command, but one
+    // zero-initialised record for the whole run. (AC acts on the GO directly by GameObjectActions instead.)
+    static ScriptInfo const activateCommand = []
+    {
+        ScriptInfo info{};
+        info.type = SCRIPTS_SPELL;
+        info.command = SCRIPT_COMMAND_ACTIVATE_OBJECT;
+        return info;
+    }();
 
     // int32 unk = m_spellInfo->Effects[effIndex].MiscValue; // This is set for EffectActivateObject spells; needs research
 
@@ -4843,14 +5010,14 @@ void Spell::EffectEnchantHeldItem(SpellEffIndex effIndex)
         uint32 enchantId = m_spellInfo->Effects[effIndex].MiscValue;
         if (!enchantId)
         {
-            TC_LOG_ERROR("spells", "Spell {} Effect {} (SPELL_EFFECT_ENCHANT_HELD_ITEM) have 0 as enchanting id", m_spellInfo->Id, effIndex);
+            TC_LOG_ERROR("spells", "Spell %u Effect %u (SPELL_EFFECT_ENCHANT_HELD_ITEM) have 0 as enchanting id", m_spellInfo->Id, effIndex);
             return;
         }
 
         SpellItemEnchantmentEntry const* enchant = sSpellItemEnchantmentStore.LookupEntry(enchantId);
         if (!enchant)
         {
-            TC_LOG_ERROR("spells", "Spell {} Effect {} (SPELL_EFFECT_ENCHANT_HELD_ITEM) have not existing enchanting id {}", m_spellInfo->Id, effIndex, enchantId);
+            TC_LOG_ERROR("spells", "Spell %u Effect %u (SPELL_EFFECT_ENCHANT_HELD_ITEM) have not existing enchanting id %u", m_spellInfo->Id, effIndex, enchantId);
             return;
         }
 
@@ -5193,7 +5360,7 @@ void Spell::EffectReputation(SpellEffIndex effIndex)
 
     repChange = player->CalculateReputationGain(REPUTATION_SOURCE_SPELL, 0, repChange, factionId);
 
-    player->GetReputationMgr().ModifyReputation(factionEntry, int32(repChange));
+    player->GetReputationMgr().ModifyReputation(factionEntry, repChange);
 }
 
 void Spell::EffectQuestComplete(SpellEffIndex effIndex)
@@ -5551,7 +5718,7 @@ void Spell::EffectPullTowards(SpellEffIndex effIndex)
     if (effectHandleMode != SPELL_EFFECT_HANDLE_HIT_TARGET)
         return;
 
-    if (!unitTarget)
+    if (!unitTarget || IsRootedByMovementTemplate(unitTarget))
         return;
 
     float speedZ = (float)(m_spellInfo->Effects[effIndex].CalcValue() / 10);
@@ -5588,7 +5755,7 @@ void Spell::EffectDispelMechanic(SpellEffIndex effIndex)
         Aura* aura = itr->second;
         if (!aura->GetApplicationOfTarget(unitTarget->GetGUID()))
             continue;
-        if (roll_chance(aura->CalcDispelChance(unitTarget, !unitTarget->IsFriendlyTo(m_caster))))
+        if (roll_chance_i(aura->CalcDispelChance(unitTarget, !unitTarget->IsFriendlyTo(m_caster))))
             if ((aura->GetSpellInfo()->GetAllEffectsMechanicMask() & (1 << mechanic)))
                 dispel_list.push(std::make_pair(aura->GetId(), aura->GetCasterGUID()));
     }
@@ -5757,7 +5924,7 @@ void Spell::EffectTransmitted(SpellEffIndex effIndex)
 
     if (!goinfo)
     {
-        TC_LOG_ERROR("sql.sql", "Gameobject (Entry: {}) not exist and not created at spell (ID: {}) cast", name_id, m_spellInfo->Id);
+        TC_LOG_ERROR("sql.sql", "Gameobject (Entry: %u) not exist and not created at spell (ID: %u) cast", name_id, m_spellInfo->Id);
         return;
     }
 
@@ -6047,7 +6214,7 @@ void Spell::EffectStealBeneficialBuff(SpellEffIndex effIndex)
         }
         else
         {
-            if (roll_chance(chance))
+            if (roll_chance_i(chance))
             {
                 success_list.push_back(std::make_pair(itr->first->GetId(), itr->first->GetCasterGUID()));
                 --itr->second;
@@ -6559,7 +6726,7 @@ void Spell::EffectPlayMusic(SpellEffIndex effIndex)
 
     if (!sSoundEntriesStore.LookupEntry(soundid))
     {
-        TC_LOG_ERROR("spells", "EffectPlayMusic: Sound (Id: {}) not exist in spell {}.", soundid, m_spellInfo->Id);
+        TC_LOG_ERROR("spells", "EffectPlayMusic: Sound (Id: %u) not exist in spell %u.", soundid, m_spellInfo->Id);
         return;
     }
 
@@ -6613,7 +6780,7 @@ void Spell::EffectPlaySound(SpellEffIndex effIndex)
 
     if (!sSoundEntriesStore.LookupEntry(soundId))
     {
-        TC_LOG_ERROR("spells", "EffectPlaySound: Sound (Id: {}) not exist in spell {}.", soundId, m_spellInfo->Id);
+        TC_LOG_ERROR("spells", "EffectPlaySound: Sound (Id: %u) not exist in spell %u.", soundId, m_spellInfo->Id);
         return;
     }
 
@@ -6770,7 +6937,7 @@ void Spell::EffectBind(SpellEffIndex effIndex)
     player->SetHomebind(homeLoc, areaId);
     player->SendBindPointUpdate();
 
-    TC_LOG_DEBUG("spells", "EffectBind: New homebind X: {}, Y: {}, Z: {}, MapId: {}, AreaId: {}",
+    TC_LOG_DEBUG("spells", "EffectBind: New homebind X: %f, Y: %f, Z: %f, MapId: %u, AreaId: %u",
         homeLoc.GetPositionX(), homeLoc.GetPositionY(), homeLoc.GetPositionZ(), homeLoc.GetMapId(), areaId);
 
     ObjectGuid guid = m_caster->GetGUID();
@@ -7084,6 +7251,30 @@ void Spell::EffectBonusRoll(SpellEffIndex effIndex)
 
     if (m_CastItem)
     {
+        // MoP pet-supply bags (Sack of Pet Supplies, Pandaren Spirit / Fabled Pandaren /
+        // Brawler's Pet Supplies) use SPELL_EFFECT_BONUS_ROLL. They must hand out every
+        // successful item_loot_template roll of the bag (guaranteed supply + chance items),
+        // not the single BonusLoot pick below. Scoped to these spells only so other
+        // item-cast bonus rolls (e.g. Heroic Cache of Treasures) keep their behaviour.
+        // Ported from Spell::EffectBonusRoll of an earlier MoP core.
+        switch (GetSpellInfo()->Id)
+        {
+            case 143506: // Brawler's Pet Supplies (98095)
+            case 143507: // Fabled Pandaren Pet Supplies (94207)
+            case 143508: // Sack of Pet Supplies (89125)
+            case 143509: // Pandaren Spirit Pet Supplies (93146)
+            case 143510: // Pandaren Spirit Pet Supplies (93147)
+            case 143511: // Pandaren Spirit Pet Supplies (93149)
+            case 143512: // Pandaren Spirit Pet Supplies (93148)
+            {
+                uint32 itemEntry = m_CastItem->GetEntry();
+                player->AutoStoreLoot(itemEntry, LootTemplates_Item, ItemPickupSourceType::ItemLoot, itemEntry);
+                return;
+            }
+            default:
+                break;
+        }
+
         BonusLootTemplate lootTemplate;
         lootTemplate.LootIdPersonal = m_CastItem->GetEntry();
         lootTemplate.Source = BonusLootTemplate::Item;
@@ -7096,7 +7287,7 @@ void Spell::EffectBonusRoll(SpellEffIndex effIndex)
         if (loot)
             loot.Reward(player);
         else
-            TC_LOG_ERROR("shitlog", "Spell::EffectBonusRoll - !loot, {}, " UI64FMTD, GetSpellInfo()->Id, m_caster->GetGUID().GetRawValue());
+            TC_LOG_ERROR("shitlog", "Spell::EffectBonusRoll - !loot, %u, " UI64FMTD, GetSpellInfo()->Id, m_caster->GetGUID().GetRawValue());
     }
     else
     {
@@ -7122,13 +7313,13 @@ void Spell::EffectBonusRoll(SpellEffIndex effIndex)
                     difficulty = Difficulty(triggeredByAura->GetAmount());
                 }
                 else
-                    TC_LOG_ERROR("shitlog", "Spell::EffectBonusRoll - !player->HasCurrency(bonusLoot->Currency, 1) {}, " UI64FMTD, GetSpellInfo()->Id, triggeredByAura->GetCasterGUID().GetRawValue());
+                    TC_LOG_ERROR("shitlog", "Spell::EffectBonusRoll - !player->HasCurrency(bonusLoot->Currency, 1) %u, " UI64FMTD, GetSpellInfo()->Id, triggeredByAura->GetCasterGUID().GetRawValue());
             }
             else
-                TC_LOG_ERROR("shitlog", "Spell::EffectBonusRoll - bonusLoot->Spell != triggeredByAura->GetId() {}, " UI64FMTD, GetSpellInfo()->Id, triggeredByAura->GetCasterGUID().GetRawValue());
+                TC_LOG_ERROR("shitlog", "Spell::EffectBonusRoll - bonusLoot->Spell != triggeredByAura->GetId() %u, " UI64FMTD, GetSpellInfo()->Id, triggeredByAura->GetCasterGUID().GetRawValue());
         }
         else
-            TC_LOG_ERROR("shitlog", "Spell::EffectBonusRoll - !bonusLoot {}, " UI64FMTD, GetSpellInfo()->Id, triggeredByAura->GetCasterGUID().GetRawValue());
+            TC_LOG_ERROR("shitlog", "Spell::EffectBonusRoll - !bonusLoot %u, " UI64FMTD, GetSpellInfo()->Id, triggeredByAura->GetCasterGUID().GetRawValue());
 
         if (currency)
         {
@@ -7140,7 +7331,7 @@ void Spell::EffectBonusRoll(SpellEffIndex effIndex)
                 player->AddLootLockout(LootLockoutType::BonusLoot, bonusLoot->Entry, difficulty);
             }
             else
-                TC_LOG_ERROR("shitlog", "Spell::EffectBonusRoll - !loot {}, " UI64FMTD, GetSpellInfo()->Id, triggeredByAura->GetCasterGUID().GetRawValue());
+                TC_LOG_ERROR("shitlog", "Spell::EffectBonusRoll - !loot %u, " UI64FMTD, GetSpellInfo()->Id, triggeredByAura->GetCasterGUID().GetRawValue());
         }
 
         player->RemoveAura(triggeredByAura->GetBase());
@@ -7209,7 +7400,7 @@ void Spell::EffectSummonPersonalGameObject(SpellEffIndex effIndex)
     if (!go->Create(map->GenerateLowGuid<HighGuid::GameObject>(), goId, map, m_caster->GetPhaseMask(), pos.GetPositionX(), pos.GetPositionY(), pos.GetPositionZ(), 
         pos.GetOrientation(), { }/*rot*/, 100, GO_STATE_READY))
     {
-        TC_LOG_WARN("spells", "SpellEffect Failed to summon personal gameobject. SpellId {}, effect {}", m_spellInfo->Id, effIndex);
+        TC_LOG_WARN("spells", "SpellEffect Failed to summon personal gameobject. SpellId %u, effect %u", m_spellInfo->Id, effIndex);
         delete go;
         return;
     }
@@ -7252,7 +7443,7 @@ void Spell::EffectSummonPersonalGameObject(SpellEffIndex effIndex)
         }
         else
         {
-            TC_LOG_WARN("spells", "SpellEffect Failed to summon linked gameobject. SpellId {}, effect {}", m_spellInfo->Id, effIndex);
+            TC_LOG_WARN("spells", "SpellEffect Failed to summon linked gameobject. SpellId %u, effect %u", m_spellInfo->Id, effIndex);
             delete linkedTrap;
             linkedTrap = nullptr;
             return;

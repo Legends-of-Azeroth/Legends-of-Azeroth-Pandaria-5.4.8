@@ -49,7 +49,7 @@ void LoadBoostItems()
 
         if (!sObjectMgr->GetItemTemplate(items->itemId))
         {
-            TC_LOG_ERROR("sql.sql", "Item {} specified in `battle_pay_boost_items` does not exist, skipped.", items->itemId);
+            TC_LOG_ERROR("sql.sql", "Item %u specified in `battle_pay_boost_items` does not exist, skipped.", items->itemId);
             continue;
         }
 
@@ -57,7 +57,7 @@ void LoadBoostItems()
         count++;
     } while (result->NextRow());
 
-    TC_LOG_INFO("server.loading", ">> Loaded {} boost items in {} ms", count, GetMSTimeDiffToNow(oldMSTime));
+    TC_LOG_INFO("server.loading", ">> Loaded %u boost items in %u ms", count, GetMSTimeDiffToNow(oldMSTime));
 }
 
 CharacterBooster::CharacterBooster(WorldSession* session) : m_session(session), m_timer(0), m_boosting(false), m_sendPacket(false) { }
@@ -88,7 +88,10 @@ void SetBoosting(WorldSession* session, uint32 accountId, bool boost)
         if (session && counter <= 1)
             session->SetBoost(false);
 
-        counter--;
+        // #969: no row for this realm (login also counts realmid -1 rows) left counter at 0, and
+        // counter-- wrapped to 4294967295: an endless supply of boosts.
+        if (counter)
+            counter--;
     }
     else
     {
@@ -190,7 +193,7 @@ void CharacterBooster::LearnNonExistedSpell(CharacterDatabaseTransaction trans, 
     }
 }
 
-void CharacterBooster::LearnNonExistedSkill(CharacterDatabaseTransaction trans, uint32 skill) const
+void CharacterBooster::LearnNonExistedSkill(CharacterDatabaseTransaction trans, uint32 skill, uint32 rank) const
 {
     CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_SEL_CHARACTER_SKILL_BOOST);
     stmt->setUInt32(0, m_charBoostInfo.charGuid.GetCounter());
@@ -201,8 +204,8 @@ void CharacterBooster::LearnNonExistedSkill(CharacterDatabaseTransaction trans, 
         stmt = CharacterDatabase.GetPreparedStatement(CHAR_INS_CHAR_SKILLS);
         stmt->setUInt32(0, m_charBoostInfo.charGuid.GetCounter());
         stmt->setUInt32(1, skill);
-        stmt->setUInt32(2, 600);
-        stmt->setUInt32(3, 600);
+        stmt->setUInt32(2, rank);
+        stmt->setUInt32(3, rank);
         trans->Append(stmt);
     }
 }
@@ -256,7 +259,7 @@ void CharacterBooster::_SendMail(CharacterDatabaseTransaction trans, PreparedIte
             trans->Append(stmt);
         }
         else
-            TC_LOG_ERROR("sql.sql", "Can't create item {} for _SendMail in Boost. Skip.", itr.second);
+            TC_LOG_ERROR("sql.sql", "Can't create item %u for _SendMail in Boost. Skip.", itr.second);
     }
 }
 
@@ -455,7 +458,7 @@ std::string CharacterBooster::_EquipItems(CharacterDatabaseTransaction trans, Pr
             }
             else
             {
-                TC_LOG_ERROR("sql.sql", "Can't create item {} for _EquipItems in Boost. Skip.", itr->second);
+                TC_LOG_ERROR("sql.sql", "Can't create item %u for _EquipItems in Boost. Skip.", itr->second);
 
                 items << "0 0 ";
             }
@@ -654,7 +657,7 @@ void CharacterBooster::_HandleCharacterBoost() const
 
     if (sWorld->getBoolConfig(CONFIG_BOOST_PROMOTION))
     {
-        auto paid = LoginDatabase.PQuery("SELECT counter FROM account_boost WHERE id = '{}' AND realmid = '{}' AND counter > 0", GetSession()->GetAccountId(), realm.Id.Realm);
+        auto paid = LoginDatabase.PQuery("SELECT counter FROM account_boost WHERE id = '%d' AND realmid = '%d' AND counter > 0", GetSession()->GetAccountId(), realm.Id.Realm);
         if (!paid)
             return;
     }
@@ -677,6 +680,9 @@ void CharacterBooster::_HandleCharacterBoost() const
     _PrepareInventory(trans);
     _SendMail(trans, itemsToMail);
     _LearnSpells(trans);
+    // Persist mail proficiency alongside the boost gear so it survives relogging.
+    if (classId == CLASS_HUNTER || classId == CLASS_SHAMAN)
+        LearnNonExistedSkill(trans, SKILL_MAIL, 1);
     _SaveBoostedChar(trans, _EquipItems(trans, itemsToEquip), raceId, classId);
     if (level >= 60)
         _LearnVeteranBonuses(trans, classId);

@@ -116,6 +116,7 @@ public:
         uint32 wait_timer;
         float anchorX, anchorY;
         ObjectGuid anchorGUID;
+        uint32 oocTimer = 0;
 
         EventMap events;
 
@@ -123,6 +124,7 @@ public:
         {
             anchorGUID = ObjectGuid::Empty;
             phase = PHASE_CHAINED;
+            oocTimer = 0;
             events.Reset();
             me->SetFaction(7);
             me->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_IMMUNE_TO_PC);
@@ -157,6 +159,11 @@ public:
 
         void EventStart(Creature* anchor, Player* target)
         {
+            // A second click on the prison while this initiate is already free must not restart the event for
+            // another player (the prison stays in use until the initiate is back in chains)
+            if (phase != PHASE_CHAINED)
+                return;
+
             wait_timer = 5000;
             phase = PHASE_TO_EQUIP;
 
@@ -202,8 +209,14 @@ public:
                         }
                     }
 
+                    // Only a prison that was used is reset. On the first update after the grid loads the prison can still
+                    // be GO_NOT_READY, which ResetDoorOrButton does not skip: it was set to GO_JUST_DEACTIVATED and then
+                    // despawned for its 180 s respawn time.
                     if (prison)
-                        prison->ResetDoorOrButton();
+                    {
+                        if (prison->getLootState() == GO_ACTIVATED)
+                            prison->ResetDoorOrButton();
+                    }
                     else
                         TC_LOG_ERROR("scripts", "npc_unworthy_initiateAI: unable to find prison!");
                 }
@@ -216,7 +229,7 @@ public:
                     else
                     {
                         me->GetMotionMaster()->MovePoint(1, anchorX, anchorY, me->GetPositionZ());
-                        //TC_LOG_DEBUG("scripts", "npc_unworthy_initiateAI: move to {} {} {}", anchorX, anchorY, me->GetPositionZ());
+                        //TC_LOG_DEBUG("scripts", "npc_unworthy_initiateAI: move to %f %f %f", anchorX, anchorY, me->GetPositionZ());
                         phase = PHASE_EQUIPING;
                         wait_timer = 0;
                     }
@@ -241,7 +254,24 @@ public:
                 break;
             case PHASE_ATTACKING:
                 if (!UpdateVictim())
+                {
+                    // Nobody to fight (the player who freed him died, left or logged out before the fight started): he
+                    // stood there free and hostile for good, and his prison stayed in use, so nobody else could use it.
+                    // AzerothCore's Unworthy Initiate SmartAI despawns him after 15 s out of combat ("Out of Combat -
+                    // Despawn Instant (Phase 1)"); the respawn puts him back in chains and resets the prison.
+                    if (!me->IsInCombat())
+                    {
+                        oocTimer += diff;
+                        if (oocTimer >= 15000)
+                        {
+                            oocTimer = 0;
+                            me->DespawnOrUnsummon();
+                        }
+                    }
                     return;
+                }
+
+                oocTimer = 0;
 
                 events.Update(diff);
 
@@ -591,9 +621,48 @@ class npc_death_knight_initiate : public CreatureScript
 public:
     npc_death_knight_initiate() : CreatureScript("npc_death_knight_initiate") { }
 
+    bool OnGossipSelect(Player* player, Creature* creature, uint32 /*sender*/, uint32 action) override
+    {
+        player->PlayerTalkClass->ClearMenus();
+        if (action == GOSSIP_ACTION_INFO_DEF)
+        {
+            player->CLOSE_GOSSIP_MENU();
 
+            if (player->IsInCombat() || creature->IsInCombat())
+                return true;
 
-    
+            if (npc_death_knight_initiateAI* pInitiateAI = CAST_AI(npc_death_knight_initiate::npc_death_knight_initiateAI, creature->AI()))
+            {
+                if (pInitiateAI->m_bIsDuelInProgress)
+                    return true;
+            }
+
+            creature->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_IMMUNE_TO_PC);
+            creature->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_CAN_SWIM);
+
+            sCreatureTextMgr->SendChat(creature, SAY_DUEL, 0, CHAT_MSG_ADDON, LANG_ADDON, TEXT_RANGE_NORMAL, 0, TEAM_OTHER, false, player);
+
+            player->CastSpell(creature, SPELL_DUEL, false);
+            player->CastSpell(player, SPELL_DUEL_FLAG, true);
+        }
+        return true;
+    }
+
+    bool OnGossipHello(Player* player, Creature* creature) override
+    {
+        if (player->GetQuestStatus(QUEST_DEATH_CHALLENGE) == QUEST_STATUS_INCOMPLETE && creature->IsFullHealth())
+        {
+            if (player->HealthBelowPct(10))
+                return true;
+
+            if (player->IsInCombat() || creature->IsInCombat())
+                return true;
+
+            player->ADD_GOSSIP_ITEM(GOSSIP_ICON_CHAT, GOSSIP_ACCEPT_DUEL, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF);
+            player->SEND_GOSSIP_MENU(player->GetGossipTextId(creature), creature->GetGUID());
+        }
+        return true;
+    }
 
     CreatureAI* GetAI(Creature* creature) const override
     {
@@ -625,7 +694,7 @@ public:
             m_bIsDuelInProgress = false;
         }
 
-        void SpellHit(WorldObject* pCaster, const SpellInfo* pSpell) override
+        void SpellHit(Unit* pCaster, const SpellInfo* pSpell) override
         {
             if (!m_bIsDuelInProgress && pSpell->Id == SPELL_DUEL)
             {
@@ -697,53 +766,7 @@ public:
 
             CombatAI::UpdateAI(uiDiff);
         }
-                bool OnGossipHello(Player* player) override
-            {
-
-            if (player->GetQuestStatus(QUEST_DEATH_CHALLENGE) == QUEST_STATUS_INCOMPLETE && me->IsFullHealth())
-            {
-                if (player->HealthBelowPct(10))
-                    return true;
-
-                if (player->IsInCombat() || me->IsInCombat())
-                    return true;
-
-                player->ADD_GOSSIP_ITEM(GOSSIP_ICON_CHAT, GOSSIP_ACCEPT_DUEL, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF);
-                player->SEND_GOSSIP_MENU(player->GetGossipTextId(me), me->GetGUID());
-            }
-            return true;
-    
-            }
-        
-            bool OnGossipSelect(Player* player, uint32 sender, uint32 action) override
-            {
-
-                    player->PlayerTalkClass->ClearMenus();
-                    if (action == GOSSIP_ACTION_INFO_DEF)
-                    {
-                        player->CLOSE_GOSSIP_MENU();
-
-                        if (player->IsInCombat() || me->IsInCombat())
-                            return true;
-
-                        if (npc_death_knight_initiateAI* pInitiateAI = CAST_AI(npc_death_knight_initiate::npc_death_knight_initiateAI, me->AI()))
-                        {
-                            if (pInitiateAI->m_bIsDuelInProgress)
-                                return true;
-                        }
-
-                        me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_IMMUNE_TO_PC);
-                        me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_CAN_SWIM);
-
-                        sCreatureTextMgr->SendChat(me, SAY_DUEL, 0, CHAT_MSG_ADDON, LANG_ADDON, TEXT_RANGE_NORMAL, 0, TEAM_OTHER, false, player);
-
-                        player->CastSpell(me, SPELL_DUEL, false);
-                        player->CastSpell(player, SPELL_DUEL_FLAG, true);
-                    }
-                    return true;
-    
-            }
-};
+    };
 
 };
 
@@ -863,23 +886,22 @@ public:
     {
         npc_salanar_the_horsemanAI(Creature* creature) : ScriptedAI(creature) { }
 
-        void SpellHit(WorldObject* caster, const SpellInfo* spell) override
+        void SpellHit(Unit* caster, const SpellInfo* spell) override
         {
             if (spell->Id == SPELL_DELIVER_STOLEN_HORSE)
             {
-                Unit* unitCaster = caster ? caster->ToUnit() : nullptr;
-                if (unitCaster && unitCaster->IsVehicle())
+                if (caster->GetTypeId() == TYPEID_UNIT && caster->IsVehicle())
                 {
-                    if (Unit* charmer = unitCaster->GetCharmer())
+                    if (Unit* charmer = caster->GetCharmer())
                     {
                         if (charmer->HasAura(SPELL_EFFECT_STOLEN_HORSE))
                         {
                             charmer->RemoveAurasDueToSpell(SPELL_EFFECT_STOLEN_HORSE);
-                            unitCaster->RemoveFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_SPELLCLICK);
-                            unitCaster->SetFaction(35);
-                            DoCast(unitCaster, SPELL_CALL_DARK_RIDER, true);
+                            caster->RemoveFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_SPELLCLICK);
+                            caster->SetFaction(35);
+                            DoCast(caster, SPELL_CALL_DARK_RIDER, true);
                             if (Creature* Dark_Rider = me->FindNearestCreature(28654, 15))
-                                CAST_AI(npc_dark_rider_of_acherus::npc_dark_rider_of_acherusAI, Dark_Rider->AI())->InitDespawnHorse(unitCaster);
+                                CAST_AI(npc_dark_rider_of_acherus::npc_dark_rider_of_acherusAI, Dark_Rider->AI())->InitDespawnHorse(caster);
                         }
                     }
                 }
@@ -1252,9 +1274,9 @@ class npc_scarlet_miner : public CreatureScript
     public:
         npc_scarlet_miner() : CreatureScript("npc_scarlet_miner") { }
 
-        struct npc_scarlet_minerAI : public EscortAI
+        struct npc_scarlet_minerAI : public npc_escortAI
         {
-            npc_scarlet_minerAI(Creature* creature) : EscortAI(creature)
+            npc_scarlet_minerAI(Creature* creature) : npc_escortAI(creature)
             {
                 me->SetReactState(REACT_PASSIVE);
             }
@@ -1277,7 +1299,7 @@ class npc_scarlet_miner : public CreatureScript
 
             void InitWaypoint()
             {
-                AddWaypoint(1, 2389.03f, -5902.74f, 109.014f, 0.0f, Milliseconds(5000), false);
+                AddWaypoint(1, 2389.03f,     -5902.74f,     109.014f, 5000);
                 AddWaypoint(2, 2341.812012f, -5900.484863f, 102.619743f);
                 AddWaypoint(3, 2306.561279f, -5901.738281f, 91.792419f);
                 AddWaypoint(4, 2300.098389f, -5912.618652f, 86.014885f);
@@ -1296,7 +1318,7 @@ class npc_scarlet_miner : public CreatureScript
                     AddWaypoint(14, 2172.516602f, -6146.752441f, 1.074235f);
                     AddWaypoint(15, 2138.918457f, -6158.920898f, 1.342926f);
                     AddWaypoint(16, 2129.866699f, -6174.107910f, 4.380779f);
-                    AddWaypoint(17, 2117.709473f, -6193.830078f, 13.3542f, 0.0f, Milliseconds(10000), false);
+                    AddWaypoint(17, 2117.709473f, -6193.830078f, 13.3542f, 10000);
                 }
                 else
                 {
@@ -1304,18 +1326,18 @@ class npc_scarlet_miner : public CreatureScript
                     AddWaypoint(14, 2234.265625f, -6163.741211f, 0.916021f);
                     AddWaypoint(15, 2268.071777f, -6158.750977f, 1.822252f);
                     AddWaypoint(16, 2270.028320f, -6176.505859f, 6.340538f);
-                    AddWaypoint(17, 2271.739014f, -6195.401855f, 13.3542f, 0.0f, Milliseconds(10000), false);
+                    AddWaypoint(17, 2271.739014f, -6195.401855f, 13.3542f, 10000);
                 }
             }
 
             void SetGUID(ObjectGuid guid, int32 /*id = 0*/) override
             {
                 InitWaypoint();
-                Start(false, guid);
+                Start(false, false, guid);
                 SetDespawnAtFar(false);
             }
 
-            void WaypointReached(uint32 waypointId, uint32 pathId) override
+            void WaypointReached(uint32 waypointId) override
             {
                 switch (waypointId)
                 {
@@ -1365,7 +1387,7 @@ class npc_scarlet_miner : public CreatureScript
                     else
                         IntroTimer -= diff;
                 }
-                EscortAI::UpdateAI(diff);
+                npc_escortAI::UpdateAI(diff);
             }
         };
 

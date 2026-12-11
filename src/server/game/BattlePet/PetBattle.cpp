@@ -1,5 +1,5 @@
 /*
-* This file is part of the Legends of Azeroth Pandaria Project. See THANKS file for Copyright information
+* This file is part of the Pandaria 5.4.8 Project. See THANKS file for Copyright information
 *
 * This program is free software; you can redistribute it and/or modify it
 * under the terms of the GNU General Public License as published by the
@@ -365,7 +365,7 @@ BattlePet* PetBattleTeam::GetPet(uint32 index)
 {
     if (index >= PET_BATTLE_MAX_TEAM_PETS)
     {
-        TC_LOG_ERROR("battlepets", "PetBattleTeam::GetPet invalid pet index {}", index);
+        TC_LOG_ERROR("battlepets", "PetBattleTeam::GetPet invalid pet index %u", index);
         return nullptr;
     }
     return BattlePets[index];
@@ -520,6 +520,8 @@ void PetBattle::EndBattle(PetBattleTeam* lostTeam, bool forfeit)
                     battlePetMgr.Create(battlePet->GetSpecies(), level, battlePet->GetBreed(), battlePet->GetQuality());
                     player->UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_CAPTURE_BATTLE_PET, battlePet->GetSpecies(), uint32(1 << battlePet->GetFamilty()), 0, player);
                     player->UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_CAPTURE_BATTLE_PET2, 1, 0, 0, player);
+                    // "Got one!" (31550, 31551, 31555, 31570 and the other variants) count a capture as this credit
+                    player->KilledMonsterCredit(65356);
                 }
             }
 
@@ -955,7 +957,7 @@ PetBattleTeamIndex PetBattle::GetFirstAttackingTeam()
 
     // return random team if active pet speed is the same
     if (challangerPet->GetSpeed() == opponentPet->GetSpeed())
-        return roll_chance(50) ? PET_BATTLE_TEAM_CHALLANGER : PET_BATTLE_TEAM_OPPONENT;
+        return roll_chance_i(50) ? PET_BATTLE_TEAM_CHALLANGER : PET_BATTLE_TEAM_OPPONENT;
 
     return challangerPet->GetSpeed() < opponentPet->GetSpeed() ? PET_BATTLE_TEAM_OPPONENT : PET_BATTLE_TEAM_CHALLANGER;
 }

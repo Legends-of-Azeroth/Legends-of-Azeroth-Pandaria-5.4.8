@@ -1,5 +1,5 @@
 /*
-* This file is part of the Legends of Azeroth Pandaria Project. See THANKS file for Copyright information
+* This file is part of the Pandaria 5.4.8 Project. See THANKS file for Copyright information
 *
 * This program is free software; you can redistribute it and/or modify it
 * under the terms of the GNU General Public License as published by the
@@ -14,20 +14,6 @@
 * You should have received a copy of the GNU General Public License along
 * with this program. If not, see <http://www.gnu.org/licenses/>.
 */
-
-/* ScriptData
-SDName: Isle of Thunder
-SD%Complete: 100
-SDComment: Quest support: 32678, 32680, 32681
-SDCategory: Isle of Thunder
-EndScriptData */
-
-/* ContentData
-npc_sunreaver_construct
-npc_progenitus
-npc_altabim_the_allseeing
-npc_scout_captain_elsia
-EndContentData */
 
 #include "ScriptMgr.h"
 #include "SpellScript.h"
@@ -1335,7 +1321,7 @@ struct npc_animated_warrior : public customCreatureAI
     {
         events.Reset();
 
-        if (roll_chance(20)) // temp solution
+        if (roll_chance_i(20)) // temp solution
             ActivateGuard(nullptr);
     }
 
@@ -1370,7 +1356,7 @@ struct npc_animated_warrior : public customCreatureAI
         if (!me->IsWithinDistInMap(who, 5.0f, false))
             return;
 
-        if (roll_chance(20)) // temp solution
+        if (roll_chance_i(20)) // temp solution
             ActivateGuard(who);
     }
 
@@ -2595,9 +2581,38 @@ class npc_scout_captain_elsia : public CreatureScript
     public:
         npc_scout_captain_elsia() : CreatureScript("npc_scout_captain_elsia") { }
 
-        
+        bool OnQuestReward(Player* player, Creature* creature, Quest const* quest, uint32 /*item*/) override
+        {
+            if (quest->GetQuestId() == QUEST_THUNDER_CALLS_H)
+                creature->AI()->Talk(TALK_INTRO, player);
 
-    
+            return true;
+        }
+
+        bool OnGossipHello(Player* player, Creature* creature) override
+        {
+            if (creature->IsQuestGiver())
+                player->PrepareQuestMenu(creature->GetGUID());
+
+            if (player->GetQuestStatus(QUEST_THE_STORM_GATHERS_H) != QUEST_STATUS_INCOMPLETE)
+                return false;
+
+            player->ADD_GOSSIP_ITEM(GOSSIP_ICON_CHAT, "I`m ready to go", GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 1);
+
+            player->SEND_GOSSIP_MENU(player->GetGossipTextId(creature), creature->GetGUID());
+            return true;
+        }
+
+        bool OnGossipSelect(Player* player, Creature* creature, uint32 /*sender*/, uint32 action) override
+        {
+            player->PlayerTalkClass->ClearMenus();
+
+            if (action == GOSSIP_ACTION_INFO_DEF + 1)
+                player->CastSpell(player, SPELL_SUMMON_PLAYER_MOUNT_H, true);
+
+            player->CLOSE_GOSSIP_MENU();
+            return true;
+        }
 
         struct npc_scout_captain_elsiaAI : public ScriptedAI
         {
@@ -2622,42 +2637,8 @@ class npc_scout_captain_elsia : public CreatureScript
                 });
             }
 
-            void OnQuestReward(Player* player, Quest const* quest, uint32 /*opt*/) override
-            {
-                if (quest->GetQuestId() == QUEST_THUNDER_CALLS_H)
-                    Talk(TALK_INTRO, player);
-            }
-
             void UpdateAI(uint32 /*diff*/) override { }
-                    bool OnGossipHello(Player* player) override
-            {
-
-                if (me->IsQuestGiver())
-                    player->PrepareQuestMenu(me->GetGUID());
-
-                if (player->GetQuestStatus(QUEST_THE_STORM_GATHERS_H) != QUEST_STATUS_INCOMPLETE)
-                    return false;
-
-                player->ADD_GOSSIP_ITEM(GOSSIP_ICON_CHAT, "I`m ready to go", GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 1);
-
-                player->SEND_GOSSIP_MENU(player->GetGossipTextId(me), me->GetGUID());
-                return true;
-        
-            }
-        
-            bool OnGossipSelect(Player* player, uint32 sender, uint32 action) override
-            {
-
-                        player->PlayerTalkClass->ClearMenus();
-
-                        if (action == GOSSIP_ACTION_INFO_DEF + 1)
-                            player->CastSpell(player, SPELL_SUMMON_PLAYER_MOUNT_H, true);
-
-                        player->CLOSE_GOSSIP_MENU();
-                        return true;
-        
-            }
-};
+        };
 
         CreatureAI* GetAI(Creature* creature) const override
         {
@@ -2764,9 +2745,31 @@ class npc_vereesa_windrunner : public CreatureScript
     public:
         npc_vereesa_windrunner() : CreatureScript("npc_vereesa_windrunner") { }
 
-        
+        bool OnGossipHello(Player* player, Creature* creature) override
+        {
+            if (creature->IsQuestGiver())
+                player->PrepareQuestMenu(creature->GetGUID());
 
-    
+            if (player->GetQuestStatus(QUEST_THE_STORM_GATHERS_A) != QUEST_STATUS_INCOMPLETE)
+                return false;
+
+            player->ADD_GOSSIP_ITEM(GOSSIP_ICON_CHAT, "I`m ready to go", GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 1);
+
+            player->SEND_GOSSIP_MENU(player->GetGossipTextId(creature), creature->GetGUID());
+            return true;
+        }
+
+        bool OnGossipSelect(Player* player, Creature* creature, uint32 /*sender*/, uint32 action) override
+        {
+            player->PlayerTalkClass->ClearMenus();
+
+            if (action == GOSSIP_ACTION_INFO_DEF + 1)
+                player->CastSpell(player, SPELL_SUMMON_PLAYER_MOUNT_A, true);
+
+            player->CLOSE_GOSSIP_MENU();
+
+            return true;
+        }
 
         struct npc_vereesa_windrunnerAI : public ScriptedAI
         {
@@ -2794,36 +2797,7 @@ class npc_vereesa_windrunner : public CreatureScript
             }
 
             void UpdateAI(uint32 /*diff*/) override { }
-                    bool OnGossipHello(Player* player) override
-            {
-
-                if (me->IsQuestGiver())
-                    player->PrepareQuestMenu(me->GetGUID());
-
-                if (player->GetQuestStatus(QUEST_THE_STORM_GATHERS_A) != QUEST_STATUS_INCOMPLETE)
-                    return false;
-
-                player->ADD_GOSSIP_ITEM(GOSSIP_ICON_CHAT, "I`m ready to go", GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 1);
-
-                player->SEND_GOSSIP_MENU(player->GetGossipTextId(me), me->GetGUID());
-                return true;
-        
-            }
-        
-            bool OnGossipSelect(Player* player, uint32 sender, uint32 action) override
-            {
-
-                        player->PlayerTalkClass->ClearMenus();
-
-                        if (action == GOSSIP_ACTION_INFO_DEF + 1)
-                            player->CastSpell(player, SPELL_SUMMON_PLAYER_MOUNT_A, true);
-
-                        player->CLOSE_GOSSIP_MENU();
-
-                        return true;
-        
-            }
-};
+        };
 
         CreatureAI* GetAI(Creature* creature) const override
         {
@@ -3489,46 +3463,33 @@ class npc_iot_taran_zhu : public CreatureScript
     public:
         npc_iot_taran_zhu() : CreatureScript("npc_iot_taran_zhu") { }
 
-        
-        struct npc_iot_taran_zhuAI : public ScriptedAI
+        bool OnGossipHello(Player* player, Creature* creature) override
         {
-            npc_iot_taran_zhuAI(Creature* creature) : ScriptedAI(creature) { }
+            if (creature->IsQuestGiver())
+                player->PrepareQuestMenu(creature->GetGUID());
 
-            bool OnGossipHello(Player* player) override
+            if (player->GetQuestStatus(32640) == QUEST_STATUS_INCOMPLETE)
             {
-
-                if (me->IsQuestGiver())
-                    player->PrepareQuestMenu(me->GetGUID());
-
-                if (player->GetQuestStatus(32640) == QUEST_STATUS_INCOMPLETE)
-                {
-                    QuestObjective const* obj1 = sObjectMgr->GetQuestObjective(270185);
-                    QuestObjective const* obj2 = sObjectMgr->GetQuestObjective(270186);
-                    QuestObjective const* obj3 = sObjectMgr->GetQuestObjective(270187);
-                    Quest const* qInfo = sObjectMgr->GetQuestTemplate(32640);
-                    if (player->IsQuestObjectiveComplete(qInfo, *obj1) && player->IsQuestObjectiveComplete(qInfo, *obj2) && player->IsQuestObjectiveComplete(qInfo, *obj3))
-                        player->CompleteQuest(32640);
-                }
-
-                if (player->GetQuestStatus(32641) == QUEST_STATUS_INCOMPLETE)
-                {
-                    QuestObjective const* obj1 = sObjectMgr->GetQuestObjective(270188);
-                    QuestObjective const* obj2 = sObjectMgr->GetQuestObjective(270189);
-                    QuestObjective const* obj3 = sObjectMgr->GetQuestObjective(270190);
-                    Quest const* qInfo = sObjectMgr->GetQuestTemplate(32641);
-                    if (player->IsQuestObjectiveComplete(qInfo, *obj1) && player->IsQuestObjectiveComplete(qInfo, *obj2) && player->IsQuestObjectiveComplete(qInfo, *obj3))
-                        player->CompleteQuest(32641);
-                }
-
-                player->SEND_GOSSIP_MENU(player->GetGossipTextId(me), me->GetGUID());
-                return true;
-        
+                QuestObjective const* obj1 = sObjectMgr->GetQuestObjective(270185);
+                QuestObjective const* obj2 = sObjectMgr->GetQuestObjective(270186);
+                QuestObjective const* obj3 = sObjectMgr->GetQuestObjective(270187);
+                Quest const* qInfo = sObjectMgr->GetQuestTemplate(32640);
+                if (player->IsQuestObjectiveComplete(qInfo, *obj1) && player->IsQuestObjectiveComplete(qInfo, *obj2) && player->IsQuestObjectiveComplete(qInfo, *obj3))
+                    player->CompleteQuest(32640);
             }
-        };
 
-        CreatureAI* GetAI(Creature* creature) const override
-        {
-            return new npc_iot_taran_zhuAI(creature);
+            if (player->GetQuestStatus(32641) == QUEST_STATUS_INCOMPLETE)
+            {
+                QuestObjective const* obj1 = sObjectMgr->GetQuestObjective(270188);
+                QuestObjective const* obj2 = sObjectMgr->GetQuestObjective(270189);
+                QuestObjective const* obj3 = sObjectMgr->GetQuestObjective(270190);
+                Quest const* qInfo = sObjectMgr->GetQuestTemplate(32641);
+                if (player->IsQuestObjectiveComplete(qInfo, *obj1) && player->IsQuestObjectiveComplete(qInfo, *obj2) && player->IsQuestObjectiveComplete(qInfo, *obj3))
+                    player->CompleteQuest(32641);
+            }
+
+            player->SEND_GOSSIP_MENU(player->GetGossipTextId(creature), creature->GetGUID());
+            return true;
         }
 };
 
@@ -3564,24 +3525,11 @@ class npc_assigment_map : public CreatureScript
     public:
         npc_assigment_map() : CreatureScript("npc_assigment_map") { }
     
-        
-        struct npc_assigment_mapAI : public ScriptedAI
+        bool OnGossipHello(Player* player, Creature* creature) override
         {
-            npc_assigment_mapAI(Creature* creature) : ScriptedAI(creature) { }
-
-            bool OnGossipHello(Player* player) override
-            {
-
-                player->CLOSE_GOSSIP_MENU();
-                me->HandleSpellClick(player);
-                return true;
-        
-            }
-        };
-
-        CreatureAI* GetAI(Creature* creature) const override
-        {
-            return new npc_assigment_mapAI(creature);
+            player->CLOSE_GOSSIP_MENU();
+            creature->HandleSpellClick(player);
+            return true;
         }
 };
 
@@ -4698,23 +4646,10 @@ class go_thunder_isle_altar : public GameObjectScript
     public:
         go_thunder_isle_altar() : GameObjectScript("go_thunder_isle_altar") { }
 
-        
-        struct go_thunder_isle_altarAI : public GameObjectAI
+        bool OnGossipHello(Player* player, GameObject* go) override
         {
-            go_thunder_isle_altarAI(GameObject* go) : GameObjectAI(go) { }
-
-            bool OnGossipHello(Player* player, bool isUse) override
-            {
-
-                player->KilledMonsterCredit(invAltarType.find(me->GetEntry())->second);
-                return true;
-        
-            }
-        };
-
-        GameObjectAI* GetAI(GameObject* go) const override
-        {
-            return new go_thunder_isle_altarAI(go);
+            player->KilledMonsterCredit(invAltarType.find(go->GetEntry())->second);
+            return true;
         }
 };
 

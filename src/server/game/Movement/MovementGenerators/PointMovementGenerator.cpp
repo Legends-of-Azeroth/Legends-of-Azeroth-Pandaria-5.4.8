@@ -87,11 +87,39 @@ bool PointMovementGenerator<T>::DoUpdate(T* unit, uint32 /*diff*/)
     return !done;
 }
 
+// DoInitialize() above sets UNIT_STATE_ROAMING_MOVE unconditionally, so something has to clear it
+// again when the move ends. This used to clear it only for a charge, which meant an ordinary
+// MovePoint() - by far the common case - left the state set for the rest of the unit's life: the
+// generator was popped, GetCurrentMovementGeneratorType() went back to IDLE_MOTION_TYPE, and
+// Unit::IsStopped() (which is just !HasUnitState(UNIT_STATE_MOVING)) still answered "moving"
+// forever after. The two parameters were even left unnamed, which is how the handling went missing
+// when this file was backported onto the newer MotionMaster.
+//
+// It was found from playerbots: battleground bots reached their objective, stopped, and then never
+// issued another move, because every caller that asks "is this unit busy moving?" before ordering a
+// new one was told yes. Measured over one Warsong Gulch match, 41159 of 41159 samples of a stopped
+// bot read IDLE generator + UNIT_STATE_ROAMING_MOVE set.
+//
+// `active` is false when the generator is being finalized without having been the running one, in
+// which case it never set the state and must not clear someone else's - this is the same condition
+// upstream TrinityCore uses.
 template<class T>
-void PointMovementGenerator<T>::DoFinalize(T* unit, bool, bool)
+void PointMovementGenerator<T>::DoFinalize(T* unit, bool active, bool /*movementInform*/)
 {
     if (unit->HasUnitState(UNIT_STATE_CHARGING))
         unit->ClearUnitState(UNIT_STATE_ROAMING | UNIT_STATE_ROAMING_MOVE);
+
+    if (active)
+        unit->ClearUnitState(UNIT_STATE_ROAMING_MOVE);
+}
+
+/// Deactivating is the other way a running point move stops being the active generator (it is
+/// pushed down the stack rather than popped), and it has to drop the movement state for the same
+/// reason DoFinalize does.
+template<class T>
+void PointMovementGenerator<T>::DoDeactivate(T* unit)
+{
+    unit->ClearUnitState(UNIT_STATE_ROAMING_MOVE);
 }
 
 template<class T>
@@ -113,6 +141,8 @@ template bool PointMovementGenerator<Player>::DoInitialize(Player*);
 template bool PointMovementGenerator<Creature>::DoInitialize(Creature*);
 template void PointMovementGenerator<Player>::DoFinalize(Player*, bool, bool);
 template void PointMovementGenerator<Creature>::DoFinalize(Creature*, bool, bool);
+template void PointMovementGenerator<Player>::DoDeactivate(Player*);
+template void PointMovementGenerator<Creature>::DoDeactivate(Creature*);
 template bool PointMovementGenerator<Player>::DoReset(Player*);
 template bool PointMovementGenerator<Creature>::DoReset(Creature*);
 template bool PointMovementGenerator<Player>::DoUpdate(Player*, uint32);

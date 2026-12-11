@@ -16,7 +16,6 @@
 */
 
 #include "ScriptPCH.h"
-#include "GameObjectAI.h"
 #include "Spell.h"
 #include "bastion_of_twilight.h"
 
@@ -210,11 +209,11 @@ class boss_halfus_wyrmbreaker : public CreatureScript
                 {
                     switch (urand(0, 9))
                     {
-                        // 10 ��������� ��������
-                        // ���� ���������� ������� ��� �����������
-                        // ���� ������ + ������ ���� �� ��������
+                        // 10 random combinations
+                        // Each combination uses timewarden drake or other drakes
+                        // Each combination uses protodrake and other helper abilities
                     case 0:
-                        // ��������� + ���������� + ������� �������
+                        // Timekeeper + Whelps + Malevolent + Shadow + Frenzied
                         timewarden->CastSpell(timewarden, SPELL_UNRESPONSIVE_DRAKE, true);
                         for (uint8 i = 0; i < 8; i++)
                             whelps[i]->CastSpell(whelps[i], SPELL_UNRESPONSIVE_WHELP, true); 
@@ -223,7 +222,7 @@ class boss_halfus_wyrmbreaker : public CreatureScript
                         DoCast(me, SPELL_FRENZIED_ASSAULT);
                         break;
                     case 1:
-                        // ����� ������� + ���������� + ������� �������
+                        // Slate Drake + Protodrake Dancing + Shadow + Frenzied
                         slatedrake->CastSpell(slatedrake, SPELL_UNRESPONSIVE_DRAKE, true);
                         for (uint8 i = 0; i < 8; i++)
                             whelps[i]->CastSpell(whelps[i], SPELL_UNRESPONSIVE_WHELP, true);
@@ -232,7 +231,7 @@ class boss_halfus_wyrmbreaker : public CreatureScript
                         DoCast(me, SPELL_FRENZIED_ASSAULT);
                         break;
                     case 2:
-                        // ��������� + ������� ������� + ����������
+                        // Timekeeper + Stormrider + Malevolent + Frenzied
                         bWhelps = true;
                         timewarden->CastSpell(timewarden, SPELL_UNRESPONSIVE_DRAKE, true);
                         stormrider->CastSpell(stormrider, SPELL_UNRESPONSIVE_DRAKE, true);
@@ -241,7 +240,7 @@ class boss_halfus_wyrmbreaker : public CreatureScript
                         proto->CastSpell(proto, SPELL_SUPERHEATED_BREATH, true);
                         break;
                     case 3:
-                        // ��������� + ���������� + ����� �������
+                        // Nether Scion + Whelps + Dancing + Malevolent + Shadow
                         netherscion->CastSpell(netherscion, SPELL_UNRESPONSIVE_DRAKE, true);
                         for (uint8 i = 0; i < 8; i++)
                             whelps[i]->CastSpell(whelps[i], SPELL_UNRESPONSIVE_WHELP, true);
@@ -250,7 +249,7 @@ class boss_halfus_wyrmbreaker : public CreatureScript
                         DoCast(me, SPELL_SHADOW_WARPED);
                         break;
                     case 4:
-                        // ������� ������� + ���������� + ����������
+                        // Slate Drake + Timekeeper + Frenzied + Shadow
                         bWhelps = true;
                         slatedrake->CastSpell(slatedrake, SPELL_UNRESPONSIVE_DRAKE, true);
                         timewarden->CastSpell(timewarden, SPELL_UNRESPONSIVE_DRAKE, true);
@@ -259,7 +258,7 @@ class boss_halfus_wyrmbreaker : public CreatureScript
                         proto->CastSpell(proto, SPELL_SUPERHEATED_BREATH, true);
                         break;
                     case 5:
-                        // ��������� + ����� ������� + ������� �������
+                        // Stormrider + Whelps + Dancing + Malevolent + Frenzied
                         stormrider->CastSpell(stormrider, SPELL_UNRESPONSIVE_DRAKE, true);
                         for (uint8 i = 0; i < 8; i++)
                             whelps[i]->CastSpell(whelps[i], SPELL_UNRESPONSIVE_WHELP, true);
@@ -268,7 +267,7 @@ class boss_halfus_wyrmbreaker : public CreatureScript
                         DoCast(me, SPELL_FRENZIED_ASSAULT);
                         break;
                     case 6:
-                        // ���������� + ����� ������� + ����������
+                        // Slate Drake + Nether Scion + Shadow + Dancing + Superheated
                         bWhelps = true;
                         slatedrake->CastSpell(slatedrake, SPELL_UNRESPONSIVE_DRAKE, true);
                         netherscion->CastSpell(netherscion, SPELL_UNRESPONSIVE_DRAKE, true);
@@ -277,7 +276,7 @@ class boss_halfus_wyrmbreaker : public CreatureScript
                         proto->CastSpell(proto, SPELL_SUPERHEATED_BREATH, true);                    
                         break;
                     case 7:
-                        // ��������� + ����� ������� + ����������
+                        // Stormrider + Nether Scion + Malevolent + Dancing + Superheated
                         bWhelps = true;
                         stormrider->CastSpell(stormrider, SPELL_UNRESPONSIVE_DRAKE, true);
                         netherscion->CastSpell(netherscion, SPELL_UNRESPONSIVE_DRAKE, true);
@@ -286,7 +285,7 @@ class boss_halfus_wyrmbreaker : public CreatureScript
                         proto->CastSpell(proto, SPELL_SUPERHEATED_BREATH, true);                    
                         break;
                     case 8:
-                        // ������� ������� + ����� ������� + ����������
+                        // Slate Drake + Stormrider + Frenzied + Dancing + Superheated
                         bWhelps = true;
                         slatedrake->CastSpell(slatedrake, SPELL_UNRESPONSIVE_DRAKE, true);
                         stormrider->CastSpell(stormrider, SPELL_UNRESPONSIVE_DRAKE, true);
@@ -295,7 +294,7 @@ class boss_halfus_wyrmbreaker : public CreatureScript
                         proto->CastSpell(proto, SPELL_SUPERHEATED_BREATH, true);
                         break;
                     case 9:
-                        // ��������� + ���������� + ����������
+                        // Nether Scion + Timekeeper + Malevolent + Shadow + Superheated
                         bWhelps = true;
                         netherscion->CastSpell(netherscion, SPELL_UNRESPONSIVE_DRAKE, true);
                         timewarden->CastSpell(timewarden, SPELL_UNRESPONSIVE_DRAKE, true);
@@ -397,7 +396,7 @@ class boss_halfus_wyrmbreaker : public CreatureScript
                     Chogall->AI()->DoAction(ACTION_AT_HALFUS_END);
             }
 
-            void SpellHit(WorldObject* /*caster*/, const SpellInfo* spell) override
+            void SpellHit(Unit* /*caster*/, const SpellInfo* spell) override
             {
                 if (me->GetCurrentSpell(CURRENT_GENERIC_SPELL))
                     if (me->GetCurrentSpell(CURRENT_GENERIC_SPELL)->m_spellInfo->Id == SPELL_SHADOW_NOVA)
@@ -613,31 +612,18 @@ class go_whelp_cage : public GameObjectScript
     public:
         go_whelp_cage() : GameObjectScript("go_whelp_cage") { }
 
-        
-        struct go_whelp_cageAI : public GameObjectAI
-        {
-            go_whelp_cageAI(GameObject* go) : GameObjectAI(go) { }
+        bool OnGossipHello(Player* /*player*/, GameObject* go) override
+        {       
+            InstanceScript* instance = go ? go->GetInstanceScript() : NULL;
+            if (!instance)
+                return true;
 
-            bool OnGossipHello(Player* player, bool isUse) override
+            if (Creature* halfus = ObjectAccessor::GetCreature(*go, instance->GetGuidData(DATA_HALFUS)))
             {
-       
-                InstanceScript* instance = me ? me->GetInstanceScript() : NULL;
-                if (!instance)
-                    return true;
-
-                if (Creature* halfus = ObjectAccessor::GetCreature(*me, instance->GetGuidData(DATA_HALFUS)))
-                {
-                    halfus->AI()->DoAction(ACTION_WHELPS_RELEASE);
-                    me->SetFlag(GAMEOBJECT_FIELD_FLAGS, GO_FLAG_INTERACT_COND);
-                }
-                return false;
-        
+                halfus->AI()->DoAction(ACTION_WHELPS_RELEASE);
+                go->SetFlag(GAMEOBJECT_FIELD_FLAGS, GO_FLAG_INTERACT_COND);
             }
-        };
-
-        GameObjectAI* GetAI(GameObject* go) const override
-        {
-            return new go_whelp_cageAI(go);
+            return false;
         }
 };
 
@@ -646,9 +632,55 @@ class npc_halfus_dragon : public CreatureScript
     public:
         npc_halfus_dragon() : CreatureScript("npc_halfus_dragon") { }
 
-        
+        bool OnGossipHello(Player* player, Creature* creature) override
+        {
+            if (creature->HasAura(SPELL_UNRESPONSIVE_DRAKE))
+                return false;
+            player->ADD_GOSSIP_ITEM_DB(GOSSIP_MENU_RELEASE_DRAKE, 0,GOSSIP_SENDER_MAIN ,GOSSIP_ACTION_INFO_DEF+1);
+            player->SEND_GOSSIP_MENU(player->GetGossipTextId(creature), creature->GetGUID());
+            return true;
+        }
 
-    
+        bool OnGossipSelect(Player* player, Creature* creature, uint32 /*sender*/, uint32 action) override
+        {
+            player->PlayerTalkClass->ClearMenus();
+            InstanceScript* instance;
+            instance = (InstanceScript*)creature->GetInstanceScript();
+            if (!instance) 
+                return false;
+            player->CLOSE_GOSSIP_MENU();
+            switch (action)
+            {
+                case GOSSIP_ACTION_INFO_DEF+1:
+                    if (Creature* Halfus = Unit::GetCreature(*creature,instance->GetGuidData(DATA_HALFUS)))
+                    {
+                        switch (creature->GetEntry())
+                        {
+                            case NPC_SLATE_DRAKE:
+                                creature->CastSpell(Halfus, SPELL_STONE_GRIP, false); 
+                                break;
+                            case NPC_NETHER_SCION:
+                                creature->CastSpell(Halfus, SPELL_NETHER_BLINDNESS, false);
+                                break;
+                            case NPC_STORM_RIDER:
+                                //creature->CastSpell(Halfus, SPELL_CYCLONE_WINDS_SUM, true);
+                                creature->CastSpell(Halfus, SPELL_CYCLONE_WINDS, false);
+                                break;
+                            case NPC_TIME_WARDEN:
+                                if (Creature* proto = creature->FindNearestCreature(NPC_PROTO_BEHEMOTH, 100.0f, true))
+                                    creature->CastSpell(proto, SPELL_TIME_DILATION, false);
+                                break;
+                        }
+
+                        Halfus->CastSpell(creature, SPELL_BIND_WILL, true);
+                        creature->SetReactState(REACT_AGGRESSIVE);
+                        if (Unit* target = Halfus->AI()->SelectTarget(SELECT_TARGET_RANDOM, 0, 0.0f, true))
+                            creature->AI()->AttackStart(target);
+                    }
+                    break;
+            }
+            return true;
+        }
 
         struct npc_halfus_dragonAI : public ScriptedAI 
         {
@@ -696,60 +728,7 @@ class npc_halfus_dragon : public CreatureScript
                 if (Creature* halfus = Unit::GetCreature(*me, me->GetInstanceScript() ? me->GetInstanceScript()->GetGuidData(DATA_HALFUS) : ObjectGuid::Empty))
                     halfus->AI()->DoAction(ACTION_ACHIEV_TIMING);
             }
-                    bool OnGossipHello(Player* player) override
-            {
-
-                if (me->HasAura(SPELL_UNRESPONSIVE_DRAKE))
-                    return false;
-                player->ADD_GOSSIP_ITEM_DB(GOSSIP_MENU_RELEASE_DRAKE, 0,GOSSIP_SENDER_MAIN ,GOSSIP_ACTION_INFO_DEF+1);
-                player->SEND_GOSSIP_MENU(player->GetGossipTextId(me), me->GetGUID());
-                return true;
-        
-            }
-        
-            bool OnGossipSelect(Player* player, uint32 sender, uint32 action) override
-            {
-
-                        player->PlayerTalkClass->ClearMenus();
-                        InstanceScript* instance;
-                        instance = (InstanceScript*)me->GetInstanceScript();
-                        if (!instance) 
-                            return false;
-                        player->CLOSE_GOSSIP_MENU();
-                        switch (action)
-                        {
-                            case GOSSIP_ACTION_INFO_DEF+1:
-                                if (Creature* Halfus = Unit::GetCreature(*me,instance->GetGuidData(DATA_HALFUS)))
-                                {
-                                    switch (me->GetEntry())
-                                    {
-                                        case NPC_SLATE_DRAKE:
-                                            me->CastSpell(Halfus, SPELL_STONE_GRIP, false); 
-                                            break;
-                                        case NPC_NETHER_SCION:
-                                            me->CastSpell(Halfus, SPELL_NETHER_BLINDNESS, false);
-                                            break;
-                                        case NPC_STORM_RIDER:
-                                            //me->CastSpell(Halfus, SPELL_CYCLONE_WINDS_SUM, true);
-                                            me->CastSpell(Halfus, SPELL_CYCLONE_WINDS, false);
-                                            break;
-                                        case NPC_TIME_WARDEN:
-                                            if (Creature* proto = me->FindNearestCreature(NPC_PROTO_BEHEMOTH, 100.0f, true))
-                                                me->CastSpell(proto, SPELL_TIME_DILATION, false);
-                                            break;
-                                    }
-
-                                    Halfus->CastSpell(me, SPELL_BIND_WILL, true);
-                                    me->SetReactState(REACT_AGGRESSIVE);
-                                    if (Unit* target = Halfus->AI()->SelectTarget(SELECT_TARGET_RANDOM, 0, 0.0f, true))
-                                        me->AI()->AttackStart(target);
-                                }
-                                break;
-                        }
-                        return true;
-        
-            }
-};
+        };
 
         CreatureAI* GetAI(Creature* creature) const override
         {

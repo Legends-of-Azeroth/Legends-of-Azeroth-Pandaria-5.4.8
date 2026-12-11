@@ -563,40 +563,46 @@ class Eluna
 
         ~Eluna()
         {
-            for (std::map<int, std::vector<int> >::iterator itr = ServerEventBindings.begin(); itr != ServerEventBindings.end(); ++itr)
+            // Unrefs and lua_close() need a live Lua state; Eluna may never have been
+            // started (Eluna.Enabled = 0), leaving L NULL - lua_close(NULL) faults (issue #18).
+            if (L)
             {
-                for (std::vector<int>::iterator it = itr->second.begin(); it != itr->second.end(); ++it)
-                    luaL_unref(L, LUA_REGISTRYINDEX, (*it));
-                itr->second.clear();
+                for (std::map<int, std::vector<int> >::iterator itr = ServerEventBindings.begin(); itr != ServerEventBindings.end(); ++itr)
+                {
+                    for (std::vector<int>::iterator it = itr->second.begin(); it != itr->second.end(); ++it)
+                        luaL_unref(L, LUA_REGISTRYINDEX, (*it));
+                    itr->second.clear();
+                }
+
+                for (std::map<int, std::vector<int> >::iterator itr = PlayerEventBindings.begin(); itr != PlayerEventBindings.end(); ++itr)
+                {
+                    for (std::vector<int>::iterator it = itr->second.begin(); it != itr->second.end(); ++it)
+                        luaL_unref(L, LUA_REGISTRYINDEX, (*it));
+                    itr->second.clear();
+                }
+
+                for (std::map<int, std::vector<int> >::iterator itr = VehicleEventBindings.begin(); itr != VehicleEventBindings.end(); ++itr)
+                {
+                    for (std::vector<int>::iterator it = itr->second.begin(); it != itr->second.end(); ++it)
+                        luaL_unref(L, LUA_REGISTRYINDEX, (*it));
+                    itr->second.clear();
+                }
+
+                for (std::map<int, std::vector<int> >::iterator itr = GuildEventBindings.begin(); itr != GuildEventBindings.end(); ++itr)
+                {
+                    for (std::vector<int>::iterator it = itr->second.begin(); it != itr->second.end(); ++it)
+                        luaL_unref(L, LUA_REGISTRYINDEX, (*it));
+                    itr->second.clear();
+                }
+
+                for (std::map<int, std::vector<int> >::iterator itr = GroupEventBindings.begin(); itr != GroupEventBindings.end(); ++itr)
+                {
+                    for (std::vector<int>::iterator it = itr->second.begin(); it != itr->second.end(); ++it)
+                        luaL_unref(L, LUA_REGISTRYINDEX, (*it));
+                    itr->second.clear();
+                }
             }
 
-            for (std::map<int, std::vector<int> >::iterator itr = PlayerEventBindings.begin(); itr != PlayerEventBindings.end(); ++itr)
-            {
-                for (std::vector<int>::iterator it = itr->second.begin(); it != itr->second.end(); ++it)
-                    luaL_unref(L, LUA_REGISTRYINDEX, (*it));
-                itr->second.clear();
-            }
-
-            for (std::map<int, std::vector<int> >::iterator itr = VehicleEventBindings.begin(); itr != VehicleEventBindings.end(); ++itr)
-            {
-                for (std::vector<int>::iterator it = itr->second.begin(); it != itr->second.end(); ++it)
-                    luaL_unref(L, LUA_REGISTRYINDEX, (*it));
-                itr->second.clear();
-            }
-
-            for (std::map<int, std::vector<int> >::iterator itr = GuildEventBindings.begin(); itr != GuildEventBindings.end(); ++itr)
-            {
-                for (std::vector<int>::iterator it = itr->second.begin(); it != itr->second.end(); ++it)
-                    luaL_unref(L, LUA_REGISTRYINDEX, (*it));
-                itr->second.clear();
-            }
-
-            for (std::map<int, std::vector<int> >::iterator itr = GroupEventBindings.begin(); itr != GroupEventBindings.end(); ++itr)
-            {
-                for (std::vector<int>::iterator it = itr->second.begin(); it != itr->second.end(); ++it)
-                    luaL_unref(L, LUA_REGISTRYINDEX, (*it));
-                itr->second.clear();
-            }
             ServerEventBindings.clear();
             PlayerEventBindings.clear();
             VehicleEventBindings.clear();
@@ -611,7 +617,7 @@ class Eluna
             playerGossipBindings->Clear();
 
             if (L)
-                lua_close(L); // Closing (there is no state when Eluna.Enabled = 0)
+                lua_close(L); // Closing
         }
 
         struct ElunaBind

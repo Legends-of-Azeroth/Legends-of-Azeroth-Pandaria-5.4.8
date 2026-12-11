@@ -303,6 +303,14 @@ struct ArenaRatingInfo
     uint32 MatchmakerRating = 0;
 };
 
+// #305: AC Battleground.h:296-301 (CONFIG_BATTLEGROUND_INVITATION_TYPE values)
+enum BattlegroundQueueInvitationType
+{
+    BG_QUEUE_INVITATION_TYPE_NO_BALANCE = 0, // no balance: N+M vs N players
+    BG_QUEUE_INVITATION_TYPE_BALANCED   = 1, // teams balanced: N+1 vs N players
+    BG_QUEUE_INVITATION_TYPE_EVEN       = 2  // teams even: N vs N players
+};
+
 enum BGHonorMode
 {
     BG_NORMAL = 0,
@@ -362,8 +370,13 @@ class Battleground
         uint32 GetMinLevel() const          { return m_LevelMin; }
         uint32 GetMaxLevel() const          { return m_LevelMax; }
 
+        // #305: AC Battleground.h:342-348. A template keeps instance id 0 (BattlegroundMgr::CreateBattleground);
+        // IsMaxLevel() only means something on a real battleground, where the level range is the bracket's.
+        bool IsTemplate() const             { return m_InstanceID == 0; }
+        bool IsMaxLevel() const;
+
         uint32 GetMaxPlayersPerTeam() const { return m_MaxPlayersPerTeam; }
-        uint32 GetMinPlayersPerTeam() const { return m_MinPlayersPerTeam; }
+        uint32 GetMinPlayersPerTeam() const; // #305: low-levels override aware (AC Battleground.cpp:248-252)
 
         int32 GetStartDelayTime() const     { return m_StartDelayTime; }
         uint8 GetArenaType() const          { return m_ArenaType; }

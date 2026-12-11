@@ -25,6 +25,7 @@
 #include "Log.h"
 #include "World.h"
 #include "ObjectMgr.h"
+#include "ConditionMgr.h"
 #include "Player.h"
 #include "UpdateMask.h"
 #include "NPCHandler.h"
@@ -131,12 +132,43 @@ void WorldSession::SendNameQueryOpcode(ObjectGuid guid)
     SendPacket(&data);
 }
 
-void WorldSession::HandleNameQueryOpcode(WorldPackets::Query::QueryPlayerName& packet)
+void WorldSession::HandleNameQueryOpcode(WorldPacket& recvData)
 {
-    ObjectGuid guid = packet.Guid;
+    ObjectGuid guid;
+
+    uint8 bit14, bit1C;
+    uint32 unk, unk1;
+
+    guid[4] = recvData.ReadBit();
+    bit14 = recvData.ReadBit();
+    guid[6] = recvData.ReadBit();
+    guid[0] = recvData.ReadBit();
+    guid[7] = recvData.ReadBit();
+    guid[1] = recvData.ReadBit();
+    bit1C = recvData.ReadBit();
+    guid[5] = recvData.ReadBit();
+    guid[2] = recvData.ReadBit();
+    guid[3] = recvData.ReadBit();
+
+    recvData.ReadByteSeq(guid[7]);
+    recvData.ReadByteSeq(guid[5]);
+    recvData.ReadByteSeq(guid[1]);
+    recvData.ReadByteSeq(guid[2]);
+    recvData.ReadByteSeq(guid[6]);
+    recvData.ReadByteSeq(guid[3]);
+    recvData.ReadByteSeq(guid[0]);
+    recvData.ReadByteSeq(guid[4]);
+
+    // virtual and native realm Addresses
+
+    if (bit14)
+        recvData >> unk;
+
+    if (bit1C)
+        recvData >> unk1;
 
     // This is disable by default to prevent lots of console spam
-    // TC_LOG_INFO("network", "HandleNameQueryOpcode {}", guid);
+    // TC_LOG_INFO("network", "HandleNameQueryOpcode %u", guid);
 
     SendNameQueryOpcode(guid);
 }
@@ -166,13 +198,14 @@ void WorldSession::SendRealmNameQueryOpcode(uint32 realmId)
     SendPacket(&data);
 }
 
-void WorldSession::HandleRealmNameQueryOpcode(WorldPackets::Query::QueryRealmName& packet)
+void WorldSession::HandleRealmNameQueryOpcode(WorldPacket& recvPacket)
 {
-    uint32 realmId = packet.VirtualRealmAddress;
+    uint32 realmId;
+    recvPacket >> realmId;
     SendRealmNameQueryOpcode(realmId);
 }
 
-void WorldSession::HandleQueryTimeOpcode(WorldPackets::Query::QueryTime& /*packet*/)
+void WorldSession::HandleQueryTimeOpcode(WorldPacket & /*recvData*/)
 {
     SendQueryTimeResponse();
 }
@@ -251,11 +284,12 @@ void WorldSession::SendServerWorldInfo()
 }
 
 /// Only _static_ data is sent in this packet !!!
-void WorldSession::HandleCreatureQueryOpcode(WorldPackets::Query::QueryCreature& packet)
+void WorldSession::HandleCreatureQueryOpcode(WorldPacket& recvData)
 {
-    uint32 entry = packet.CreatureID;
+    uint32 entry;
+    recvData >> entry;
 
-    WorldPacket data(SMSG_QUERY_CREATURE_RESPONSE, 500);
+    WorldPacket data(SMSG_CREATURE_QUERY_RESPONSE, 500);
 
     CreatureTemplate const* creatureInfo = sObjectMgr->GetCreatureTemplate(entry);
 
@@ -287,7 +321,7 @@ void WorldSession::HandleCreatureQueryOpcode(WorldPackets::Query::QueryCreature&
             }
         }
 
-        TC_LOG_DEBUG("network", "WORLD: CMSG_QUERY_CREATURE '{}' - Entry: {}.", creatureInfo->Name.c_str(), entry);
+        TC_LOG_DEBUG("network", "WORLD: CMSG_CREATURE_QUERY '%s' - Entry: %u.", creatureInfo->Name.c_str(), entry);
 
         data.WriteBits(Title.length() ? Title.length() + 1 : 0, 11);
         data.WriteBits(qItemsSize, 22);                       // Quest items
@@ -345,12 +379,12 @@ void WorldSession::HandleCreatureQueryOpcode(WorldPackets::Query::QueryCreature&
         data << float(creatureInfo->ModMana);                         // Mana modifier
         data << uint32(creatureInfo->family);                         // CreatureFamily.dbc
 
-        TC_LOG_DEBUG("network", "WORLD: Sent SMSG_QUERY_CREATURE_RESPONSE");
+        TC_LOG_DEBUG("network", "WORLD: Sent SMSG_CREATURE_QUERY_RESPONSE");
     }
     else
     {
         data.FlushBits();
-        TC_LOG_DEBUG("network", "WORLD: CMSG_QUERY_CREATURE - NO CREATURE INFO! (ENTRY: {})", entry);
+        TC_LOG_DEBUG("network", "WORLD: CMSG_CREATURE_QUERY - NO CREATURE INFO! (ENTRY: %u)", entry);
     }
 
     SendPacket(&data);
@@ -365,7 +399,7 @@ void WorldSession::HandleGameObjectQueryOpcode(WorldPackets::Query::QueryGameObj
 
     if (GameObjectTemplate const* gameObjectInfo = sObjectMgr->GetGameObjectTemplate(packet.GameObjectID))
     {
-        TC_LOG_DEBUG("network", "WORLD: CMSG_GAMEOBJECT_QUERY '{}' - Entry: {}. ", gameObjectInfo->name.c_str(), gameObjectInfo->entry);
+        TC_LOG_DEBUG("network", "WORLD: CMSG_GAMEOBJECT_QUERY '%s' - Entry: %u. ", gameObjectInfo->name.c_str(), gameObjectInfo->entry);
 
         response.Allow = true;
         WorldPackets::Query::GameObjectStats& stats = response.Stats;
@@ -398,7 +432,7 @@ void WorldSession::HandleGameObjectQueryOpcode(WorldPackets::Query::QueryGameObj
     }
     else
     {
-        TC_LOG_DEBUG("network", "WORLD: CMSG_GAMEOBJECT_QUERY - Missing gameobject info for ({}, ENTRY: {})",
+        TC_LOG_DEBUG("network", "WORLD: CMSG_GAMEOBJECT_QUERY - Missing gameobject info for (%s, ENTRY: %u)",
                      packet.Guid.ToString().c_str(), packet.GameObjectID);
         TC_LOG_DEBUG("network", "WORLD: Sent SMSG_GAMEOBJECT_QUERY_RESPONSE");
     }
@@ -406,7 +440,7 @@ void WorldSession::HandleGameObjectQueryOpcode(WorldPackets::Query::QueryGameObj
     SendPacket(response.Write());
 }
 
-void WorldSession::HandleCorpseQueryOpcode(WorldPackets::Query::QueryCorpseLocationFromClient& /*packet*/)
+void WorldSession::HandleCorpseQueryOpcode(WorldPacket& /*recvData*/)
 {
     TC_LOG_DEBUG("network", "WORLD: Received CMSG_CORPSE_QUERY");
 
@@ -478,11 +512,32 @@ void WorldSession::HandleCorpseQueryOpcode(WorldPackets::Query::QueryCorpseLocat
 }
 
 // hack fix
-void WorldSession::HandleNpcTextQueryOpcode(WorldPackets::Query::QueryNPCText& packet)
+void WorldSession::HandleNpcTextQueryOpcode(WorldPacket& recvData)
 {
-    uint32 textID = packet.TextID;
+    uint32 textID;
+    ObjectGuid guid;
 
-    TC_LOG_DEBUG("network", "WORLD: CMSG_QUERY_NPC_TEXT ID '{}'", textID);
+    recvData >> textID;
+
+    TC_LOG_DEBUG("network", "WORLD: CMSG_NPC_TEXT_QUERY ID '%u'", textID);
+
+    guid[4] = recvData.ReadBit();
+    guid[5] = recvData.ReadBit();
+    guid[1] = recvData.ReadBit();
+    guid[7] = recvData.ReadBit();
+    guid[0] = recvData.ReadBit();
+    guid[2] = recvData.ReadBit();
+    guid[6] = recvData.ReadBit();
+    guid[3] = recvData.ReadBit();
+
+    recvData.ReadByteSeq(guid[4]);
+    recvData.ReadByteSeq(guid[0]);
+    recvData.ReadByteSeq(guid[2]);
+    recvData.ReadByteSeq(guid[5]);
+    recvData.ReadByteSeq(guid[1]);
+    recvData.ReadByteSeq(guid[7]);
+    recvData.ReadByteSeq(guid[3]);
+    recvData.ReadByteSeq(guid[6]);
 
     GossipText const* pGossip = sObjectMgr->GetGossipText(textID);
 
@@ -532,15 +587,36 @@ void WorldSession::HandleNpcTextQueryOpcode(WorldPackets::Query::QueryNPCText& p
 }
 
 /// Only _static_ data is sent in this packet !!!
-void WorldSession::HandlePageTextQueryOpcode(WorldPackets::Query::QueryPageText& packet)
+void WorldSession::HandlePageTextQueryOpcode(WorldPacket& recvData)
 {
-    TC_LOG_DEBUG("network", "WORLD: Received CMSG_QUERY_PAGE_TEXT");
+    TC_LOG_DEBUG("network", "WORLD: Received CMSG_PAGE_TEXT_QUERY");
 
-    uint32 pageID = packet.PageTextID;
+    uint32 pageID;
+    ObjectGuid guid;
+
+    recvData >> pageID;
+
+    guid[2] = recvData.ReadBit();
+    guid[1] = recvData.ReadBit();
+    guid[3] = recvData.ReadBit();
+    guid[7] = recvData.ReadBit();
+    guid[6] = recvData.ReadBit();
+    guid[4] = recvData.ReadBit();
+    guid[0] = recvData.ReadBit();
+    guid[5] = recvData.ReadBit();
+
+    recvData.ReadByteSeq(guid[0]);
+    recvData.ReadByteSeq(guid[6]);
+    recvData.ReadByteSeq(guid[3]);
+    recvData.ReadByteSeq(guid[5]);
+    recvData.ReadByteSeq(guid[1]);
+    recvData.ReadByteSeq(guid[7]);
+    recvData.ReadByteSeq(guid[4]);
+    recvData.ReadByteSeq(guid[2]);
 
     while (pageID)
     {
-        WorldPacket data(SMSG_QUERY_PAGE_TEXT_RESPONSE);
+        WorldPacket data(SMSG_PAGE_TEXT_QUERY_RESPONSE);
 
         PageText const* pageText = sObjectMgr->GetPageText(pageID);
 
@@ -574,13 +650,31 @@ void WorldSession::HandlePageTextQueryOpcode(WorldPackets::Query::QueryPageText&
 
         SendPacket(&data);
 
-        TC_LOG_DEBUG("network", "WORLD: Sent SMSG_QUERY_PAGE_TEXT_RESPONSE");
+        TC_LOG_DEBUG("network", "WORLD: Sent SMSG_PAGE_TEXT_QUERY_RESPONSE");
     }
 }
 
-void WorldSession::HandleCorpseMapPositionQuery(WorldPackets::Query::QueryCorpseTransport& /*packet*/)
+void WorldSession::HandleCorpseMapPositionQuery(WorldPacket& recvData)
 {
     TC_LOG_DEBUG("network", "WORLD: Recv CMSG_CORPSE_MAP_POSITION_QUERY");
+
+    ObjectGuid corpseGuid;
+    corpseGuid[7] = recvData.ReadBit();
+    corpseGuid[6] = recvData.ReadBit();
+    corpseGuid[3] = recvData.ReadBit();
+    corpseGuid[0] = recvData.ReadBit();
+    corpseGuid[4] = recvData.ReadBit();
+    corpseGuid[1] = recvData.ReadBit();
+    corpseGuid[5] = recvData.ReadBit();
+    corpseGuid[2] = recvData.ReadBit();
+    recvData.ReadByteSeq(corpseGuid[1]);
+    recvData.ReadByteSeq(corpseGuid[6]);
+    recvData.ReadByteSeq(corpseGuid[0]);
+    recvData.ReadByteSeq(corpseGuid[5]);
+    recvData.ReadByteSeq(corpseGuid[3]);
+    recvData.ReadByteSeq(corpseGuid[2]);
+    recvData.ReadByteSeq(corpseGuid[4]);
+    recvData.ReadByteSeq(corpseGuid[7]);
 
     WorldPacket data(SMSG_CORPSE_MAP_POSITION_QUERY_RESPONSE, 4+4+4+4);
     data << float(0);
@@ -590,13 +684,16 @@ void WorldSession::HandleCorpseMapPositionQuery(WorldPackets::Query::QueryCorpse
     SendPacket(&data);
 }
 
-void WorldSession::HandleQuestNPCQuery(WorldPackets::Query::QueryQuestCompletionNPCs& packet)
+void WorldSession::HandleQuestNPCQuery(WorldPacket& recvData)
 {
     // use set to remove duplicates
     // proper fix would be inside GetCreatureQuestInvolvedRelationReverseBounds
     std::map<uint32, std::set<uint32>> quests;
-    for (uint32 questId : packet.QuestCompletionNPCs)
+    for (int i = 0; i < 50; ++i)
     {
+        uint32 questId;
+        recvData >> questId;
+
         if (!sObjectMgr->GetQuestTemplate(questId))
             continue;
 
@@ -607,7 +704,8 @@ void WorldSession::HandleQuestNPCQuery(WorldPackets::Query::QueryQuestCompletion
             quests[questId].emplace(gos.second | 0x80000000); // GO mask
     }
 
-    uint32 count = packet.Count;
+    uint32 count;
+    recvData >> count;
 
     WorldPacket data(SMSG_QUEST_NPC_QUERY_RESPONSE, 3 + count * 14);
     data.WriteBits(quests.size(), 21);
@@ -625,87 +723,96 @@ void WorldSession::HandleQuestNPCQuery(WorldPackets::Query::QueryQuestCompletion
     SendPacket(&data);
 }
 
-void WorldSession::HandleQuestPOIQuery(WorldPackets::Query::QuestPOIQuery& packet)
+void WorldSession::HandleQuestPOIQuery(WorldPacket& recvData)
 {
-    uint32 count = packet.MissingQuestCount;
+    uint32 count = recvData.ReadBits(22);
 
     if (count > MAX_QUEST_LOG_SIZE)
     {
+        recvData.rfinish();
         return;
     }
 
     // Read quest ids and add the in a unordered_set so we don't send POIs for the same quest multiple times
     std::unordered_set<uint32> questIds;
-    for (uint32 questId : packet.MissingQuestPOIs)
+    uint32 questId;
+    for (int32 i = 0; i < count; ++i)
+    {
+        recvData >> questId;
         questIds.insert(questId);
+    }
 
+    SendQuestPOIQueryResponse(std::vector<uint32>(questIds.begin(), questIds.end()));
+}
+
+// Answers a quest POI query, and is also sent unsolicited by Player::SendConditionalQuestPOIUpdate. A blob that has
+// conditions (CONDITION_SOURCE_TYPE_QUEST_POI_BLOB, SourceGroup = quest, SourceEntry = Idx1) is left out unless the
+// player meets them; a quest with no such conditions costs one lookup in an almost empty map.
+void WorldSession::SendQuestPOIQueryResponse(std::vector<uint32> const& questIds)
+{
     ByteBuffer poiData;
 
-    WorldPacket data(SMSG_QUEST_POI_QUERY_RESPONSE, 4+(4+4)*count);
+    WorldPacket data(SMSG_QUEST_POI_QUERY_RESPONSE, 4+(4+4)*questIds.size());
     data.WriteBits(questIds.size(), 20);
 
+    std::vector<QuestPOIBlobData const*> blobs;
     for (uint32 questId : questIds)
     {
-        bool questOk = false;
+        blobs.clear();
 
         uint16 questSlot = _player->FindQuestSlot(questId);
-
-        if (questSlot != MAX_QUEST_LOG_SIZE)
-            questOk =_player->GetQuestSlotQuestId(questSlot) == questId;
+        bool questOk = questSlot != MAX_QUEST_LOG_SIZE && _player->GetQuestSlotQuestId(questSlot) == questId;
 
         if (questOk)
         {
-            QuestPOIData const* POI = sObjectMgr->GetQuestPOIData(questId);
-
-            if (POI)
+            if (QuestPOIData const* POI = sObjectMgr->GetQuestPOIData(questId))
             {
-                data.WriteBits(POI->Blobs.size(), 18);          // POI count bits
-
-                for (const auto&blob : POI->Blobs)
+                ConditionsByEntryMap const* blobConditions = sConditionMgr->GetConditionsForQuestPOIBlobs(questId);
+                for (auto const& blob : POI->Blobs)
                 {
-                    data.WriteBits(blob.Points.size(), 21);     // POI points count bits
-
-                    poiData << uint32(blob.Floor);              // floor id
-
-                    for (auto point : blob.Points)
+                    if (blobConditions)
                     {
-                        poiData << int32(point.X);              // POI point x
-                        poiData << int32(point.Y);              // POI point y
+                        auto itr = blobConditions->find(blob.Idx1);
+                        if (itr != blobConditions->end() && !sConditionMgr->IsObjectMeetToConditions(_player, itr->second))
+                            continue;
                     }
-
-                    poiData << int32(blob.ObjectiveIndex);      // objective index
-                    poiData << uint32(blob.Idx1);               // POI index
-                    poiData << uint32(blob.QuestObjectiveId);   // quest objective id
-                    poiData << uint32(0);                       // unknown (new 5.x.x)
-                    poiData << uint32(blob.MapId);              // mapid
-                    poiData << uint32(blob.Points.size());      // POI points count
-                    poiData << uint32(blob.WorldMapAreaId);     // areaid
-                    poiData << uint32(0);                       // unknown (new 5.x.x)
-                    poiData << uint32(blob.Flags);              // flags
-                    poiData << uint32(blob.Priority);           // priority
+                    blobs.push_back(&blob);
                 }
-
-                poiData << uint32(questId);                     // quest ID
-                poiData << uint32(POI->Blobs.size());           // POI count
-            }
-            else
-            {
-                poiData << uint32(questId);
-                poiData << uint32(0);
-
-                data.WriteBits(0, 18);
             }
         }
-        else
+
+        // a quest not in the log, without POI data or with every blob filtered out is sent with 0 blobs
+        data.WriteBits(blobs.size(), 18);                   // POI count bits
+
+        for (QuestPOIBlobData const* blob : blobs)
         {
-            poiData << uint32(questId);
-            poiData << uint32(0);
+            data.WriteBits(blob->Points.size(), 21);        // POI points count bits
 
-            data.WriteBits(0, 18);
+            poiData << uint32(blob->Floor);                 // floor id
+
+            for (auto point : blob->Points)
+            {
+                poiData << int32(point.X);                  // POI point x
+                poiData << int32(point.Y);                  // POI point y
+            }
+
+            poiData << int32(blob->ObjectiveIndex);         // objective index
+            poiData << uint32(blob->Idx1);                  // POI index
+            poiData << uint32(blob->QuestObjectiveId);      // quest objective id
+            poiData << uint32(0);                           // unknown (new 5.x.x)
+            poiData << uint32(blob->MapId);                 // mapid
+            poiData << uint32(blob->Points.size());         // POI points count
+            poiData << uint32(blob->WorldMapAreaId);        // areaid
+            poiData << uint32(0);                           // unknown (new 5.x.x)
+            poiData << uint32(blob->Flags);                 // flags
+            poiData << uint32(blob->Priority);              // priority
         }
+
+        poiData << uint32(questId);                         // quest ID
+        poiData << uint32(blobs.size());                    // POI count
     }
 
-    poiData << uint32(count);
+    poiData << uint32(questIds.size());                     // quest count, same as the 20 bits above
 
     data.FlushBits();
     data.append(poiData);
@@ -713,7 +820,9 @@ void WorldSession::HandleQuestPOIQuery(WorldPackets::Query::QuestPOIQuery& packe
     SendPacket(&data);
 }
 
-void WorldSession::HandleQueryCountdownTimer(WorldPackets::Misc::QueryCountdownTimer& /*packet*/)
+void WorldSession::HandleQueryCountdownTimer(WorldPacket& recvData)
 {
     TC_LOG_DEBUG("network", "WORLD: CMSG_QUERY_COUNTDOWN_TIMER");
+
+    recvData.read_skip<uint32>();
 }

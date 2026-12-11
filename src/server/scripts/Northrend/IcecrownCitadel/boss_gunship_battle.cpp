@@ -340,7 +340,20 @@ class npc_gunship_boss : public CreatureScript
     public:
         npc_gunship_boss() : CreatureScript("npc_gunship_boss") { }
 
-        
+        bool OnGossipHello(Player* player, Creature* creature) override
+        {
+            InstanceScript* instance = creature->GetInstanceScript();
+            if (!instance || instance->GetBossState(DATA_GUNSHIP_EVENT) == DONE || instance->GetData(DATA_TEAM_IN_INSTANCE) != (creature->GetEntry() == NPC_GB_MURADIN_BRONZEBEARD ? ALLIANCE : HORDE))
+                return true;
+
+            if ((player->GetGroup() && !player->GetGroup()->IsLeader(player->GetGUID())) && !player->IsGameMaster())
+            {
+                player->SEND_GOSSIP_MENU(player->GetGossipTextId(creature), creature->GetGUID());
+                return true;
+            }
+
+            return false;
+        }
 
         struct npc_gunship_bossAI : public ScriptedAI
         {
@@ -855,12 +868,12 @@ class npc_gunship_boss : public CreatureScript
                             if (IsAlliance())
                             {
                                 if (Creature* mage = SpawnDefense(NPC_GB_SKYBREAKER_SORCERERS, -9.479858f, 0.05663967f, 20.77026f, 4.729842f, 0))
-                                    instance->SetData64(DATA_GB_BATTLE_MAGE, mage->GetGUID());
+                                    instance->SetGuidData(DATA_GB_BATTLE_MAGE, mage->GetGUID());
                             }
                             else
                             {
                                 if (Creature* mage = SpawnDefense(NPC_GB_KORKRON_BATTLE_MAGE, 13.58548f, 0.3867192f, 34.99243f, 1.53589f, 0))
-                                    instance->SetData64(DATA_GB_BATTLE_MAGE, mage->GetGUID());
+                                    instance->SetGuidData(DATA_GB_BATTLE_MAGE, mage->GetGUID());
                             }
                             break;
                         }
@@ -1169,22 +1182,6 @@ class npc_gunship_boss : public CreatureScript
                     go->UpdateObjectVisibility(true);
                 else
                     instance->instance->AddToMap(go);
-            }
-                    bool OnGossipHello(Player* player) override
-            {
-
-                InstanceScript* instance = me->GetInstanceScript();
-                if (!instance || instance->GetBossState(DATA_GUNSHIP_EVENT) == DONE || instance->GetData(DATA_TEAM_IN_INSTANCE) != (me->GetEntry() == NPC_GB_MURADIN_BRONZEBEARD ? ALLIANCE : HORDE))
-                    return true;
-
-                if ((player->GetGroup() && !player->GetGroup()->IsLeader(player->GetGUID())) && !player->IsGameMaster())
-                {
-                    player->SEND_GOSSIP_MENU(player->GetGossipTextId(me), me->GetGUID());
-                    return true;
-                }
-
-                return false;
-        
             }
         };
 
@@ -1718,7 +1715,7 @@ class npc_gunship_cannon : public CreatureScript
                 me->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_DISABLE_MOVE);
             }
 
-            void SpellHit(WorldObject* caster, SpellInfo const* spell) override
+            void SpellHit(Unit* caster, SpellInfo const* spell) override
             {
                 if (spell->Id == SPELL_BELOW_ZERO)
                     me->GetVehicleKit()->RemoveAllPassengers();
@@ -1873,7 +1870,14 @@ class npc_zafod_boombox : public CreatureScript
     public:
         npc_zafod_boombox() : CreatureScript("npc_zafod_boombox") { }
 
-        
+        bool OnGossipHello(Player* player, Creature* creature) override
+        {
+            InstanceScript* instance = creature->GetInstanceScript();
+            if (!instance || instance->GetBossState(DATA_GUNSHIP_EVENT) == DONE)
+                return true;
+
+            return false;
+        }
 
         struct npc_zafod_boomboxAI : public ScriptedAI
         {
@@ -1888,16 +1892,6 @@ class npc_zafod_boombox : public CreatureScript
                 if (sender == 10885 && action == 0 && !player->HasItemCount(ITEM_GOBLIN_ROCKET_PACK, 1, true))
                     player->AddItem(ITEM_GOBLIN_ROCKET_PACK, 1);
                 return true;
-            }
-                    bool OnGossipHello(Player* player) override
-            {
-
-                InstanceScript* instance = me->GetInstanceScript();
-                if (!instance || instance->GetBossState(DATA_GUNSHIP_EVENT) == DONE)
-                    return true;
-
-                return false;
-        
             }
         };
 
@@ -3088,7 +3082,8 @@ class achievement_im_on_a_boat : public AchievementCriteriaScript
 
         bool OnCheck(Player* /*source*/, Unit* target) override
         {
-            return target && !target->GetAI()->GetData(TIMES_IN_A_BOAT);
+            // #963: AI null check as in AC boss_icecrown_gunship_battle.cpp:2607-2610 (the criteria target can be a player).
+            return target && target->GetAI() && !target->GetAI()->GetData(TIMES_IN_A_BOAT);
         }
 };
 
@@ -3124,5 +3119,7 @@ void AddSC_boss_gunship_battle()
     new spell_gb_rocket_artillery_explosion();
     new spell_rocket_pack();
     new spell_rocket_pack_periodic();
-    //new achievement_im_on_a_boat(); // check if no achiv
+    // #963: registered again (DB criteria 12777/13079/13080/13081 name it). The achievement itself is still granted by
+    // DoCompleteAchievement in EVENT_OUTRO_1; this only lets the criteria-data script check load (AC registers it too).
+    new achievement_im_on_a_boat();
 }

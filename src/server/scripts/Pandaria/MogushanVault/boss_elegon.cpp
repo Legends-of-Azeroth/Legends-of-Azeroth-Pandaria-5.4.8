@@ -18,7 +18,6 @@
 #include "mogu_shan_vault.h"
 #include "ScriptMgr.h"
 #include "ScriptedCreature.h"
-#include "GameObjectAI.h"
 #include "SpellScript.h"
 
 enum eElegonPhase
@@ -935,7 +934,7 @@ class npc_empyreal_focus : public CreatureScript
                 me->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE | UNIT_FLAG_NOT_SELECTABLE);
             }
 
-            void SpellHit(WorldObject* caster, SpellInfo const* spell) override
+            void SpellHit(Unit* caster, SpellInfo const* spell) override
             {
                 if (spell->Id == 116598)
                     targetfocusGUID = caster->GetGUID();
@@ -1662,36 +1661,23 @@ class go_celestial_control_console : public GameObjectScript
     public:
         go_celestial_control_console() : GameObjectScript("go_celestial_control_console") { }
 
-        
-        struct go_celestial_control_consoleAI : public GameObjectAI
+        bool OnGossipHello(Player* player, GameObject* go) override
         {
-            go_celestial_control_consoleAI(GameObject* go) : GameObjectAI(go) { }
-
-            bool OnGossipHello(Player* player, bool isUse) override
+            if (InstanceScript* instance = player->GetInstanceScript())
             {
+                if (!instance->CheckRequiredBosses(DATA_ELEGON, player) && !player->IsGameMaster())
+                    return false;
 
-                if (InstanceScript* instance = player->GetInstanceScript())
-                {
-                    if (!instance->CheckRequiredBosses(DATA_ELEGON, player) && !player->IsGameMaster())
-                        return false;
+                if (Creature* infiniteEnergy = instance->instance->GetCreature(instance->GetGuidData(NPC_INFINITE_ENERGY)))
+                    infiniteEnergy->AI()->DoAction(ACTION_INFINITE_GO_DOWN);
 
-                    if (Creature* infiniteEnergy = instance->instance->GetCreature(instance->GetGuidData(NPC_INFINITE_ENERGY)))
-                        infiniteEnergy->AI()->DoAction(ACTION_INFINITE_GO_DOWN);
+                if (GameObject* titanDisk = instance->instance->GetGameObject(instance->GetGuidData(GO_ENERGY_TITAN_DISK)))
+                    titanDisk->SetGoState(GO_STATE_READY);
 
-                    if (GameObject* titanDisk = instance->instance->GetGameObject(instance->GetGuidData(GO_ENERGY_TITAN_DISK)))
-                        titanDisk->SetGoState(GO_STATE_READY);
-
-                    me->SetFlag(GAMEOBJECT_FIELD_FLAGS, GO_FLAG_NOT_SELECTABLE);
-                }
-
-                return false;
-        
+                go->SetFlag(GAMEOBJECT_FIELD_FLAGS, GO_FLAG_NOT_SELECTABLE);
             }
-        };
 
-        GameObjectAI* GetAI(GameObject* go) const override
-        {
-            return new go_celestial_control_consoleAI(go);
+            return false;
         }
 };
 
@@ -2100,7 +2086,7 @@ class spell_total_annihilation : public SpellScript
 
     void Register() override
     {
-        OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_total_annihilation::CountTargets, EFFECT_0, TARGET_UNIT_SRC_AREA_ENTRY);
+        // 129711 only triggers 117914 (the spell with SRC_AREA_ENTRY), so CountTargets can never run on it (targetCount stays 0).
         AfterCast += SpellCastFn(spell_total_annihilation::CheckTargets);
     }
 };
@@ -2282,7 +2268,7 @@ void AddSC_boss_elegon()
     new spell_unstable_energy();
     new spell_stability_flux();
     new spell_script<spell_destabilizing_energies>("spell_destabilizing_energies");
-    RegisterSpellScript(spell_total_annihilation);
+    new spell_script<spell_total_annihilation>("spell_total_annihilation");
     new spell_script<spell_total_annihilation_eff>("spell_total_annihilation_eff");
     new AreaTrigger_under_elegon_platform();
     new atrigger_script<sat_mv_energy_conduit>("sat_mv_energy_conduit");

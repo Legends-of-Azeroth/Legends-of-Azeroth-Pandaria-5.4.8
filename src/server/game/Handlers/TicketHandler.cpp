@@ -1,5 +1,5 @@
 /*
-* This file is part of the Legends of Azeroth Pandaria Project. See THANKS file for Copyright information
+* This file is part of the Pandaria 5.4.8 Project. See THANKS file for Copyright information
 *
 * This program is free software; you can redistribute it and/or modify it
 * under the terms of the GNU General Public License as published by the
@@ -29,7 +29,7 @@
 
 static const char InvalidCharacters[] = ":-\\";
 
-void WorldSession::HandleGMTicketCreateOpcode(WorldPackets::Ticket::GMTicketCreate& packet)
+void WorldSession::HandleGMTicketCreateOpcode(WorldPacket& recvData)
 {
     // Don't accept tickets if the ticket queue is disabled. (Ticket UI is greyed out but not fully dependable)
     if (sTicketMgr->GetGmTicketSystemStatus() == GMTICKET_QUEUE_STATUS_DISABLED)
@@ -50,23 +50,67 @@ void WorldSession::HandleGMTicketCreateOpcode(WorldPackets::Ticket::GMTicketCrea
     // Player must not have ticket
     if (!ticket || ticket->IsClosed())
     {
+        uint32 count, mapId, decompressedSize;
+        G3D::Vector3 Position;
+        uint8 textCount, messageLen;
+        std::list<uint32> times;
+        std::string chatLog, message;
+        bool haveTicket, needResponse;
+
         ticket = new GmTicket(GetPlayer());
 
-        if (!packet.DecompressOk)
+        recvData >> mapId;
+        recvData >> Position.z;
+        recvData >> Position.y;
+        recvData.read_skip<uint8>();    // flags!?
+        recvData >> Position.x;
+        recvData >> count;
+
+        if (!message.empty())
+            for (uint8 X = 0; X < strlen(InvalidCharacters); ++X)
+                message.erase(std::remove(message.begin(), message.end(), InvalidCharacters[X]), message.end());
+
+        if (count > 0)
         {
-            delete ticket;
-            return;
+            recvData >> textCount;
+            for (uint32 i = 0; i < textCount; i++)
+            {
+                uint32 time;
+                recvData >> time;
+                times.push_back(time);
+            }
+
+            recvData >> decompressedSize;
+
+            if (count && decompressedSize && decompressedSize < 0xFFFF)
+            {
+                uint32 pos = recvData.rpos();
+                ByteBuffer tailPacket;
+                tailPacket.resize(decompressedSize);
+
+                uLongf realSize = decompressedSize;
+                if (uncompress(tailPacket.contents(), &realSize, recvData.contents() + pos, recvData.size() - pos) == Z_OK)
+                    tailPacket >> chatLog;
+
+                else
+                {
+                    TC_LOG_ERROR("network", "CMSG_GM_TICKET_CREATE possibly corrupt. Uncompression failed.");
+                    recvData.rfinish();
+                    delete ticket;
+                    return;
+                }
+            }
         }
 
-        G3D::Vector3 Position;
-        Position.x = packet.X;
-        Position.y = packet.Y;
-        Position.z = packet.Z;
+        needResponse = recvData.ReadBit();
+        haveTicket = recvData.ReadBit();
+        messageLen = recvData.ReadBits(11);
+        message = recvData.ReadString(messageLen);
 
-        ticket->SetChatLog(packet.Times, packet.ChatLog);
-        ticket->SetMessage(packet.Message);
-        ticket->SetPosition(packet.MapId, Position);
-        ticket->SetGmAction(packet.NeedResponse, packet.HaveTicket);
+        ticket->SetChatLog(times, chatLog);
+        ticket->SetMessage(message);
+        ticket->SetPosition(mapId, Position);
+        ticket->SetGmAction(needResponse, haveTicket);
 
         sTicketMgr->AddTicket(ticket);
         sTicketMgr->UpdateLastChange();
@@ -79,9 +123,13 @@ void WorldSession::HandleGMTicketCreateOpcode(WorldPackets::Ticket::GMTicketCrea
     sTicketMgr->SendGmTicketUpdate(SMSG_GM_TICKET_UPDATE, response, GetPlayer());
 }
 
-void WorldSession::HandleGMTicketUpdateOpcode(WorldPackets::Ticket::GMTicketUpdateText& packet)
+void WorldSession::HandleGMTicketUpdateOpcode(WorldPacket& recvData)
 {
-    std::string message = packet.Message;
+    std::string message;
+    uint8 messageLen = 0;
+
+    messageLen = recvData.ReadBits(11);
+    message    = recvData.ReadString(messageLen);
 
     if (!message.empty())
         for (uint8 X = 0; X < strlen(InvalidCharacters); ++X)
@@ -102,7 +150,7 @@ void WorldSession::HandleGMTicketUpdateOpcode(WorldPackets::Ticket::GMTicketUpda
     // sTicketMgr->SendGmTicketUpdate(SMSG_GM_TICKET_UPDATE_TEXT, response, GetPlayer()); opcode not vaild
 }
 
-void WorldSession::HandleGMTicketDeleteOpcode(WorldPackets::Ticket::GMTicketDeleteTicket& /*packet*/)
+void WorldSession::HandleGMTicketDeleteOpcode(WorldPacket & /*recvData*/)
 {
     if (GmTicket* ticket = sTicketMgr->GetGmTicketByPlayerGuid(GetPlayer()->GetGUID()))
     {
@@ -115,7 +163,7 @@ void WorldSession::HandleGMTicketDeleteOpcode(WorldPackets::Ticket::GMTicketDele
     }
 }
 
-void WorldSession::HandleGMTicketGetTicketOpcode(WorldPackets::Ticket::GMTicketGetTicket& /*packet*/)
+void WorldSession::HandleGMTicketGetTicketOpcode(WorldPacket & /*recvData*/)
 {
     SendQueryTimeResponse();
 
@@ -130,7 +178,7 @@ void WorldSession::HandleGMTicketGetTicketOpcode(WorldPackets::Ticket::GMTicketG
         sTicketMgr->SendGmTicket(this, NULL);
 }
 
-void WorldSession::HandleGMTicketSystemStatusOpcode(WorldPackets::Ticket::GMTicketGetSystemStatus& /*packet*/)
+void WorldSession::HandleGMTicketSystemStatusOpcode(WorldPacket & /*recvData*/)
 {
     // Note: This only disables the ticket UI at client side and is not fully reliable
     // are we sure this is a uint32? Should ask Zor
@@ -139,7 +187,7 @@ void WorldSession::HandleGMTicketSystemStatusOpcode(WorldPackets::Ticket::GMTick
     SendPacket(&data);
 }
 
-void WorldSession::HandleGMTicketCaseStatusOpcode(WorldPackets::Ticket::GMTicketGetCaseStatus& /*packet*/)
+void WorldSession::HandleGMTicketCaseStatusOpcode(WorldPacket & /*recvData*/)
 {
     time_t UpdateTime = 0, OldestTicketTime = time(NULL);
     WorldPacket data(SMSG_GM_TICKET_CASE_STATUS, 4+4+3);
@@ -238,7 +286,7 @@ void WorldSession::HandleGMResponseResolve(WorldPacket& /*recvPacket*/)
     }
 }
 
-void WorldSession::HandleSubmitBugOpcode(WorldPackets::Ticket::SubmitBug& packet)
+void WorldSession::HandleSubmitBugOpcode(WorldPacket& recvPacket)
 {
     if (!sTicketMgr->GetFeedBackSystemStatus())
         return;
@@ -249,6 +297,6 @@ void WorldSession::HandleSubmitBugOpcode(WorldPackets::Ticket::SubmitBug& packet
         return;
     }
 
-    BugTicket ticket(GetPlayer(), packet.X, packet.Y, packet.Z, packet.MapId, packet.Note, packet.Orientation);
-    sTicketMgr->AddTicket(&ticket);
+    if (BugTicket* ticket = new BugTicket(GetPlayer(), recvPacket))
+        sTicketMgr->AddTicket(ticket);
 }

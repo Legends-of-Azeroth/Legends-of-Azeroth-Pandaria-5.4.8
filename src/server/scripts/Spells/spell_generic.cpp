@@ -1441,7 +1441,7 @@ class spell_gen_gnomish_transporter : public SpellScriptLoader
 
             void HandleDummy(SpellEffIndex /* effIndex */)
             {
-                GetCaster()->CastSpell(GetCaster(), roll_chance(50) ? SPELL_TRANSPORTER_SUCCESS : SPELL_TRANSPORTER_FAILURE, true);
+                GetCaster()->CastSpell(GetCaster(), roll_chance_i(50) ? SPELL_TRANSPORTER_SUCCESS : SPELL_TRANSPORTER_FAILURE, true);
             }
 
             void Register() override
@@ -1635,7 +1635,7 @@ class spell_gen_mounted_charge: public SpellScriptLoader
                         }
 
                         // If target isn't a training dummy there's a chance of failing the charge
-                        if (!target->HasFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_DISABLE_MOVE) && roll_chance(12.5f))
+                        if (!target->HasFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_DISABLE_MOVE) && roll_chance_f(12.5f))
                             spellId = SPELL_CHARGE_MISS_EFFECT;
 
                         if (Unit* vehicle = GetCaster()->GetVehicleBase())
@@ -1746,7 +1746,7 @@ class spell_gen_netherbloom : public SpellScriptLoader
                 if (Unit* target = GetHitUnit())
                 {
                     // 25% chance of casting a random buff
-                    if (roll_chance(75))
+                    if (roll_chance_i(75))
                         return;
 
                     // triggered spells are 28703 to 28707
@@ -1803,7 +1803,7 @@ class spell_gen_nightmare_vine : public SpellScriptLoader
                 if (Unit* target = GetHitUnit())
                 {
                     // 25% chance of casting Nightmare Pollen
-                    if (roll_chance(25))
+                    if (roll_chance_i(25))
                         target->CastSpell(target, SPELL_NIGHTMARE_POLLEN, true);
                 }
             }
@@ -2255,13 +2255,9 @@ class spell_gen_orc_disguise : public SpellScriptLoader
         }
 };
 
-enum ParachuteSpells
-{
-    SPELL_PARACHUTE         = 45472,
-    SPELL_PARACHUTE_BUFF    = 44795,
-};
-
-// 45472 Parachute
+// 45472 Parachute (buff 44795), 85882 Parachute (Argent Parachutes in Eastern Plaguelands, buff 85883)
+// "A portable parachute, automatically activates when the caster begins falling": effect 0 is a 200 ms periodic dummy whose
+// base points name the parachute buff; once the player falls, the buff replaces this aura.
 class spell_gen_parachute : public SpellScriptLoader
 {
     public:
@@ -2271,12 +2267,9 @@ class spell_gen_parachute : public SpellScriptLoader
         {
             PrepareAuraScript(spell_gen_parachute_AuraScript);
 
-            bool Validate(SpellInfo const* /*spellInfo*/) override
+            bool Validate(SpellInfo const* spellInfo) override
             {
-                if (!sSpellMgr->GetSpellInfo(SPELL_PARACHUTE) ||
-                    !sSpellMgr->GetSpellInfo(SPELL_PARACHUTE_BUFF))
-                    return false;
-                return true;
+                return spellInfo->Effects[EFFECT_0].BasePoints > 0 && sSpellMgr->GetSpellInfo(uint32(spellInfo->Effects[EFFECT_0].BasePoints));
             }
 
             void HandleEffectPeriodic(AuraEffect const* /*aurEff*/)
@@ -2284,8 +2277,9 @@ class spell_gen_parachute : public SpellScriptLoader
                 if (Player* target = GetTarget()->ToPlayer())
                     if (target->IsFalling())
                     {
-                        target->RemoveAurasDueToSpell(SPELL_PARACHUTE);
-                        target->CastSpell(target, SPELL_PARACHUTE_BUFF, true);
+                        uint32 buffId = uint32(GetSpellInfo()->Effects[EFFECT_0].BasePoints);
+                        target->RemoveAurasDueToSpell(GetId());
+                        target->CastSpell(target, buffId, true);
                     }
             }
 
@@ -4391,7 +4385,7 @@ class spell_gen_portal_to_isle_of_thunder : public SpellScript
             }
             else
             {
-                TC_LOG_ERROR("shit", "spell_gen_portal_to_isle_of_thunder: Player {}, team {}, spell {}.", player->GetGUID().GetCounter(), player->GetTeam(), GetSpellInfo()->Id);
+                TC_LOG_ERROR("shit", "spell_gen_portal_to_isle_of_thunder: Player %u, team %u, spell %u.", player->GetGUID().GetCounter(), player->GetTeam(), GetSpellInfo()->Id);
                 return;
             }
             dest._position.m_mapId = 1064;
@@ -4593,9 +4587,12 @@ class spell_gen_water_strider_water_walking : public AuraScript
 {
     PrepareAuraScript(spell_gen_water_strider_water_walking);
 
-    bool CheckArea(Unit* target)
+    // Original DoCheckAreaTarget: the aura may only exist outside battlegrounds (GetBattlegorund() == nullptr).
+    // 143333 is a single-target WATER_WALK aura, so that area hook never ran; the same rule is enforced on apply instead.
+    void HandleApply(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
     {
-        return target->GetBattlegorund() == nullptr;
+        if (GetTarget()->GetBattlegorund())
+            Remove();
     }
 
     void HandleProc(ProcEventInfo& eventInfo)
@@ -4606,7 +4603,7 @@ class spell_gen_water_strider_water_walking : public AuraScript
 
     void Register() override
     {
-        DoCheckAreaTarget += AuraCheckAreaTargetFn(spell_gen_water_strider_water_walking::CheckArea);
+        AfterEffectApply += AuraEffectApplyFn(spell_gen_water_strider_water_walking::HandleApply, EFFECT_0, SPELL_AURA_WATER_WALK, AURA_EFFECT_HANDLE_REAL_OR_REAPPLY_MASK);
         OnProc += AuraProcFn(spell_gen_water_strider_water_walking::HandleProc);
     }
 };

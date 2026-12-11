@@ -80,9 +80,9 @@ public:
             DoMeleeAttackIfReady();
         }
         // When he die open door to last chamber
-        void JustDied(Unit* killer) override
+        void JustDied(Unit* /*killer*/) override
         {
-            if (InstanceScript* instance = killer->GetInstanceScript())
+            if (InstanceScript* instance = me->GetInstanceScript())
                 instance->HandleGameObject(instance->GetGuidData(DATA_THRONE_DOOR), true);
         }
     };

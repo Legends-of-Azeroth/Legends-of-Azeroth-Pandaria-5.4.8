@@ -13,7 +13,7 @@
 *
 * You should have received a copy of the GNU General Public License along
 * with this program. If not, see <http://www.gnu.org/licenses/>.
- */
+*/
 
 /* ScriptData
 SDName: Npc_EscortAI
@@ -33,7 +33,7 @@ enum Points
     POINT_HOME          = 0xFFFFFE
 };
 
-EscortAI::EscortAI(Creature* creature) : ScriptedAI(creature),
+npc_escortAI::npc_escortAI(Creature* creature) : ScriptedAI(creature),
     m_uiWPWaitTimer(2500),
     m_uiPlayerCheckTimer(1000),
     m_uiEscortState(STATE_ESCORT_NONE),
@@ -51,7 +51,7 @@ EscortAI::EscortAI(Creature* creature) : ScriptedAI(creature),
     speedZ(10.0f)
 { }
 
-void EscortAI::AttackStart(Unit* who)
+void npc_escortAI::AttackStart(Unit* who)
 {
     if (!who)
         return;
@@ -67,7 +67,7 @@ void EscortAI::AttackStart(Unit* who)
 }
 
 //see followerAI
-bool EscortAI::AssistPlayerInCombat(Unit* who)
+bool npc_escortAI::AssistPlayerInCombat(Unit* who)
 {
     if (!who || !who->GetVictim())
         return false;
@@ -104,7 +104,7 @@ bool EscortAI::AssistPlayerInCombat(Unit* who)
     return false;
 }
 
-void EscortAI::MoveInLineOfSight(Unit* who)
+void npc_escortAI::MoveInLineOfSight(Unit* who)
 {
     if (!me->HasUnitState(UNIT_STATE_STUNNED) && who->isTargetableForAttack() && who->isInAccessiblePlaceFor(me))
     {
@@ -114,7 +114,9 @@ void EscortAI::MoveInLineOfSight(Unit* who)
         if (!me->CanFly() && me->GetDistanceZ(who) > CREATURE_Z_ATTACK_RANGE)
             return;
 
-        if (me->IsHostileTo(who))
+        // #891: AC ScriptedEscortAI.cpp:136 only lets an AGGRESSIVE escort start a fight on sight; a passive one (Grandma Wahl
+        // 36458 until waypoint 1) left its path for the first hostile it saw and never reached the scripted waypoint.
+        if (me->IsHostileTo(who) && me->HasReactState(REACT_AGGRESSIVE))
         {
             float fAttackRadius = me->GetAttackDistance(who);
             if (me->IsWithinDistInMap(who, fAttackRadius) && me->IsWithinLOSInMap(who))
@@ -134,9 +136,9 @@ void EscortAI::MoveInLineOfSight(Unit* who)
     }
 }
 
-void EscortAI::JustDied(Unit* /*killer*/)
+void npc_escortAI::JustDied(Unit* /*killer*/)
 {
-    if ((!HasEscortState(STATE_ESCORT_ESCORTING) && !HasEscortState(STATE_ESCORT_JUMPING)) || !m_uiPlayerGUID || !m_pQuestForEscort)
+    if (!HasEscortState(STATE_ESCORT_ESCORTING) || !m_uiPlayerGUID || !m_pQuestForEscort ||!HasEscortState(STATE_ESCORT_JUMPING))
         return;
 
     if (Player* player = GetPlayerForEscort())
@@ -156,8 +158,17 @@ void EscortAI::JustDied(Unit* /*killer*/)
     }
 }
 
-void EscortAI::InitializeAI()
+void npc_escortAI::JustAppeared()
 {
+    // #1000, AC parity: this is AC's npc_escortAI::JustRespawned (AC ScriptedEscortAI.cpp:169-183), and AC never runs it for
+    // a temp summon (AC Creature.cpp:718 "Skip for temp summons: InitializeAI already reset them, and JustRespawned would
+    // clobber state set synchronously during SUMMON"). Our JustAppeared runs on every creature's first update, so an escort
+    // started before it - in IsSummonedBy, in the summoner's JustSummoned / SetGUID / SetData / DoAction right after
+    // SummonCreature, or in PassengerBoarded of a boarding done in the summon call - was wiped here (and Reset() cleared what
+    // IsSummonedBy stored): the NPC reached its first waypoint and stood still. InitializeAI already ran Reset() for a summon.
+    if (me->IsSummon())
+        return;
+
     m_uiEscortState = STATE_ESCORT_NONE;
 
     if (!IsCombatMovementAllowed())
@@ -172,18 +183,14 @@ void EscortAI::InitializeAI()
     Reset();
 }
 
-void EscortAI::JustAppeared()
-{
-}
-
-void EscortAI::ReturnToLastPoint()
+void npc_escortAI::ReturnToLastPoint()
 {
     float x, y, z, o;
     me->GetHomePosition(x, y, z, o);
     me->GetMotionMaster()->MovePoint(POINT_LAST_POINT, x, y, z);
 }
 
-void EscortAI::EnterEvadeMode(EvadeReason why)
+void npc_escortAI::EnterEvadeMode(EvadeReason why)
 {
     me->RemoveAllAuras();
     me->GetThreatManager().RemoveMeFromThreatLists();
@@ -206,7 +213,7 @@ void EscortAI::EnterEvadeMode(EvadeReason why)
     }
 }
 
-bool EscortAI::IsPlayerOrGroupInRange()
+bool npc_escortAI::IsPlayerOrGroupInRange()
 {
     if (Player* player = GetPlayerForEscort())
     {
@@ -224,7 +231,7 @@ bool EscortAI::IsPlayerOrGroupInRange()
     return false;
 }
 
-void EscortAI::UpdateAI(uint32 diff)
+void npc_escortAI::UpdateAI(uint32 diff)
 {
     //Waypoint Updating
     if ((HasEscortState(STATE_ESCORT_ESCORTING) || HasEscortState(STATE_ESCORT_JUMPING)) && !me->GetVictim() && m_uiWPWaitTimer && !HasEscortState(STATE_ESCORT_RETURNING))
@@ -247,7 +254,7 @@ void EscortAI::UpdateAI(uint32 diff)
 
                         m_uiWPWaitTimer = 0;
 
-                        TC_LOG_DEBUG("scripts", "EscortAI are returning home to spawn location: {}, {}, {}, {}", POINT_HOME, fRetX, fRetY, fRetZ);
+                        TC_LOG_DEBUG("scripts", "EscortAI are returning home to spawn location: %u, %f, %f, %f", POINT_HOME, fRetX, fRetY, fRetZ);
                         return;
                     }
 
@@ -273,14 +280,13 @@ void EscortAI::UpdateAI(uint32 diff)
             {
                 if (HasEscortState(STATE_ESCORT_ESCORTING))
                 {
-                    me->SetWalk(!(CurrentWP->run || m_bIsRunning));
                     me->GetMotionMaster()->MovePoint(CurrentWP->id, CurrentWP->x, CurrentWP->y, CurrentWP->z);
-                    TC_LOG_DEBUG("scripts", "TSCR: EscortAI start waypoint {} ({}, {}, {}).", CurrentWP->id, CurrentWP->x, CurrentWP->y, CurrentWP->z);
+                    TC_LOG_DEBUG("scripts", "TSCR: EscortAI start waypoint %u (%f, %f, %f).", CurrentWP->id, CurrentWP->x, CurrentWP->y, CurrentWP->z);
                 }
                 else if (HasEscortState(STATE_ESCORT_JUMPING))
                 {
                     me->GetMotionMaster()->MoveJump(CurrentWP->x, CurrentWP->y, CurrentWP->z, speedXY, speedZ, CurrentWP->id);
-                    TC_LOG_DEBUG("scripts", "TSCR: EscortAI jump to waypoint {} ({}, {}, {}) speedXY: {}, speedZ: {}.", CurrentWP->id, CurrentWP->x, CurrentWP->y, CurrentWP->z, speedXY, speedZ);
+                    TC_LOG_DEBUG("scripts", "TSCR: EscortAI jump to waypoint %u (%f, %f, %f) speedXY: %f, speedZ: %f.", CurrentWP->id, CurrentWP->x, CurrentWP->y, CurrentWP->z, speedXY, speedZ);
                 }
 
                 WaypointStart(CurrentWP->id);
@@ -320,7 +326,7 @@ void EscortAI::UpdateAI(uint32 diff)
     UpdateEscortAI(diff);
 }
 
-void EscortAI::UpdateEscortAI(uint32 /*diff*/)
+void npc_escortAI::UpdateEscortAI(uint32 /*diff*/)
 {
     if (!UpdateVictim())
         return;
@@ -328,7 +334,7 @@ void EscortAI::UpdateEscortAI(uint32 /*diff*/)
     DoMeleeAttackIfReady();
 }
 
-void EscortAI::MovementInform(uint32 moveType, uint32 pointId)
+void npc_escortAI::MovementInform(uint32 moveType, uint32 pointId)
 {
     if (!((moveType == POINT_MOTION_TYPE && HasEscortState(STATE_ESCORT_ESCORTING)) || (moveType == EFFECT_MOTION_TYPE && HasEscortState(STATE_ESCORT_JUMPING))))
         return;
@@ -356,13 +362,14 @@ void EscortAI::MovementInform(uint32 moveType, uint32 pointId)
         //Make sure that we are still on the right waypoint
         if (CurrentWP->id != pointId)
         {
-            TC_LOG_ERROR("misc", "TSCR ERROR: EscortAI reached waypoint out of order {}, expected {}, creature entry {}", pointId, CurrentWP->id, me->GetEntry());
+            TC_LOG_ERROR("misc", "TSCR ERROR: EscortAI reached waypoint out of order %u, expected %u, creature entry %u", pointId, CurrentWP->id, me->GetEntry());
             return;
         }
 
-        TC_LOG_DEBUG("scripts", "EscortAI Waypoint {} reached", CurrentWP->id);
+        TC_LOG_DEBUG("scripts", "EscortAI Waypoint %u reached", CurrentWP->id);
 
-        WaypointReached(CurrentWP->id, me->GetWaypointPath());
+        //Call WP function
+        WaypointReached(CurrentWP->id);
 
         m_uiWPWaitTimer = CurrentWP->WaitTimeMs + 1;
 
@@ -382,7 +389,7 @@ void EscortAI::MovementInform(uint32 moveType, uint32 pointId)
 }
 
 /*
-void EscortAI::OnPossess(bool apply)
+void npc_escortAI::OnPossess(bool apply)
 {
     // We got possessed in the middle of being escorted, store the point
     // where we left off to come back to when possess is removed
@@ -400,20 +407,14 @@ void EscortAI::OnPossess(bool apply)
 }
 */
 
-void EscortAI::AddWaypoint(uint32 id, float x, float y, float z, bool run)
+void npc_escortAI::AddWaypoint(uint32 id, float x, float y, float z, uint32 waitTime, bool jump)
 {
-    AddWaypoint(id, x, y, z, 0.0f, 0s, run, false);
-}
-
-void EscortAI::AddWaypoint(uint32 id, float x, float y, float z, float orientation, Milliseconds waitTime, bool run, bool jump)
-{
-    (void)orientation;
-    Escort_Waypoint t(id, x, y, z, uint32(waitTime.count()), jump, run);
+    Escort_Waypoint t(id, x, y, z, waitTime, jump);
     WaypointList.push_back(t);
     ScriptWP = true;
 }
 
-void EscortAI::FillPointMovementListForCreature()
+void npc_escortAI::FillPointMovementListForCreature()
 {
     ScriptPointVector const& movePoints = sScriptSystemMgr->GetPointMoveList(me->GetEntry());
     if (movePoints.empty())
@@ -422,12 +423,12 @@ void EscortAI::FillPointMovementListForCreature()
     ScriptPointVector::const_iterator itrEnd = movePoints.end();
     for (ScriptPointVector::const_iterator itr = movePoints.begin(); itr != itrEnd; ++itr)
     {
-        Escort_Waypoint point(itr->uiPointId, itr->fX, itr->fY, itr->fZ, itr->uiWaitTime, false, false);
+        Escort_Waypoint point(itr->uiPointId, itr->fX, itr->fY, itr->fZ, itr->uiWaitTime, false);
         WaypointList.push_back(point);
     }
 }
 
-void EscortAI::SetRun(bool on)
+void npc_escortAI::SetRun(bool on)
 {
     if (on)
     {
@@ -448,21 +449,21 @@ void EscortAI::SetRun(bool on)
 }
 
 /// @todo get rid of this many variables passed in function.
-void EscortAI::Start(bool isActiveAttacker, ObjectGuid playerGUID, Quest const* quest, bool instantRespawn, bool canLoopPath)
+void npc_escortAI::Start(bool isActiveAttacker /* = true*/, bool run /* = false */, ObjectGuid playerGUID /* = 0 */, Quest const* quest /* = NULL */, bool instantRespawn /* = false */, bool canLoopPath /* = false */, bool resetWaypoints /* = true */)
 {
     if (me->GetVictim())
     {
-        TC_LOG_ERROR("misc", "TSCR ERROR: EscortAI (script: {}, creature entry: {}) attempts to Start while in combat", me->GetScriptName().c_str(), me->GetEntry());
+        TC_LOG_ERROR("misc", "TSCR ERROR: EscortAI (script: %s, creature entry: %u) attempts to Start while in combat", me->GetScriptName().c_str(), me->GetEntry());
         return;
     }
 
     if (HasEscortState(STATE_ESCORT_ESCORTING))
     {
-        TC_LOG_ERROR("scripts", "EscortAI (script: {}, creature entry: {}) attempts to Start while already escorting", me->GetScriptName().c_str(), me->GetEntry());
+        TC_LOG_ERROR("scripts", "EscortAI (script: %s, creature entry: %u) attempts to Start while already escorting", me->GetScriptName().c_str(), me->GetEntry());
         return;
     }
 
-    if (!ScriptWP) // sd2 never adds wp in script, but tc does
+    if (!ScriptWP && resetWaypoints) // sd2 never adds wp in script, but tc does
     {
         if (!WaypointList.empty())
             WaypointList.clear();
@@ -471,13 +472,14 @@ void EscortAI::Start(bool isActiveAttacker, ObjectGuid playerGUID, Quest const* 
 
     if (WaypointList.empty())
     {
-        TC_LOG_ERROR("scripts", "EscortAI (script: {}, creature entry: {}) starts with 0 waypoints (possible missing entry in script_waypoint. Quest: {}).",
+        TC_LOG_ERROR("scripts", "EscortAI (script: %s, creature entry: %u) starts with 0 waypoints (possible missing entry in script_waypoint. Quest: %u).",
             me->GetScriptName().c_str(), me->GetEntry(), quest ? quest->GetQuestId() : 0);
         return;
     }
 
     //set variables
     m_bIsActiveAttacker = isActiveAttacker;
+    m_bIsRunning = run;
 
     m_uiPlayerGUID = playerGUID;
     m_pQuestForEscort = quest;
@@ -503,7 +505,7 @@ void EscortAI::Start(bool isActiveAttacker, ObjectGuid playerGUID, Quest const* 
         me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_IMMUNE_TO_NPC);
     }
 
-    TC_LOG_DEBUG("scripts", "EscortAI started with " "{}" " waypoints. ActiveAttacker = {}, Run = {}, PlayerGUID = " "{}" "", uint64(WaypointList.size()), m_bIsActiveAttacker, m_bIsRunning, m_uiPlayerGUID.GetRawValue());
+    TC_LOG_DEBUG("scripts", "EscortAI started with " UI64FMTD " waypoints. ActiveAttacker = %d, Run = %d, PlayerGUID = " UI64FMTD "", uint64(WaypointList.size()), m_bIsActiveAttacker, m_bIsRunning, m_uiPlayerGUID.GetRawValue());
 
     CurrentWP = WaypointList.begin();
 
@@ -516,7 +518,7 @@ void EscortAI::Start(bool isActiveAttacker, ObjectGuid playerGUID, Quest const* 
     AddEscortState(STATE_ESCORT_ESCORTING);
 }
 
-void EscortAI::SetEscortPaused(bool on)
+void npc_escortAI::SetEscortPaused(bool on)
 {
     if (!HasEscortState(STATE_ESCORT_ESCORTING))
         return;
@@ -527,18 +529,18 @@ void EscortAI::SetEscortPaused(bool on)
         RemoveEscortState(STATE_ESCORT_PAUSED);
 }
 
-Player* EscortAI::GetPlayerForEscort()
-{
-    return ObjectAccessor::GetPlayer(*me, m_uiPlayerGUID);
+Player* npc_escortAI::GetPlayerForEscort() 
+{ 
+    return ObjectAccessor::GetPlayer(*me, m_uiPlayerGUID); 
 }
 
-bool EscortAI::SetNextWaypoint(uint32 pointId, float x, float y, float z, float orientation)
+bool npc_escortAI::SetNextWaypoint(uint32 pointId, float x, float y, float z, float orientation)
 {
     me->UpdatePosition(x, y, z, orientation);
     return SetNextWaypoint(pointId, false, true);
 }
 
-bool EscortAI::SetNextWaypoint(uint32 pointId, bool setPosition, bool resetWaypointsOnFail)
+bool npc_escortAI::SetNextWaypoint(uint32 pointId, bool setPosition, bool resetWaypointsOnFail)
 {
     if (!WaypointList.empty())
         WaypointList.clear();
@@ -549,7 +551,7 @@ bool EscortAI::SetNextWaypoint(uint32 pointId, bool setPosition, bool resetWaypo
         return false;
 
     size_t const size = WaypointList.size();
-    Escort_Waypoint waypoint(0, 0, 0, 0, 0, false, false);
+    Escort_Waypoint waypoint(0, 0, 0, 0, 0, false);
     do
     {
         waypoint = WaypointList.front();
@@ -578,7 +580,7 @@ bool EscortAI::SetNextWaypoint(uint32 pointId, bool setPosition, bool resetWaypo
     return false;
 }
 
-bool EscortAI::GetWaypointPosition(uint32 pointId, float& x, float& y, float& z)
+bool npc_escortAI::GetWaypointPosition(uint32 pointId, float& x, float& y, float& z)
 {
     ScriptPointVector const& waypoints = sScriptSystemMgr->GetPointMoveList(me->GetEntry());
     if (waypoints.empty())

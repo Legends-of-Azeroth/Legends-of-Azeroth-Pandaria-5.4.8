@@ -28,6 +28,7 @@
 #include "ScriptedCreature.h"
 #include "Group.h"
 #include "Vehicle.h"
+#include "PetDefines.h"  // PET_FOLLOW_DIST (AC charmer branch in EnterEvadeMode)
 #include "SmartAI.h"
 #include "CreatureGroups.h"
 #include "ScriptMgr.h"
@@ -113,7 +114,7 @@ WayPoint* SmartAI::GetNextWayPoint()
         mLastWP = (*itr).second;
         if (mLastWP->id != mCurrentWPID)
         {
-            TC_LOG_ERROR("misc", "SmartAI::GetNextWayPoint: Got not expected waypoint id {}, expected {}", mLastWP->id, mCurrentWPID);
+            TC_LOG_ERROR("misc", "SmartAI::GetNextWayPoint: Got not expected waypoint id %u, expected %u", mLastWP->id, mCurrentWPID);
         }
         return (*itr).second;
     }
@@ -122,12 +123,9 @@ WayPoint* SmartAI::GetNextWayPoint()
 
 void SmartAI::StartPath(bool run/* = false*/, uint32 pathId/* = 0*/, bool repeat/* = false*/, Unit* invoker/* = nullptr*/, uint32 nodeId/* = 1*/)
 {
-    if (me->IsInCombat())// no wp movement in combat
-    {
-        TC_LOG_ERROR("misc", "SmartAI::StartPath: Creature entry {} wanted to start waypoint movement while in combat, ignoring.", me->GetEntry());
-        return;
-    }
-
+    // #1011: no in-combat refusal - AC SmartAI::StartPath (SmartAI.cpp:235) starts the path in or out of combat. The old TC
+    // guard dropped every "On Just Summoned - Start WP" of summons that aggro on spawn (Angershade/Gharsul 8488, Kalecgos
+    // 36689, Civilian Recruit 25220): they never walked their scripted path.
     if (HasEscortState(SMART_ESCORT_ESCORTING))
         StopPath();
  
@@ -137,9 +135,7 @@ void SmartAI::StartPath(bool run/* = false*/, uint32 pathId/* = 0*/, bool repeat
     }
  
     if (!mWayPoints || mWayPoints->empty())
-    {
         return;
-    }
 
     AddEscortState(SMART_ESCORT_ESCORTING);
     mCanRepeatPath = repeat;
@@ -176,7 +172,7 @@ void SmartAI::PausePath(uint32 delay, bool forced)
         return;
     if (HasEscortState(SMART_ESCORT_PAUSED))
     {
-        TC_LOG_ERROR("misc", "SmartAI::StartPath: Creature entry {} wanted to pause waypoint movement while already paused, ignoring.", me->GetEntry());
+        TC_LOG_ERROR("misc", "SmartAI::StartPath: Creature entry %u wanted to pause waypoint movement while already paused, ignoring.", me->GetEntry());
         return;
     }
     mForcedPaused = forced;
@@ -329,9 +325,7 @@ void SmartAI::UpdatePath(const uint32 diff)
         }
     }
     if ((!me->HasReactState(REACT_PASSIVE) && me->IsInCombat()) || HasEscortState(SMART_ESCORT_PAUSED | SMART_ESCORT_RETURNING))
-    {
         return;
-    }
     // handle next wp
     if (mWPReached)//reached WP
     {
@@ -479,6 +473,16 @@ void SmartAI::EnterEvadeMode(EvadeReason why)
         return;
     }
 
+    // AC SmartAI.cpp:747-752: a creature a player controls (vehicle he drives, possessed unit) only drops the fight. Without this a
+    // player-driven SmartAI vehicle (Two-Shoed Lou's Old House 42500, quest 26228) entered evade, its charmer turned
+    // MoveTargetedHome into a follow, UNIT_STATE_EVADE was never cleared and Creature::Update stopped calling UpdateAI.
+    if (me->GetCharmerGUID().IsPlayer() || me->isPossessed())
+    {
+        me->AttackStop();
+        me->RemoveUnitFlag(UNIT_FLAG_IN_COMBAT);
+        return;
+    }
+
     RemoveAuras();
 
     me->AddUnitState(UNIT_STATE_EVADE);
@@ -493,7 +497,14 @@ void SmartAI::EnterEvadeMode(EvadeReason why)
     GetScript()->ProcessEventsFor(SMART_EVENT_EVADE);//must be after aura clear so we can cast spells from db
 
     SetRun(mRun);
-    if (HasEscortState(SMART_ESCORT_ESCORTING))
+    // AC SmartAI.cpp:760-766: a charmed/owned creature follows its owner (a vehicle does not) and does not stay in evade.
+    if (Unit* owner = me->GetCharmerOrOwner())
+    {
+        if (!me->IsVehicle())
+            me->GetMotionMaster()->MoveFollow(owner, PET_FOLLOW_DIST, me->GetFollowAngle());
+        me->ClearUnitState(UNIT_STATE_EVADE);
+    }
+    else if (HasEscortState(SMART_ESCORT_ESCORTING))
     {
         AddEscortState(SMART_ESCORT_RETURNING);
         ReturnToLastOOCPos();
@@ -517,9 +528,6 @@ void SmartAI::MoveInLineOfSight(Unit* who)
     GetScript()->OnMoveInLineOfSight(who);
 
     if (me->HasReactState(REACT_PASSIVE) || AssistPlayerInCombat(who))
-        return;
-
-    if (!me->HasReactState(REACT_AGGRESSIVE))
         return;
 
     if (!CanAIAttack(who))
@@ -600,6 +608,22 @@ void SmartAI::JustAppeared()
     if (me->isDead())
         return;
 
+    // #1011, AC parity (AC Creature.cpp:718 "Skip for temp summons: InitializeAI already reset them, and JustRespawned would
+    // clobber state set synchronously during SUMMON"): a summon's first appearance must not clear the escort state, phase and
+    // timers its "On Just Summoned" SAI set in the summon tick - every SAI summon that starts a path stopped at WP1 (67 entries,
+    // e.g. Civilian Recruit 25220, Kalecgos 36689). Kept here, not in Creature::Update, so CreatureAI::JustAppeared's
+    // follow-on-spawn for pets / guardians still runs; a summon's later respawns reset as before.
+    // #1020: SMART_EVENT_RESPAWN does not fire here either. InitializeAI already fired it (AC fires it there only, AC
+    // SmartAI.cpp:1080, and never in JustRespawned for a summon), so a second firing doubled every repeatable "On Respawn"
+    // talk, cast, summon and quest credit of a summon (e.g. the Verog 3395 yell reached the client twice). Rows that must run
+    // after a synchronous vehicle boarding use "On Passenger Boarded", as AC data does (Captured Riding Bat 38540, Eagle
+    // Spirit 36790: sql 2026_10_30_1020).
+    if (!mAppearedOnce && me->IsSummon())
+    {
+        mAppearedOnce = true;
+        return;
+    }
+
     // A respawn: the AI object survives it, and with it the despawn state of a forced despawn of a
     // living creature - it then despawned itself again at every respawn, invisible, until a restart. Not on the first appearance:
     // InitializeAI just ran, and a summon may have been told to despawn after a delay in the tick it was created.
@@ -611,8 +635,19 @@ void SmartAI::JustAppeared()
     }
     mAppearedOnce = true;
 
+    mEscortState = SMART_ESCORT_NONE;
+    if (me->GetFaction() != me->GetCreatureTemplate()->faction)
+        me->RestoreFaction();
+
     GetScript()->ProcessEventsFor(SMART_EVENT_RESPAWN);
     Reset();
+    mFollowGuid.Clear();//do not reset follower on Reset(), we need it after combat evade
+    mFollowDist = 0;
+    mFollowAngle = 0;
+    mFollowCredit = 0;
+    mFollowArrivedTimer = 1000;
+    mFollowArrivedEntry = 0;
+    mFollowCreditType = 0;
 }
 
 int32 SmartAI::Permissible(const Creature* creature)
@@ -684,24 +719,14 @@ void SmartAI::AttackStart(Unit* who)
     }
 }
 
-void SmartAI::SpellHit(WorldObject* unit, const SpellInfo* spellInfo)
+void SmartAI::SpellHit(Unit* unit, const SpellInfo* spellInfo)
 {
-    GetScript()->ProcessEventsFor(SMART_EVENT_SPELLHIT, unit ? unit->ToUnit() : nullptr, 0, 0, false, spellInfo);
+    GetScript()->ProcessEventsFor(SMART_EVENT_SPELLHIT, unit, 0, 0, false, spellInfo);
 }
 
-void SmartAI::SpellHitTarget(WorldObject* target, const SpellInfo* spellInfo)
+void SmartAI::SpellHitTarget(Unit* target, const SpellInfo* spellInfo)
 {
-    GetScript()->ProcessEventsFor(SMART_EVENT_SPELLHIT_TARGET, target ? target->ToUnit() : nullptr, 0, 0, false, spellInfo);
-}
-
-void SmartAI::OnAuraApplied(AuraApplication const* aurApp)
-{
-    GetScript()->ProcessEventsFor(SMART_EVENT_ON_AURA_APPLIED, nullptr, 0, 0, false, aurApp->GetBase()->GetSpellInfo());
-}
-
-void SmartAI::OnAuraRemoved(AuraApplication const* aurApp)
-{
-    GetScript()->ProcessEventsFor(SMART_EVENT_ON_AURA_REMOVED, nullptr, 0, 0, false, aurApp->GetBase()->GetSpellInfo());
+    GetScript()->ProcessEventsFor(SMART_EVENT_SPELLHIT_TARGET, target, 0, 0, false, spellInfo);
 }
 
 void SmartAI::DamageTaken(Unit* doneBy, uint32& damage)
@@ -754,18 +779,11 @@ void SmartAI::PassengerBoarded(Unit* who, int8 seatId, bool apply)
 void SmartAI::InitializeAI()
 {
     GetScript()->OnInitialize(me);
-
+    // The first JustAppeared after this keeps the despawn state (see JustAppeared)
     mAppearedOnce = false;
-    mDespawnTime = 0;
-    mDespawnState = 0;
-    mEscortState = SMART_ESCORT_NONE;
-    mFollowGuid.Clear();//do not reset follower on Reset(), we need it after combat evade
-    mFollowDist = 0;
-    mFollowAngle = 0;
-    mFollowCredit = 0;
-    mFollowArrivedTimer = 1000;
-    mFollowArrivedEntry = 0;
-    mFollowCreditType = 0;
+    if (!me->isDead())
+        Reset();
+    GetScript()->ProcessEventsFor(SMART_EVENT_RESPAWN);
 }
 
 void SmartAI::OnCharmed(bool apply)
@@ -787,9 +805,9 @@ uint32 SmartAI::GetData(uint32 /*id*/) const
     return 0;
 }
 
-void SmartAI::SetData(uint32 id, uint32 value, Unit* invoker)
+void SmartAI::SetData(uint32 id, uint32 value)
 {
-    GetScript()->ProcessEventsFor(SMART_EVENT_DATA_SET, invoker, id, value);
+    GetScript()->ProcessEventsFor(SMART_EVENT_DATA_SET, NULL, id, value);
 }
 
 void SmartAI::SetGUID(ObjectGuid /*guid*/, int32 /*id*/) { }
@@ -849,6 +867,12 @@ void SmartAI::OnQuestReward(Player* player, Quest const* quest, uint32 opt)
     GetScript()->ProcessEventsFor(SMART_EVENT_REWARD_QUEST, player, quest->GetQuestId(), opt);
 }
 
+
+bool SmartAI::sOnDummyEffect(Unit* caster, uint32 spellId, SpellEffIndex effIndex)
+{
+    GetScript()->ProcessEventsFor(SMART_EVENT_DUMMY_EFFECT, caster, spellId, (uint32)effIndex);
+    return true;
+}
 
 void SmartAI::SetCombatMove(bool on)
 {
@@ -1058,28 +1082,30 @@ bool SmartGameObjectAI::OnGossipSelectCode(Player* /*player*/, uint32 /*sender*/
 }
 
 // Called when a player accepts a quest from the gameobject.
-void SmartGameObjectAI::OnQuestAccept(Player* player, Quest const* quest)
+bool SmartGameObjectAI::OnQuestAccept(Player* player, Quest const* quest)
 {
     GetScript()->ProcessEventsFor(SMART_EVENT_ACCEPTED_QUEST, player, quest->GetQuestId(), 0, false, NULL, me);
+    return false;
 }
 
 // Called when a player selects a quest reward.
-void SmartGameObjectAI::OnQuestReward(Player* player, Quest const* quest, uint32 opt)
+bool SmartGameObjectAI::OnQuestReward(Player* player, Quest const* quest, uint32 opt)
 {
     GetScript()->ProcessEventsFor(SMART_EVENT_REWARD_QUEST, player, quest->GetQuestId(), opt, false, NULL, me);
+    return false;
 }
 
 Optional<QuestGiverStatus> SmartGameObjectAI::GetDialogStatus(Player* /*player*/) { return {}; }
 
 // Called when the gameobject is destroyed (destructible buildings only).
-void SmartGameObjectAI::Destroyed(WorldObject* attacker, uint32 eventId)
+void SmartGameObjectAI::Destroyed(Player* player, uint32 eventId)
 {
-    GetScript()->ProcessEventsFor(SMART_EVENT_DEATH, attacker ? attacker->ToUnit() : nullptr, eventId, 0, false, NULL, me);
+    GetScript()->ProcessEventsFor(SMART_EVENT_DEATH, player, eventId, 0, false, NULL, me);
 }
 
-void SmartGameObjectAI::SetData(uint32 id, uint32 value, Unit* invoker)
+void SmartGameObjectAI::SetData(uint32 id, uint32 value)
 {
-    GetScript()->ProcessEventsFor(SMART_EVENT_DATA_SET, invoker, id, value);
+    GetScript()->ProcessEventsFor(SMART_EVENT_DATA_SET, NULL, id, value);
 }
 
 void SmartGameObjectAI::SetScript9(SmartScriptHolder& e, uint32 entry, Unit* invoker)
@@ -1094,29 +1120,14 @@ void SmartGameObjectAI::OnGameEvent(bool start, uint16 eventId)
     GetScript()->ProcessEventsFor(start ? SMART_EVENT_GAME_EVENT_START : SMART_EVENT_GAME_EVENT_END, NULL, eventId);
 }
 
-void SmartGameObjectAI::OnLootStateChanged(uint32 state, Unit* unit)
+void SmartGameObjectAI::OnStateChanged(uint32 state, Unit* unit)
 {
     GetScript()->ProcessEventsFor(SMART_EVENT_GO_STATE_CHANGED, unit, state);
 }
 
 void SmartGameObjectAI::EventInform(uint32 eventId)
 {
-    GetScript()->ProcessEventsFor(SMART_EVENT_GO_EVENT_INFORM, nullptr, eventId);
-}
-
-void SmartGameObjectAI::SpellHit(WorldObject* caster, SpellInfo const* spellInfo)
-{
-    GetScript()->ProcessEventsFor(SMART_EVENT_SPELLHIT, caster ? caster->ToUnit() : nullptr, 0, 0, false, spellInfo);
-}
-
-void SmartGameObjectAI::JustSummoned(Creature* creature)
-{
-    GetScript()->ProcessEventsFor(SMART_EVENT_SUMMONED_UNIT, creature);
-}
-
-void SmartGameObjectAI::SummonedCreatureDespawn(Creature* creature)
-{
-    GetScript()->ProcessEventsFor(SMART_EVENT_SUMMON_DESPAWNED, creature, creature->GetEntry());
+    GetScript()->ProcessEventsFor(SMART_EVENT_GO_EVENT_INFORM, NULL, eventId);
 }
 
 class SmartTrigger : public AreaTriggerScript
@@ -1128,8 +1139,9 @@ class SmartTrigger : public AreaTriggerScript
         bool OnTrigger(Player* player, AreaTriggerEntry const* trigger)
         {
             if (!player->IsAlive())
-            
-            TC_LOG_DEBUG("scripts.ai", "AreaTrigger {} is using SmartTrigger script", trigger->ID);
+                return false;
+
+            TC_LOG_DEBUG("scripts.ai", "AreaTrigger %u is using SmartTrigger script", trigger->ID);
             SmartScript script;
             script.OnInitialize(NULL, trigger);
             script.ProcessEventsFor(SMART_EVENT_AREATRIGGER_ONTRIGGER, player, trigger->ID);

@@ -214,8 +214,12 @@ void SocialMgr::GetFriendInfo(Player* player, ObjectGuid friendGUID, FriendInfo&
     if (!target)
         return;
 
-    PlayerSocialMap::iterator itr = player->GetSocial()->m_playerSocialMap.find(friendGUID);
-    if (itr != player->GetSocial()->m_playerSocialMap.end())
+    PlayerSocial* social = player->GetSocial();
+    if (!social)
+        return;
+
+    PlayerSocialMap::iterator itr = social->m_playerSocialMap.find(friendGUID);
+    if (itr != social->m_playerSocialMap.end())
         friendInfo.Note = itr->second.Note;
 
     // PLAYER see his team only and PLAYER can't see MODERATOR, GAME MASTER, ADMINISTRATOR characters
@@ -294,8 +298,8 @@ void SocialMgr::BroadcastToFriendListers(Player* player, WorldPacket* packet)
     AccountTypes gmSecLevel = AccountTypes(sWorld->getIntConfig(CONFIG_GM_LEVEL_IN_WHO_LIST));
     for (SocialMap::const_iterator itr = m_socialMap.begin(); itr != m_socialMap.end(); ++itr)
     {
-        PlayerSocialMap::const_iterator itr2 = itr->second.m_playerSocialMap.find(player->GetGUID());
-        if (itr2 != itr->second.m_playerSocialMap.end() && (itr2->second.Flags & SOCIAL_FLAG_FRIEND))
+        PlayerSocialMap::const_iterator itr2 = itr->second->m_playerSocialMap.find(player->GetGUID());
+        if (itr2 != itr->second->m_playerSocialMap.end() && (itr2->second.Flags & SOCIAL_FLAG_FRIEND))
         {
             Player* target = ObjectAccessor::FindPlayer(itr->first);
             if (!target || !target->IsInWorld())
@@ -314,9 +318,12 @@ void SocialMgr::BroadcastToFriendListers(Player* player, WorldPacket* packet)
     }
 }
 
-PlayerSocial* SocialMgr::LoadFromDB(PreparedQueryResult result, ObjectGuid guid)
+std::shared_ptr<PlayerSocial> SocialMgr::LoadFromDB(PreparedQueryResult result, ObjectGuid guid)
 {
-    PlayerSocial *social = &m_socialMap[guid];
+    std::shared_ptr<PlayerSocial>& social = m_socialMap[guid];
+    if (!social)
+        social = std::make_shared<PlayerSocial>();
+
     social->SetPlayerGUID(guid);
 
     if (!result)

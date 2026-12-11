@@ -17,7 +17,6 @@
 
 #include "ScriptMgr.h"
 #include "ScriptedCreature.h"
-#include "GameObjectAI.h"
 #include "ulduar.h"
 #include <limits>
 
@@ -639,7 +638,7 @@ class boss_thorim : public CreatureScript
                 Reset();
             }
 
-            void SpellHit(WorldObject* caster, SpellInfo const* spell) override
+            void SpellHit(Unit* caster, SpellInfo const* spell) override
             {
                 if (spell->Id == SPELL_TOUCH_OF_DOMINION_AURA)
                 {
@@ -651,7 +650,7 @@ class boss_thorim : public CreatureScript
                 }
             }
 
-            void SpellHitTarget(WorldObject* target, SpellInfo const* spell) override
+            void SpellHitTarget(Unit* target, SpellInfo const* spell) override
             {
                 if (spell->Id == 62466)
                     if (target->GetTypeId() == TYPEID_PLAYER)
@@ -1761,7 +1760,7 @@ class npc_sif : public CreatureScript
                 }
             }
 
-            void SpellHit(WorldObject* caster, SpellInfo const* spell) override
+            void SpellHit(Unit* caster, SpellInfo const* spell) override
             {
                 if (spell->Id == SPELL_STORMHAMMER_SIF)
                     DoCast(me, SPELL_SIF_TRANSFORM, true);
@@ -1871,7 +1870,7 @@ class npc_thorim_combat_trigger : public CreatureScript
                 _events.Reset();
             }
 
-            void SpellHit(WorldObject* /*caster*/, SpellInfo const* spell) override
+            void SpellHit(Unit* /*caster*/, SpellInfo const* spell) override
             {
                 switch (spell->Id)
                 {
@@ -2250,29 +2249,16 @@ class go_thorim_lever : public GameObjectScript
     public:
         go_thorim_lever() : GameObjectScript("go_thorim_lever") { }
 
-        
-        struct go_thorim_leverAI : public GameObjectAI
+        bool OnGossipHello(Player* /*player*/, GameObject* go) override
         {
-            go_thorim_leverAI(GameObject* go) : GameObjectAI(go) { }
-
-            bool OnGossipHello(Player* player, bool isUse) override
+            if (GameObject* door = go->FindNearestGameObject(GO_THORIM_DARK_IRON_PROTCULLIS, 15.0f))
             {
-
-                if (GameObject* door = me->FindNearestGameObject(GO_THORIM_DARK_IRON_PROTCULLIS, 15.0f))
-                {
-                    door->UseDoorOrButton();
-                    me->SetFlag(GAMEOBJECT_FIELD_FLAGS, GO_FLAG_NOT_SELECTABLE | GO_FLAG_IN_USE);
-                    me->SetGoState(GO_STATE_ACTIVE);
-                    return true;
-                }
-                return false;
-        
+                door->UseDoorOrButton();
+                go->SetFlag(GAMEOBJECT_FIELD_FLAGS, GO_FLAG_NOT_SELECTABLE | GO_FLAG_IN_USE);
+                go->SetGoState(GO_STATE_ACTIVE);
+                return true;
             }
-        };
-
-        GameObjectAI* GetAI(GameObject* go) const override
-        {
-            return new go_thorim_leverAI(go);
+            return false;
         }
 };
 

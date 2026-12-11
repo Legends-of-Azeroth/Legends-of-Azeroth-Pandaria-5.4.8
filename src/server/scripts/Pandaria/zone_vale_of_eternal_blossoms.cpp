@@ -1,5 +1,5 @@
 /*
-* This file is part of the Legends of Azeroth Pandaria Project. See THANKS file for Copyright information
+* This file is part of the Pandaria 5.4.8 Project. See THANKS file for Copyright information
 *
 * This program is free software; you can redistribute it and/or modify it
 * under the terms of the GNU General Public License as published by the
@@ -15,21 +15,7 @@
 * with this program. If not, see <http://www.gnu.org/licenses/>.
 */
 
-/* ScriptData
-SDName: Vale of Eternal Blossoms
-SD%Complete: 100
-SDComment: Quest support: 32257
-SDCategory: Vale of Eternal Blossoms
-EndScriptData */
-
-/* ContentData
-npc_alani
-npc_fanlyr_silverhorn
-go_guo_lai_treasure_cache
-EndContentData */
-
 #include "ScriptMgr.h"
-#include "GameObjectAI.h"
 #include "ObjectMgr.h"
 #include "ScriptedCreature.h"
 #include "ScriptedGossip.h"
@@ -1096,15 +1082,17 @@ class npc_fanlyr_silverhorn : public CreatureScript
     public:
         npc_fanlyr_silverhorn() : CreatureScript("npc_fanlyr_silverhorn") { }
 
+        bool OnQuestReward(Player* player, Creature* creature, const Quest *_Quest, uint32 /*slot*/) override
+        {
+            if (_Quest->GetQuestId() == QUEST_VOICE_OF_THE_GODS)
+                creature->AI()->Talk(0, player);
+
+            return true;
+        }
+
         struct npc_fanlyr_silverhornAI : public ScriptedAI
         {
             npc_fanlyr_silverhornAI(Creature* creature) : ScriptedAI(creature) { }
-
-            void OnQuestReward(Player* player, Quest const* quest, uint32 /*opt*/) override
-            {
-                if (quest->GetQuestId() == QUEST_VOICE_OF_THE_GODS)
-                    Talk(0, player);
-            }
         };
 
         CreatureAI* GetAI(Creature* creature) const override
@@ -1520,22 +1508,11 @@ class go_guo_lai_treasure_cache : public GameObjectScript
     public:
         go_guo_lai_treasure_cache() : GameObjectScript("go_guo_lai_treasure_cache") { }
 
-                struct go_guo_lai_treasure_cacheAI : public GameObjectAI
+        void OnLootStateChanged(GameObject* go, uint32 state, Unit* unit) override
         {
-            go_guo_lai_treasure_cacheAI(GameObject* go) : GameObjectAI(go) { }
-
-    void OnLootStateChanged(uint32 state, Unit* unit) override
-            {
-                if (state == GO_ACTIVATED)
-                    unit->CastSpell(unit, SPELL_GUO_LAI_CACHE_REP, true);
-            }
-        };
-
-        GameObjectAI* GetAI(GameObject* go) const override
-        {
-            return new go_guo_lai_treasure_cacheAI(go);
+            if (state == GO_ACTIVATED)
+                unit->CastSpell(unit, SPELL_GUO_LAI_CACHE_REP, true);
         }
-
 };
 
 // SceneId 244

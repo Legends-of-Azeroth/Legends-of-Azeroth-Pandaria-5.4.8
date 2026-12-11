@@ -15,6 +15,8 @@
 * with this program. If not, see <http://www.gnu.org/licenses/>.
 */
 
+#include <algorithm>
+#include <iterator>
 #include <mutex>
 #include "AccountMgr.h"
 #include "RBAC.h"
@@ -27,7 +29,6 @@
 #include "BigNumber.h"
 #include "CellImpl.h"
 #include "CharacterPackets.h"
-#include "InstancePackets.h"
 #include "Chat.h"
 #include "CinematicMgr.h"
 #include "Common.h"
@@ -67,9 +68,11 @@
 #ifdef ELUNA
 #include "HookMgr.h"
 #endif
-void WorldSession::HandleRepopRequestOpcode(WorldPackets::Combat::RepopRequest& /*packet*/)
+void WorldSession::HandleRepopRequestOpcode(WorldPacket& recvData)
 {
     TC_LOG_DEBUG("network", "WORLD: Recvd CMSG_REPOP_REQUEST Message");
+
+    recvData.read_skip<uint8>();
 
     if (GetPlayer()->IsAlive() || GetPlayer()->HasFlag(PLAYER_FIELD_PLAYER_FLAGS, PLAYER_FLAGS_GHOST))
         return;
@@ -84,7 +87,7 @@ void WorldSession::HandleRepopRequestOpcode(WorldPackets::Combat::RepopRequest& 
     // release spirit after he's killed but before he is updated
     if (GetPlayer()->getDeathState() == JUST_DIED)
     {
-        TC_LOG_DEBUG("network", "HandleRepopRequestOpcode: got request after player {}({}) was killed and before he was updated",
+        TC_LOG_DEBUG("network", "HandleRepopRequestOpcode: got request after player %s(%d) was killed and before he was updated",
             GetPlayer()->GetName().c_str(), GetPlayer()->GetGUID().GetCounter());
         GetPlayer()->KillPlayer();
     }
@@ -97,14 +100,40 @@ void WorldSession::HandleRepopRequestOpcode(WorldPackets::Combat::RepopRequest& 
     GetPlayer()->RepopAtGraveyard();
 }
 
-void WorldSession::HandleGossipSelectOptionOpcode(WorldPackets::NPC::GossipSelectOption& packet)
+void WorldSession::HandleGossipSelectOptionOpcode(WorldPacket& recvData)
 {
     TC_LOG_DEBUG("network", "WORLD: CMSG_GOSSIP_SELECT_OPTION");
 
-    ObjectGuid guid = packet.GossipUnit;
-    uint32 gossipListId = packet.GossipIndex;
-    uint32 menuId = packet.GossipID;
-    std::string code = packet.PromotionCode;
+    ObjectGuid guid;
+    uint32 gossipListId;
+    uint32 menuId;
+    uint8 boxTextLength = 0;
+    std::string code = "";
+
+    recvData >> gossipListId >> menuId;
+
+    guid[3] = recvData.ReadBit();
+    guid[0] = recvData.ReadBit();
+    guid[1] = recvData.ReadBit();
+    guid[4] = recvData.ReadBit();
+    guid[7] = recvData.ReadBit();
+    guid[5] = recvData.ReadBit();
+    guid[6] = recvData.ReadBit();
+    boxTextLength = recvData.ReadBits(8);
+    guid[2] = recvData.ReadBit();
+
+    recvData.ReadByteSeq(guid[7]);
+    recvData.ReadByteSeq(guid[3]);
+    recvData.ReadByteSeq(guid[4]);
+    recvData.ReadByteSeq(guid[6]);
+    recvData.ReadByteSeq(guid[0]);
+    recvData.ReadByteSeq(guid[5]);
+
+    if (_player->PlayerTalkClass->IsGossipOptionCoded(gossipListId))
+        code = recvData.ReadString(boxTextLength);
+
+    recvData.ReadByteSeq(guid[2]);
+    recvData.ReadByteSeq(guid[1]);
 
     Item* item = NULL;
     Creature* unit = NULL;
@@ -114,7 +143,7 @@ void WorldSession::HandleGossipSelectOptionOpcode(WorldPackets::NPC::GossipSelec
         unit = GetPlayer()->GetNPCIfCanInteractWith(guid, UNIT_NPC_FLAG_NONE);
         if (!unit)
         {
-            TC_LOG_DEBUG("network", "WORLD: HandleGossipSelectOptionOpcode - Unit (GUID: {}) not found or you can't interact with him.", guid.GetCounter());
+            TC_LOG_DEBUG("network", "WORLD: HandleGossipSelectOptionOpcode - Unit (GUID: %u) not found or you can't interact with him.", guid.GetCounter());
             return;
         }
     }
@@ -123,7 +152,7 @@ void WorldSession::HandleGossipSelectOptionOpcode(WorldPackets::NPC::GossipSelec
         go = _player->GetMap()->GetGameObject(guid);
         if (!go)
         {
-            TC_LOG_DEBUG("network", "WORLD: HandleGossipSelectOptionOpcode - GameObject (GUID: {}) not found.", guid.GetCounter());
+            TC_LOG_DEBUG("network", "WORLD: HandleGossipSelectOptionOpcode - GameObject (GUID: %u) not found.", guid.GetCounter());
             return;
         }
     }
@@ -132,7 +161,7 @@ void WorldSession::HandleGossipSelectOptionOpcode(WorldPackets::NPC::GossipSelec
         item = _player->GetItemByGuid(guid);
         if (!item || _player->IsBankPos(item->GetPos()))
         {
-            TC_LOG_DEBUG("network", "WORLD: HandleGossipSelectOptionOpcode - {} not found.", guid.GetCounter());
+            TC_LOG_DEBUG("network", "WORLD: HandleGossipSelectOptionOpcode - %u not found.", guid.GetCounter());
             return;
         }
     }
@@ -140,13 +169,13 @@ void WorldSession::HandleGossipSelectOptionOpcode(WorldPackets::NPC::GossipSelec
     {
         if (guid != _player->GetGUID() || menuId != _player->PlayerTalkClass->GetGossipMenu().GetMenuId())
         {
-            TC_LOG_DEBUG("network", "WORLD: HandleGossipSelectOptionOpcode - {} not found.", guid.GetCounter());
+            TC_LOG_DEBUG("network", "WORLD: HandleGossipSelectOptionOpcode - %u not found.", guid.GetCounter());
             return;
         }      
     }
     else
     {
-        TC_LOG_DEBUG("network", "WORLD: HandleGossipSelectOptionOpcode - unsupported GUID type for highguid {}. lowpart {}.", guid.GetHigh(), guid.GetCounter());
+        TC_LOG_DEBUG("network", "WORLD: HandleGossipSelectOptionOpcode - unsupported GUID type for highguid %u. lowpart %u.", guid.GetHigh(), guid.GetCounter());
         return;
     }
 
@@ -168,20 +197,19 @@ void WorldSession::HandleGossipSelectOptionOpcode(WorldPackets::NPC::GossipSelec
     {
         if (unit)
         {
-#ifdef ELUNA
-            if (sHookMgr->OnGossipSelectCode(_player, unit, _player->PlayerTalkClass->GetGossipOptionSender(gossipListId), _player->PlayerTalkClass->GetGossipOptionAction(gossipListId), code.c_str()))
-                return;
-#endif
-            if (!unit->AI()->OnGossipSelectCode(_player, menuId, gossipListId, code.c_str()))
+            if (!sScriptMgr->OnGossipSelectCode(_player, unit, _player->PlayerTalkClass->GetGossipOptionSender(gossipListId), _player->PlayerTalkClass->GetGossipOptionAction(gossipListId), code.c_str()) && !unit->AI()->OnGossipSelectCode(_player, menuId, gossipListId, code.c_str()))
+            {
                 _player->OnGossipSelect(unit, gossipListId, menuId);
+            }
+            // if (!unit->AI()->OnGossipSelectCode(_player, menuId, gossipListId, code.c_str())) // hack, add to support ScriptAI
+            // {
+            //     _player->OnGossipSelect(unit, gossipListId, menuId);  
+            // }
         }
         else if (go)
         {
-#ifdef ELUNA
-            sHookMgr->OnGossipSelectCode(_player, go, _player->PlayerTalkClass->GetGossipOptionSender(gossipListId), _player->PlayerTalkClass->GetGossipOptionAction(gossipListId), code.c_str());
-#endif
-            if (!go->AI()->OnGossipSelectCode(_player, menuId, gossipListId, code.c_str()))
-                _player->OnGossipSelect(go, gossipListId, menuId);
+            go->AI()->OnGossipSelectCode(_player, menuId, gossipListId, code.c_str());
+            sScriptMgr->OnGossipSelectCode(_player, go, _player->PlayerTalkClass->GetGossipOptionSender(gossipListId), _player->PlayerTalkClass->GetGossipOptionAction(gossipListId), code.c_str());
         }
         else if (item)
         {
@@ -196,20 +224,15 @@ void WorldSession::HandleGossipSelectOptionOpcode(WorldPackets::NPC::GossipSelec
     {
         if (unit)
         {
-            bool handled = false;
-#ifdef ELUNA
-            handled = sHookMgr->OnGossipSelect(_player, unit, _player->PlayerTalkClass->GetGossipOptionSender(gossipListId), _player->PlayerTalkClass->GetGossipOptionAction(gossipListId));
-#endif
-            if (!handled && !unit->AI()->OnGossipSelect(_player, menuId, gossipListId))
-                _player->OnGossipSelect(unit, gossipListId, menuId);
+            if (!sScriptMgr->OnGossipSelect(_player, unit, _player->PlayerTalkClass->GetGossipOptionSender(gossipListId), _player->PlayerTalkClass->GetGossipOptionAction(gossipListId)) && !unit->AI()->OnGossipSelect(_player, menuId, gossipListId))
+            {
+                 _player->OnGossipSelect(unit, gossipListId, menuId);   
+            }
         }
         else if (go)
         {
-#ifdef ELUNA
-            if (sHookMgr->OnGossipSelect(_player, go, _player->PlayerTalkClass->GetGossipOptionSender(gossipListId), _player->PlayerTalkClass->GetGossipOptionAction(gossipListId)))
-                return;
-#endif
-            if (!go->AI()->OnGossipSelect(_player, menuId, gossipListId))
+            go->AI()->OnGossipSelect(_player, menuId, gossipListId);
+            if (!sScriptMgr->OnGossipSelect(_player, go, _player->PlayerTalkClass->GetGossipOptionSender(gossipListId), _player->PlayerTalkClass->GetGossipOptionAction(gossipListId)))
                 _player->OnGossipSelect(go, gossipListId, menuId);
         }
         else if (item)
@@ -223,45 +246,91 @@ void WorldSession::HandleGossipSelectOptionOpcode(WorldPackets::NPC::GossipSelec
     }
 }
 
-void WorldSession::HandleWhoOpcode(WorldPackets::Who::WhoRequestPkt& packet)
+void WorldSession::HandleWhoOpcode(WorldPacket& recvData)
 {
     TC_LOG_DEBUG("network", "WORLD: Recvd CMSG_WHO Message");
 
     time_t now = time(NULL);
     if (now - timeLastWhoCommand < 5)
+    {
+        recvData.rfinish();
         return;
+    }
     else timeLastWhoCommand = now;
 
-    uint32 levelMin = packet.LevelMin;
-    uint32 levelMax = packet.LevelMax;
-    uint32 zonesCount = packet.ZonesCount;
-    uint32 wordCount = packet.WordCount;
-    int32 raceMask = packet.RaceMask;
-    int32 classMask = packet.ClassMask;
-    std::vector<uint32> zoneIds = packet.ZoneIds;
-    std::vector<std::string> words = packet.Words;
-    std::string playerName = packet.PlayerName;
-    std::string guildName = packet.GuildName;
+    uint32 levelMin, levelMax, zonesCount, wordCount;
+    int32 raceMask, classMask;
+    uint32 zoneIds[10];                                     // 10 is client limit
+    bool requestServerInfo, showEnemies, showArenaPlayers, exactName;
+    uint8 playerLen, guildLen, realmNameLen, guildRealmNameLen;
+    std::string playerName, guildName, realmName, guildRealmName;
 
+    recvData >> classMask;                                  // race mask
+    recvData >> raceMask;                                   // minimal player level, default 100 (MAX_LEVEL)
+    recvData >> levelMax;                                   // maximal player level, default 0
+    recvData >> levelMin;                                   // class mask
+
+    showEnemies = recvData.ReadBit();
+    exactName = recvData.ReadBit();
+    requestServerInfo = recvData.ReadBit();
+    guildRealmNameLen = recvData.ReadBits(9);
+    showArenaPlayers = recvData.ReadBit();
+    playerLen = recvData.ReadBits(6);
+
+    zonesCount = recvData.ReadBits(4);                     // zones count, client limit = 10 (2.0.10)
     if (zonesCount > 10)                                   // can't be received from real client or broken packet
         return;
+
+    realmNameLen = recvData.ReadBits(9);
+    guildLen = recvData.ReadBits(7);
+
+    wordCount = recvData.ReadBits(3);
     if (wordCount > 4)
         return;                                            // can't be received from real client or broken packet
 
-    std::vector<std::wstring> wWords(wordCount);
+    uint8* wordLens = new uint8[wordCount];
+    std::string* words = new std::string[wordCount];
+
+    for (uint8 i = 0; i < wordCount; i++)
+        wordLens[i] = recvData.ReadBits(7);
+
+    std::wstring wWords[4];
     for (uint32 i = 0; i < wordCount; ++i)
     {
-        std::string const& temp = words[i];                // user entered string, it used as universal search pattern(guild+player name)?
+        std::string temp = recvData.ReadString(wordLens[i]); // user entered string, it used as universal search pattern(guild+player name)?
 
         if (!Utf8toWStr(temp, wWords[i]))
             continue;
 
         wstrToLower(wWords[i]);
 
-        TC_LOG_DEBUG("network", "String {}: {}", i, temp.c_str());
+        TC_LOG_DEBUG("network", "String %u: %s", i, temp.c_str());
     }
 
-    TC_LOG_DEBUG("network", "Minlvl {}, maxlvl {}, name {}, guild {}, racemask {}, classmask {}, zones {}, strings {}", levelMin, levelMax, playerName.c_str(), guildName.c_str(), raceMask, classMask, zonesCount, wordCount);
+    guildRealmName = recvData.ReadString(guildRealmNameLen);
+
+    for (uint32 i = 0; i < zonesCount; ++i)
+    {
+        recvData >> zoneIds[i];                            // zone id, 0 if zone is unknown...
+        TC_LOG_DEBUG("network", "Zone %u: %u", i, zoneIds[i]);
+    }
+
+    // NYI
+    playerName = recvData.ReadString(playerLen);
+    realmName = recvData.ReadString(realmNameLen);
+    guildName = recvData.ReadString(guildLen);
+
+    uint32 virtualRealmAddress = 0;
+    int32 faction = 0, locale = 0;
+
+    if (requestServerInfo)
+    {
+        recvData >> locale;
+        recvData >> virtualRealmAddress;
+        recvData >> faction;
+    }
+
+    TC_LOG_DEBUG("network", "Minlvl %u, maxlvl %u, name %s, guild %s, racemask %u, classmask %u, zones %u, strings %u", levelMin, levelMax, playerName.c_str(), guildName.c_str(), raceMask, classMask, zonesCount, wordCount);
 
     std::wstring wPlayerName, wGuildName;
     if (!(Utf8toWStr(playerName, wPlayerName) && Utf8toWStr(guildName, wGuildName)))
@@ -361,7 +430,7 @@ void WorldSession::HandleWhoOpcode(WorldPackets::Who::WhoRequestPkt& packet)
 
         std::string aname;
         if (AreaTableEntry const* areaEntry = sAreaTableStore.LookupEntry(zoneId))
-            aname = areaEntry->area_name[GetSessionDbcLocale()];
+            aname = areaEntry->area_name;
 
         bool s_show = true;
         for (uint32 i = 0; i < wordCount; ++i)
@@ -475,12 +544,15 @@ void WorldSession::HandleWhoOpcode(WorldPackets::Who::WhoRequestPkt& packet)
 
     SendPacket(&data);
 
+    delete[] words;
+    delete[] wordLens;
+
     TC_LOG_DEBUG("network", "WORLD: Send SMSG_WHO Message");
 }
 
-void WorldSession::HandleLogoutRequestOpcode(WorldPackets::Misc::LogoutRequest& /*packet*/)
+void WorldSession::HandleLogoutRequestOpcode(WorldPacket& /*recvData*/)
 {
-    TC_LOG_DEBUG("network", "WORLD: Recvd CMSG_LOGOUT_REQUEST Message, security - {}", GetSecurity());
+    TC_LOG_DEBUG("network", "WORLD: Recvd CMSG_LOGOUT_REQUEST Message, security - %u", GetSecurity());
 
     if (ObjectGuid lguid = GetPlayer()->GetLootGUID())
         DoLootRelease(lguid);
@@ -533,7 +605,7 @@ void WorldSession::HandlePlayerLogoutOpcode(WorldPacket& /*recvData*/)
     TC_LOG_DEBUG("network", "WORLD: Recvd CMSG_PLAYER_LOGOUT Message");
 }
 
-void WorldSession::HandleLogoutCancelOpcode(WorldPackets::Misc::LogoutCancel& /*packet*/)
+void WorldSession::HandleLogoutCancelOpcode(WorldPacket& /*recvData*/)
 {
     TC_LOG_DEBUG("network", "WORLD: Recvd CMSG_LOGOUT_CANCEL Message");
 
@@ -596,7 +668,7 @@ void WorldSession::HandleZoneUpdateOpcode(WorldPacket& recvData)
     uint32 newZone;
     recvData >> newZone;
 
-    TC_LOG_DEBUG("network", "WORLD: Recvd ZONE_UPDATE: {}", newZone);
+    TC_LOG_DEBUG("network", "WORLD: Recvd ZONE_UPDATE: %u", newZone);
 
     // use server side data, but only after update the player position. See Player::UpdatePosition().
     GetPlayer()->SetNeedsZoneUpdate(true);
@@ -604,7 +676,7 @@ void WorldSession::HandleZoneUpdateOpcode(WorldPacket& recvData)
     //GetPlayer()->SendInitWorldStates(true, newZone);
 }
 
-void WorldSession::HandleReturnToGraveyard(WorldPackets::Combat::PortGraveyard& /*packet*/)
+void WorldSession::HandleReturnToGraveyard(WorldPacket& /*recvPacket*/)
 {
     if (GetPlayer()->IsAlive() || !GetPlayer()->HasFlag(PLAYER_FIELD_PLAYER_FLAGS, PLAYER_FLAGS_GHOST))
         return;
@@ -612,7 +684,7 @@ void WorldSession::HandleReturnToGraveyard(WorldPackets::Combat::PortGraveyard& 
     GetPlayer()->RepopAtGraveyard();
 }
 
-void WorldSession::HandleRequestCemeteryList(WorldPackets::Misc::RequestCemeteryList& /*packet*/)
+void WorldSession::HandleRequestCemeteryList(WorldPacket& /*recvPacket*/)
 {
     uint32 zoneId = _player->GetZoneId();
     uint32 team = _player->GetTeam();
@@ -631,7 +703,7 @@ void WorldSession::HandleRequestCemeteryList(WorldPackets::Misc::RequestCemetery
 
     if (GraveyardIds.empty())
     {
-        TC_LOG_DEBUG("network", "No graveyards found for zone {} for {} (team {}) in CMSG_REQUEST_CEMETERY_LIST", zoneId, m_GUIDLow, team);
+        TC_LOG_DEBUG("network", "No graveyards found for zone %u for %u (team %u) in CMSG_REQUEST_CEMETERY_LIST", zoneId, m_GUIDLow, team);
         return;
     }
 
@@ -648,15 +720,36 @@ void WorldSession::HandleRequestCemeteryList(WorldPackets::Misc::RequestCemetery
     SendPacket(&data);
 }
 
-void WorldSession::HandleSetSelectionOpcode(WorldPackets::Misc::SetSelection& packet)
+void WorldSession::HandleSetSelectionOpcode(WorldPacket& recvData)
 {
-    _player->SetSelection(packet.Guid);
+    ObjectGuid guid;
+
+    guid[7] = recvData.ReadBit();
+    guid[6] = recvData.ReadBit();
+    guid[5] = recvData.ReadBit();
+    guid[4] = recvData.ReadBit();
+    guid[3] = recvData.ReadBit();
+    guid[2] = recvData.ReadBit();
+    guid[1] = recvData.ReadBit();
+    guid[0] = recvData.ReadBit();
+
+    recvData.ReadByteSeq(guid[0]);
+    recvData.ReadByteSeq(guid[7]);
+    recvData.ReadByteSeq(guid[3]);
+    recvData.ReadByteSeq(guid[5]);
+    recvData.ReadByteSeq(guid[1]);
+    recvData.ReadByteSeq(guid[4]);
+    recvData.ReadByteSeq(guid[6]);
+    recvData.ReadByteSeq(guid[2]);
+
+    _player->SetSelection(guid);
 }
 
-void WorldSession::HandleStandStateChangeOpcode(WorldPackets::Misc::StandStateChange& packet)
+void WorldSession::HandleStandStateChangeOpcode(WorldPacket& recvData)
 {
     // TC_LOG_DEBUG("network", "WORLD: Received CMSG_STANDSTATECHANGE"); -- too many spam in log at lags/debug stop
-    uint32 animstate = packet.AnimState;
+    uint32 animstate;
+    recvData >> animstate;
 
     switch (animstate)
     {
@@ -672,23 +765,27 @@ void WorldSession::HandleStandStateChangeOpcode(WorldPackets::Misc::StandStateCh
     _player->SetStandState(UnitStandStateType(animstate));
 }
 
-void WorldSession::HandleContactListOpcode(WorldPackets::Social::SendContactList& packet)
+void WorldSession::HandleContactListOpcode(WorldPacket& recvData)
 {
+    recvData.read_skip<uint32>(); // always 1
     TC_LOG_DEBUG("network", "WORLD: Received CMSG_CONTACT_LIST");
     _player->GetSocial()->SendSocialList(_player);
 }
 
-void WorldSession::HandleAddFriendOpcode(WorldPackets::Social::AddFriend& packet)
+void WorldSession::HandleAddFriendOpcode(WorldPacket& recvData)
 {
     TC_LOG_DEBUG("network", "WORLD: Received CMSG_ADD_FRIEND");
 
-    std::string friendName = packet.FriendName;
-    std::string friendNote = packet.FriendNote;
+    std::string friendName = GetTrinityString(LANG_FRIEND_IGNORE_UNKNOWN);
+    std::string friendNote;
+
+    recvData >> friendName;
+    recvData >> friendNote;
 
     if (!normalizePlayerName(friendName))
         return;
 
-    TC_LOG_DEBUG("network", "WORLD: {} asked to add friend : '{}'",
+    TC_LOG_DEBUG("network", "WORLD: %s asked to add friend : '%s'",
         GetPlayer()->GetName().c_str(), friendName.c_str());
 
     CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_SEL_GUID_RACE_ACC_BY_NAME);
@@ -740,7 +837,7 @@ void WorldSession::HandleAddFriendOpcode(WorldPackets::Social::AddFriend& packet
                         if (!GetPlayer()->GetSocial()->AddToSocialList(friendGuid, false))
                         {
                             friendResult = FRIEND_LIST_FULL;
-                            TC_LOG_DEBUG("network", "WORLD: {}'s friend list is full.", GetPlayer()->GetName().c_str());
+                            TC_LOG_DEBUG("network", "WORLD: %s's friend list is full.", GetPlayer()->GetName().c_str());
                         }
                     }
                     GetPlayer()->GetSocial()->SetFriendNote(friendGuid, friendNote);
@@ -799,7 +896,7 @@ void WorldSession::HandleAddFriendOpcodeCallBack(PreparedQueryResult result, std
     //                 if (!GetPlayer()->GetSocial()->AddToSocialList(GUID_LOPART(friendGuid), false))
     //                 {
     //                     friendResult = FRIEND_LIST_FULL;
-    //                     TC_LOG_DEBUG("network", "WORLD: {}'s friend list is full.", GetPlayer()->GetName().c_str());
+    //                     TC_LOG_DEBUG("network", "WORLD: %s's friend list is full.", GetPlayer()->GetName().c_str());
     //                 }
     //             }
     //             GetPlayer()->GetSocial()->SetFriendNote(GUID_LOPART(friendGuid), friendNote);
@@ -812,11 +909,13 @@ void WorldSession::HandleAddFriendOpcodeCallBack(PreparedQueryResult result, std
     // TC_LOG_DEBUG("network", "WORLD: Sent (SMSG_FRIEND_STATUS)");
 }
 
-void WorldSession::HandleDelFriendOpcode(WorldPackets::Social::DelFriend& packet)
+void WorldSession::HandleDelFriendOpcode(WorldPacket& recvData)
 {
-    ObjectGuid friendGUID = packet.FriendGuid;
+    ObjectGuid friendGUID;
 
     TC_LOG_DEBUG("network", "WORLD: Received CMSG_DEL_FRIEND");
+
+    recvData >> friendGUID;
 
     _player->GetSocial()->RemoveFromSocialList(friendGUID, false);
 
@@ -825,16 +924,18 @@ void WorldSession::HandleDelFriendOpcode(WorldPackets::Social::DelFriend& packet
     TC_LOG_DEBUG("network", "WORLD: Sent motd (SMSG_FRIEND_STATUS)");
 }
 
-void WorldSession::HandleAddIgnoreOpcode(WorldPackets::Social::AddIgnore& packet)
+void WorldSession::HandleAddIgnoreOpcode(WorldPacket& recvData)
 {
     TC_LOG_DEBUG("network", "WORLD: Received CMSG_ADD_IGNORE");
 
-    std::string ignoreName = packet.IgnoreName;
+    std::string ignoreName = GetTrinityString(LANG_FRIEND_IGNORE_UNKNOWN);
+
+    recvData >> ignoreName;
 
     if (!normalizePlayerName(ignoreName))
         return;
 
-    TC_LOG_DEBUG("network", "WORLD: {} asked to Ignore: '{}'",
+    TC_LOG_DEBUG("network", "WORLD: %s asked to Ignore: '%s'",
         GetPlayer()->GetName().c_str(), ignoreName.c_str());
 
     CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_SEL_GUID_BY_NAME);
@@ -882,11 +983,13 @@ void WorldSession::HandleAddIgnoreOpcodeCallBack(PreparedQueryResult result)
     TC_LOG_DEBUG("network", "WORLD: Sent (SMSG_FRIEND_STATUS)");
 }
 
-void WorldSession::HandleDelIgnoreOpcode(WorldPackets::Social::DelIgnore& packet)
+void WorldSession::HandleDelIgnoreOpcode(WorldPacket& recvData)
 {
-    ObjectGuid ignoreGUID = packet.IgnoreGuid;
+    ObjectGuid ignoreGUID;
 
     TC_LOG_DEBUG("network", "WORLD: Received CMSG_DEL_IGNORE");
+
+    recvData >> ignoreGUID;
 
     _player->GetSocial()->RemoveFromSocialList(ignoreGUID, true);
 
@@ -895,11 +998,12 @@ void WorldSession::HandleDelIgnoreOpcode(WorldPackets::Social::DelIgnore& packet
     TC_LOG_DEBUG("network", "WORLD: Sent motd (SMSG_FRIEND_STATUS)");
 }
 
-void WorldSession::HandleSetContactNotesOpcode(WorldPackets::Social::SetContactNotes& packet)
+void WorldSession::HandleSetContactNotesOpcode(WorldPacket& recvData)
 {
     TC_LOG_DEBUG("network", "CMSG_SET_CONTACT_NOTES");
-    ObjectGuid guid = packet.Guid;
-    std::string note = packet.Note;
+    ObjectGuid guid;
+    std::string note;
+    recvData >> guid >> note;
     _player->GetSocial()->SetFriendNote(guid, note);
 }
 
@@ -919,8 +1023,8 @@ void WorldSession::HandleBugOpcode(WorldPacket& recvData)
     else
         TC_LOG_DEBUG("network", "WORLD: Received CMSG_BUG [Suggestion]");
 
-    TC_LOG_DEBUG("network", "{}", type.c_str());
-    TC_LOG_DEBUG("network", "{}", content.c_str());
+    TC_LOG_DEBUG("network", "%s", type.c_str());
+    TC_LOG_DEBUG("network", "%s", content.c_str());
 
     CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_INS_BUG_REPORT);
 
@@ -930,9 +1034,29 @@ void WorldSession::HandleBugOpcode(WorldPacket& recvData)
     CharacterDatabase.Execute(stmt);
 }
 
-void WorldSession::HandleReclaimCorpseOpcode(WorldPackets::Combat::ReclaimCorpse& /*packet*/)
+void WorldSession::HandleReclaimCorpseOpcode(WorldPacket& recvData)
 {
     TC_LOG_DEBUG("network", "WORLD: Received CMSG_RECLAIM_CORPSE");
+
+    ObjectGuid guid;
+
+    guid[1] = recvData.ReadBit();
+    guid[5] = recvData.ReadBit();
+    guid[7] = recvData.ReadBit();
+    guid[2] = recvData.ReadBit();
+    guid[6] = recvData.ReadBit();
+    guid[3] = recvData.ReadBit();
+    guid[0] = recvData.ReadBit();
+    guid[4] = recvData.ReadBit();
+
+    recvData.ReadByteSeq(guid[2]);
+    recvData.ReadByteSeq(guid[5]);
+    recvData.ReadByteSeq(guid[4]);
+    recvData.ReadByteSeq(guid[6]);
+    recvData.ReadByteSeq(guid[1]);
+    recvData.ReadByteSeq(guid[0]);
+    recvData.ReadByteSeq(guid[7]);
+    recvData.ReadByteSeq(guid[3]);
 
     if (GetPlayer()->IsAlive())
         return;
@@ -966,12 +1090,32 @@ void WorldSession::HandleReclaimCorpseOpcode(WorldPackets::Combat::ReclaimCorpse
     GetPlayer()->SpawnCorpseBones();
 }
 
-void WorldSession::HandleResurrectResponseOpcode(WorldPackets::Combat::ResurrectResponse& packet)
+void WorldSession::HandleResurrectResponseOpcode(WorldPacket& recvData)
 {
     TC_LOG_DEBUG("network", "WORLD: Received CMSG_RESURRECT_RESPONSE");
 
-    ObjectGuid guid = packet.ResurrectingPlayer;
-    uint32 status = packet.Status;
+    ObjectGuid guid;
+    uint32 status;
+
+    recvData >> status;
+
+    guid[3] = recvData.ReadBit();
+    guid[0] = recvData.ReadBit();
+    guid[6] = recvData.ReadBit();
+    guid[4] = recvData.ReadBit();
+    guid[5] = recvData.ReadBit();
+    guid[2] = recvData.ReadBit();
+    guid[1] = recvData.ReadBit();
+    guid[7] = recvData.ReadBit();
+
+    recvData.ReadByteSeq(guid[7]);
+    recvData.ReadByteSeq(guid[0]);
+    recvData.ReadByteSeq(guid[1]);
+    recvData.ReadByteSeq(guid[3]);
+    recvData.ReadByteSeq(guid[4]);
+    recvData.ReadByteSeq(guid[6]);
+    recvData.ReadByteSeq(guid[2]);
+    recvData.ReadByteSeq(guid[5]);
 
     if (GetPlayer()->IsAlive())
         return;
@@ -988,18 +1132,20 @@ void WorldSession::HandleResurrectResponseOpcode(WorldPackets::Combat::Resurrect
     GetPlayer()->ResurrectUsingRequestData();
 }
 
-void WorldSession::HandleAreaTriggerOpcode(WorldPackets::AreaTrigger::AreaTrigger& packet)
+void WorldSession::HandleAreaTriggerOpcode(WorldPacket& recvData)
 {
-    uint32 areaTriggerId = packet.AreaTriggerID;
-    uint8 entered = packet.Entered;
-    uint8 fromClient = packet.FromClient;
+    uint32 areaTriggerId;
+    uint8 entered, fromClient;
+    recvData >> areaTriggerId;
+    fromClient = recvData.ReadBit();
+    entered = recvData.ReadBit();
 
-    TC_LOG_DEBUG("network", "CMSG_AREATRIGGER. Trigger ID: {}, Entered: {}, From Client: {}", areaTriggerId, entered, fromClient);
+    TC_LOG_DEBUG("network", "CMSG_AREATRIGGER. Trigger ID: %u, Entered: %u, From Client: %u", areaTriggerId, entered, fromClient);
 
     Player* player = GetPlayer();
     if (player->IsInFlight())
     {
-        TC_LOG_DEBUG("network", "HandleAreaTriggerOpcode: Player '{}' (GUID: {}) in flight, ignore Area Trigger ID:{}",
+        TC_LOG_DEBUG("network", "HandleAreaTriggerOpcode: Player '%s' (GUID: %u) in flight, ignore Area Trigger ID:%u",
             player->GetName().c_str(), player->GetGUID().GetCounter(), areaTriggerId);
         return;
     }
@@ -1007,14 +1153,14 @@ void WorldSession::HandleAreaTriggerOpcode(WorldPackets::AreaTrigger::AreaTrigge
     AreaTriggerEntry const* atEntry = sAreaTriggerStore.LookupEntry(areaTriggerId);
     if (!atEntry)
     {
-        TC_LOG_DEBUG("network", "HandleAreaTriggerOpcode: Player '{}' (GUID: {}) send unknown (by DBC) Area Trigger ID:{}",
+        TC_LOG_DEBUG("network", "HandleAreaTriggerOpcode: Player '%s' (GUID: %u) send unknown (by DBC) Area Trigger ID:%u",
             player->GetName().c_str(), player->GetGUID().GetCounter(), areaTriggerId);
         return;
     }
 
     if (entered != player->IsInAreaTrigger(atEntry))
     {
-        TC_LOG_DEBUG("network", "HandleAreaTriggerOpcode: Player '{}' (GUID: {}) too far (trigger map: {} player map: {}), ignore Area Trigger ID: {}",
+        TC_LOG_DEBUG("network", "HandleAreaTriggerOpcode: Player '%s' (GUID: %u) too far (trigger map: %u player map: %u), ignore Area Trigger ID: %u",
                      player->GetName().c_str(), atEntry->ContinentID, player->GetMapId(), player->GetGUID().GetCounter(), areaTriggerId);
         return;
     }
@@ -1146,23 +1292,26 @@ void WorldSession::HandleAreaTriggerOpcode(WorldPackets::AreaTrigger::AreaTrigge
     }
 }
 
-void WorldSession::HandleUpdateAccountData(WorldPackets::ClientConfig::UserClientUpdateAccountData& packet)
+void WorldSession::HandleUpdateAccountData(WorldPacket& recvData)
 {
     TC_LOG_DEBUG("network", "WORLD: Received CMSG_UPDATE_ACCOUNT_DATA");
 
-    uint32 decompressedSize = packet.Size;
-    uint32 timestamp = packet.Time;
-    uint32 type = packet.DataType;
+    uint32 timestamp, type = 0, decompressedSize, compressedSize;
+    recvData >> decompressedSize  >> timestamp >> compressedSize;
 
     if (decompressedSize == 0)                               // erase
     {
+        type = recvData.ReadBits(3);
+        recvData.FlushBits();
+
         SetAccountData(AccountDataType(type), 0, "");
         return;
     }
 
     if (decompressedSize > 0xFFFF)
     {
-        TC_LOG_ERROR("network", "UAD: Account data packet too big, size {}", decompressedSize);
+        recvData.rfinish();                   // unnneded warning spam in this case
+        TC_LOG_ERROR("network", "UAD: Account data packet too big, size %u", decompressedSize);
         return;
     }
 
@@ -1170,29 +1319,33 @@ void WorldSession::HandleUpdateAccountData(WorldPackets::ClientConfig::UserClien
     dest.resize(decompressedSize);
 
     uLongf realSize = decompressedSize;
-    if (uncompress(dest.contents(), &realSize, reinterpret_cast<const uint8*>(packet.CompressedData.data()), packet.CompressedSize) != Z_OK)
+    if (uncompress(const_cast<uint8*>(dest.contents()), &realSize, const_cast<uint8*>(recvData.contents() + recvData.rpos()), compressedSize) != Z_OK)
     {
+        recvData.rfinish();                   // unnneded warning spam in this case
         TC_LOG_ERROR("network", "UAD: Failed to decompress account data");
         return;
     }
 
     std::string adata = dest.ReadString(decompressedSize);
 
+    recvData.read_skip(compressedSize);
+    type = recvData.ReadBits(3);
+
     if (type > NUM_ACCOUNT_DATA_TYPES)
         return;
 
-    TC_LOG_DEBUG("network", "UAD: type {}, time {}, decompressedSize {}", type, timestamp, decompressedSize);
+    TC_LOG_DEBUG("network", "UAD: type %u, time %u, decompressedSize %u", type, timestamp, decompressedSize);
 
     SetAccountData(AccountDataType(type), timestamp, adata);
 }
 
-void WorldSession::HandleRequestAccountData(WorldPackets::ClientConfig::RequestAccountData& packet)
+void WorldSession::HandleRequestAccountData(WorldPacket& recvData)
 {
     TC_LOG_DEBUG("network", "WORLD: Received CMSG_REQUEST_ACCOUNT_DATA");
 
-    uint32 type = packet.DataType;
+    uint32 type = recvData.ReadBits(3);
 
-    TC_LOG_DEBUG("network", "RAD: type {}", type);
+    TC_LOG_DEBUG("network", "RAD: type %u", type);
 
     if (type > NUM_ACCOUNT_DATA_TYPES)
         return;
@@ -1251,15 +1404,35 @@ int32 WorldSession::HandleEnableNagleAlgorithm()
     return 0;
 }
 
-void WorldSession::HandleSetActionButtonOpcode(WorldPackets::Misc::SetActionButton& packet)
+void WorldSession::HandleSetActionButtonOpcode(WorldPacket& recvData)
 {
-    ObjectGuid buttonStream = packet.ButtonStream;
-    uint8 slotId = packet.SlotId;
+    ObjectGuid buttonStream;
+    uint8 slotId;
+
+    recvData >> slotId;
+
+    buttonStream[7] = recvData.ReadBit();
+    buttonStream[0] = recvData.ReadBit();
+    buttonStream[5] = recvData.ReadBit();
+    buttonStream[2] = recvData.ReadBit();
+    buttonStream[1] = recvData.ReadBit();
+    buttonStream[6] = recvData.ReadBit();
+    buttonStream[3] = recvData.ReadBit();
+    buttonStream[4] = recvData.ReadBit();
+
+    recvData.ReadByteSeq(buttonStream[6]);
+    recvData.ReadByteSeq(buttonStream[7]);
+    recvData.ReadByteSeq(buttonStream[3]);
+    recvData.ReadByteSeq(buttonStream[5]);
+    recvData.ReadByteSeq(buttonStream[2]);
+    recvData.ReadByteSeq(buttonStream[1]);
+    recvData.ReadByteSeq(buttonStream[4]);
+    recvData.ReadByteSeq(buttonStream[0]);
 
     ActionButtonPACKET* button = reinterpret_cast<ActionButtonPACKET*>(&buttonStream);
     button->type >>= 24;
 
-    TC_LOG_DEBUG("network", "CMSG_SET_ACTION_BUTTON slotId: {} actionId: {}", slotId, button->id);
+    TC_LOG_DEBUG("network", "CMSG_SET_ACTION_BUTTON slotId: %u actionId: %u", slotId, button->id);
 
     if (!button->id)
         GetPlayer()->RemoveActionButton(slotId);
@@ -1287,15 +1460,37 @@ void WorldSession::HandleCompleteMovie(WorldPackets::Misc::CompleteMovie& /*pack
         return;
 
     _player->SetMovie(0);
-    sScriptMgr->OnMovieComplete(_player, movie);
+    //sScriptMgr->OnMovieComplete(_player, movie);
     if (_player)
         if (InstanceScript* instance = _player->GetInstanceScript())
             instance->OnMovieEnded(_player);
 }
 
-void WorldSession::HandleMoveTimeSkippedOpcode(WorldPackets::Movement::MoveTimeSkipped& /*packet*/)
+void WorldSession::HandleMoveTimeSkippedOpcode(WorldPacket& recvData)
 {
     TC_LOG_DEBUG("network", "WORLD: Received CMSG_MOVE_TIME_SKIPPED");
+
+    ObjectGuid guid;
+    uint32 time;
+    recvData >> time;
+
+    guid[5] = recvData.ReadBit();
+    guid[0] = recvData.ReadBit();
+    guid[7] = recvData.ReadBit();
+    guid[4] = recvData.ReadBit();
+    guid[1] = recvData.ReadBit();
+    guid[2] = recvData.ReadBit();
+    guid[6] = recvData.ReadBit();
+    guid[3] = recvData.ReadBit();
+
+    recvData.ReadByteSeq(guid[7]);
+    recvData.ReadByteSeq(guid[2]);
+    recvData.ReadByteSeq(guid[0]);
+    recvData.ReadByteSeq(guid[6]);
+    recvData.ReadByteSeq(guid[1]);
+    recvData.ReadByteSeq(guid[5]);
+    recvData.ReadByteSeq(guid[3]);
+    recvData.ReadByteSeq(guid[4]);
 
     //TODO!
 
@@ -1304,16 +1499,18 @@ void WorldSession::HandleMoveTimeSkippedOpcode(WorldPackets::Movement::MoveTimeS
     */
 }
 
-void WorldSession::HandleFeatherFallAck(WorldPackets::Movement::FeatherFallAck& /*packet*/)
+void WorldSession::HandleFeatherFallAck(WorldPacket& recvData)
 {
     TC_LOG_DEBUG("network", "WORLD: CMSG_MOVE_FEATHER_FALL_ACK");
 
     // no used
+    recvData.rfinish();                       // prevent warnings spam
 }
 
-void WorldSession::HandleMoveUnRootAck(WorldPackets::Movement::MoveUnRootAck& /*packet*/)
+void WorldSession::HandleMoveUnRootAck(WorldPacket& recvData)
 {
     // no used
+    recvData.rfinish();                       // prevent warnings spam
 /*
     uint64 guid;
     recvData >> guid;
@@ -1325,7 +1522,7 @@ void WorldSession::HandleMoveUnRootAck(WorldPackets::Movement::MoveUnRootAck& /*
         return;
     }
 
-    TC_LOG_DEBUG("network", "WORLD: CMSG_MOVE_FORCE_UNROOT_ACK");
+    TC_LOG_DEBUG("network", "WORLD: CMSG_FORCE_MOVE_UNROOT_ACK");
 
     recvData.read_skip<uint32>();                          // unk
 
@@ -1336,9 +1533,10 @@ void WorldSession::HandleMoveUnRootAck(WorldPackets::Movement::MoveUnRootAck& /*
 */
 }
 
-void WorldSession::HandleMoveRootAck(WorldPackets::Movement::MoveRootAck& /*packet*/)
+void WorldSession::HandleMoveRootAck(WorldPacket& recvData)
 {
     // no used
+    recvData.rfinish();                       // prevent warnings spam
 /*
     uint64 guid;
     recvData >> guid;
@@ -1350,7 +1548,7 @@ void WorldSession::HandleMoveRootAck(WorldPackets::Movement::MoveRootAck& /*pack
         return;
     }
 
-    TC_LOG_DEBUG("network", "WORLD: CMSG_MOVE_FORCE_ROOT_ACK");
+    TC_LOG_DEBUG("network", "WORLD: CMSG_FORCE_MOVE_ROOT_ACK");
 
     recvData.read_skip<uint32>();                          // unk
 
@@ -1359,28 +1557,32 @@ void WorldSession::HandleMoveRootAck(WorldPackets::Movement::MoveRootAck& /*pack
 */
 }
 
-void WorldSession::HandleMoveGravityAck(WorldPackets::Movement::MoveGravityAck& /*packet*/)
+void WorldSession::HandleMoveGravityAck(WorldPacket& recvData)
 {
     // no used
+    recvData.rfinish();                       // prevent warnings spam
 }
 
-void WorldSession::HandleSetActionBarToggles(WorldPackets::Misc::SetActionBarToggles& packet)
+void WorldSession::HandleSetActionBarToggles(WorldPacket& recvData)
 {
-    uint8 actionBar = packet.ActionBar;
+    uint8 actionBar;
+
+    recvData >> actionBar;
 
     if (!GetPlayer())                                        // ignore until not logged (check needed because STATUS_AUTHED)
     {
         if (actionBar != 0)
-            TC_LOG_ERROR("network", "WorldSession::HandleSetActionBarToggles in not logged state with value: {}, ignored", uint32(actionBar));
+            TC_LOG_ERROR("network", "WorldSession::HandleSetActionBarToggles in not logged state with value: %u, ignored", uint32(actionBar));
         return;
     }
 
     GetPlayer()->SetByteValue(PLAYER_FIELD_BYTES, 2, actionBar);
 }
 
-void WorldSession::HandlePlayedTime(WorldPackets::Misc::PlayedTimeClient& packet)
+void WorldSession::HandlePlayedTime(WorldPacket& recvData)
 {
-    uint8 unk1 = packet.Unk1;                              // 0 or 1 expected
+    uint8 unk1;
+    recvData >> unk1;                                      // 0 or 1 expected
 
     WorldPacket data(SMSG_PLAYED_TIME, 4 + 4 + 1);
     data << uint32(_player->GetTotalPlayedTime());
@@ -1389,9 +1591,27 @@ void WorldSession::HandlePlayedTime(WorldPackets::Misc::PlayedTimeClient& packet
     SendPacket(&data);
 }
 
-void WorldSession::HandleInspectOpcode(WorldPackets::Inspect::Inspect& packet)
+void WorldSession::HandleInspectOpcode(WorldPacket& recvData)
 {
-    ObjectGuid guid = packet.Target;
+    ObjectGuid guid;
+
+    guid[0] = recvData.ReadBit();
+    guid[3] = recvData.ReadBit();
+    guid[7] = recvData.ReadBit();
+    guid[2] = recvData.ReadBit();
+    guid[5] = recvData.ReadBit();
+    guid[1] = recvData.ReadBit();
+    guid[4] = recvData.ReadBit();
+    guid[6] = recvData.ReadBit();
+
+    recvData.ReadByteSeq(guid[3]);
+    recvData.ReadByteSeq(guid[5]);
+    recvData.ReadByteSeq(guid[2]);
+    recvData.ReadByteSeq(guid[4]);
+    recvData.ReadByteSeq(guid[1]);
+    recvData.ReadByteSeq(guid[6]);
+    recvData.ReadByteSeq(guid[0]);
+    recvData.ReadByteSeq(guid[7]);
 
     TC_LOG_DEBUG("network", "WORLD: Received CMSG_INSPECT");
 
@@ -1405,9 +1625,26 @@ void WorldSession::HandleInspectOpcode(WorldPackets::Inspect::Inspect& packet)
     _player->SendInspectResult(player);
 }
 
-void WorldSession::HandleInspectHonorStatsOpcode(WorldPackets::Inspect::InspectHonorStats& packet)
+void WorldSession::HandleInspectHonorStatsOpcode(WorldPacket& recvData)
 {
-    ObjectGuid guid = packet.Target;
+    ObjectGuid guid;
+
+    guid[4] = recvData.ReadBit();
+    guid[3] = recvData.ReadBit();
+    guid[6] = recvData.ReadBit();
+    guid[1] = recvData.ReadBit();
+    guid[0] = recvData.ReadBit();
+    guid[2] = recvData.ReadBit();
+    guid[5] = recvData.ReadBit();
+    guid[7] = recvData.ReadBit();
+    recvData.ReadByteSeq(guid[0]);
+    recvData.ReadByteSeq(guid[5]);
+    recvData.ReadByteSeq(guid[1]);
+    recvData.ReadByteSeq(guid[4]);
+    recvData.ReadByteSeq(guid[2]);
+    recvData.ReadByteSeq(guid[6]);
+    recvData.ReadByteSeq(guid[7]);
+    recvData.ReadByteSeq(guid[3]);
 
     Player* player = ObjectAccessor::FindPlayer(guid);
     if (!player)
@@ -1465,12 +1702,12 @@ void WorldSession::HandleWorldTeleportOpcode(WorldPacket& recvData)
 
     if (GetPlayer()->IsInFlight())
     {
-        TC_LOG_DEBUG("network", "Player '{}' (GUID: {}) in flight, ignore worldport command.",
+        TC_LOG_DEBUG("network", "Player '%s' (GUID: %u) in flight, ignore worldport command.",
             GetPlayer()->GetName().c_str(), GetPlayer()->GetGUID().GetCounter());
         return;
     }
 
-    TC_LOG_DEBUG("network", "CMSG_WORLD_TELEPORT: Player = {}, Time = {}, map = {}, x = {}, y = {}, z = {}, o = {}",
+    TC_LOG_DEBUG("network", "CMSG_WORLD_TELEPORT: Player = %s, Time = %u, map = %u, x = %f, y = %f, z = %f, o = %f",
         GetPlayer()->GetName().c_str(), time, mapid, PositionX, PositionY, PositionZ, Orientation);
 
     if (HasPermission(rbac::RBAC_PERM_OPCODE_WORLD_TELEPORT))
@@ -1479,10 +1716,11 @@ void WorldSession::HandleWorldTeleportOpcode(WorldPacket& recvData)
         SendNotification(LANG_YOU_NOT_HAVE_PERMISSION);
 }
 
-void WorldSession::HandleWhoisOpcode(WorldPackets::Who::WhoIsRequest& packet)
+void WorldSession::HandleWhoisOpcode(WorldPacket& recvData)
 {
     TC_LOG_DEBUG("network", "Received opcode CMSG_WHOIS");
-    std::string charname = packet.CharName;
+    std::string charname;
+    recvData >> charname;
 
     if (!HasPermission(rbac::RBAC_PERM_OPCODE_WHOIS))
     {
@@ -1538,7 +1776,7 @@ void WorldSession::HandleWhoisOpcode(WorldPackets::Who::WhoIsRequest& packet)
         data.WriteString(msg);
     SendPacket(&data);
 
-    TC_LOG_DEBUG("network", "Received whois command from player {} for character {}",
+    TC_LOG_DEBUG("network", "Received whois command from player %s for character %s",
         GetPlayer()->GetName().c_str(), charname.c_str());
 }
 
@@ -1581,7 +1819,7 @@ void WorldSession::HandleWhoisOpcode(WorldPackets::Who::WhoIsRequest& packet)
 //     data << uint8(0); // value 0xC generates a "CalendarError" in client.
 //     SendPacket(&data);
 
-//     TC_LOG_DEBUG("network", "REPORT SPAM: type {}, guid {}, unk1 {}, unk2 {}, unk3 {}, unk4 {}, message {}", spam_type, GUID_LOPART(spammer_guid), unk1, unk2, unk3, unk4, description.c_str());
+//     TC_LOG_DEBUG("network", "REPORT SPAM: type %u, guid %u, unk1 %u, unk2 %u, unk3 %u, unk4 %u, message %s", spam_type, GUID_LOPART(spammer_guid), unk1, unk2, unk3, unk4, description.c_str());
 // }
 
 void WorldSession::HandleRealmSplitOpcode(WorldPacket& recvData)
@@ -1602,7 +1840,7 @@ void WorldSession::HandleRealmSplitOpcode(WorldPacket& recvData)
     data.WriteBits(split_date.size(), 7);
     data.WriteString(split_date);
     SendPacket(&data);
-    //TC_LOG_DEBUG("response sent {}", unk);
+    //TC_LOG_DEBUG("response sent %u", unk);
 }
 
 void WorldSession::HandleFarSightOpcode(WorldPackets::Misc::FarSight& packet)
@@ -1611,26 +1849,27 @@ void WorldSession::HandleFarSightOpcode(WorldPackets::Misc::FarSight& packet)
 
     if (packet.Enable)
     {
-        TC_LOG_DEBUG("network", "Added FarSight {} to player {}", _player->GetGuidValue(PLAYER_FIELD_FARSIGHT_OBJECT).ToString().c_str(), _player->GetGUID().ToString().c_str());
+        TC_LOG_DEBUG("network", "Added FarSight %s to player %s", _player->GetGuidValue(PLAYER_FIELD_FARSIGHT_OBJECT).ToString().c_str(), _player->GetGUID().ToString().c_str());
         if (WorldObject* target = _player->GetViewpoint())
             _player->SetSeer(target);
         else
-            TC_LOG_ERROR("network", "Player {} {} requests non-existing seer {}", _player->GetName().c_str(), _player->GetGUID().ToString().c_str(), _player->GetGuidValue(PLAYER_FIELD_FARSIGHT_OBJECT).ToString().c_str());
+            TC_LOG_ERROR("network", "Player %s %s requests non-existing seer %s", _player->GetName().c_str(), _player->GetGUID().ToString().c_str(), _player->GetGuidValue(PLAYER_FIELD_FARSIGHT_OBJECT).ToString().c_str());
     }
     else
     {
-        TC_LOG_DEBUG("network", "Player {} set vision to self", _player->GetGUID().ToString().c_str());
+        TC_LOG_DEBUG("network", "Player %s set vision to self", _player->GetGUID().ToString().c_str());
         _player->SetSeer(_player);
     }
 
     GetPlayer()->UpdateVisibilityForPlayer();
 }
 
-void WorldSession::HandleSetTitleOpcode(WorldPackets::Misc::SetTitle& packet)
+void WorldSession::HandleSetTitleOpcode(WorldPacket& recvData)
 {
     TC_LOG_DEBUG("network", "CMSG_SET_TITLE");
 
-    int32 title = packet.Title;
+    int32 title;
+    recvData >> title;
 
     // -1 at none
     if (title > 0 && title < MAX_TITLE_INDEX)
@@ -1658,24 +1897,31 @@ void WorldSession::SendTitleLost(uint32 TitleIndex)
     SendPacket(&data);
 }
 
-void WorldSession::HandleTimeSyncResp(WorldPackets::Misc::TimeSyncResponse& packet)
+void WorldSession::HandleTimeSyncResp(WorldPacket& recvData)
 {
     TC_LOG_DEBUG("network", "CMSG_TIME_SYNC_RESP");
 
-    uint32 counter = packet.Counter;
-    uint32 clientTicks = packet.ClientTicks;
+    uint32 counter, clientTicks;
+    recvData >> counter >> clientTicks;
 
-    if (counter != _player->m_timeSyncQueue.front())
-        TC_LOG_DEBUG("network", "Wrong time sync counter from player {} (cheater?)", _player->GetName().c_str());
+    if (!_player)
+        return;
 
-    TC_LOG_DEBUG("network", "Time sync received: counter {}, client ticks {}, time since last sync {}", counter, clientTicks, clientTicks - _player->m_timeSyncClient);
+    auto& pending = _player->m_timeSyncQueue;
+    auto match = std::find_if(pending.begin(), pending.end(), [counter](auto const& probe) { return probe.counter == counter; });
+    if (match == pending.end())
+        return;
 
-    uint32 ourTicks = clientTicks + (getMSTime() - _player->m_timeSyncServer);
+    uint32 const serverTimeAtSent = match->sentAt;
+    pending.erase(pending.begin(), std::next(match));
+
+    TC_LOG_DEBUG("network", "Time sync received: counter %u, client ticks %u, time since last sync %u", counter, clientTicks, clientTicks - _player->m_timeSyncClient);
+
+    uint32 ourTicks = clientTicks + (getMSTime() - serverTimeAtSent);
 
     // diff should be small
-    TC_LOG_DEBUG("network", "Our ticks: {}, diff {}, latency {}", ourTicks, ourTicks - clientTicks, GetLatency());
+    TC_LOG_DEBUG("network", "Our ticks: %u, diff %u, latency %u", ourTicks, ourTicks - clientTicks, GetLatency());
 
-    uint32 serverTimeAtSent = _player->m_timeSyncServer;
     uint32 roundTripDuration = getMSTimeDiff(serverTimeAtSent, getMSTime());
     uint32 lagDelay = roundTripDuration / 2;
 
@@ -1694,10 +1940,9 @@ void WorldSession::HandleTimeSyncResp(WorldPackets::Misc::TimeSyncResponse& pack
     ComputeNewClockDelta();
 
     _player->m_timeSyncClient = clientTicks;
-    _player->m_timeSyncQueue.pop();
 }
 
-void WorldSession::HandleResetInstancesOpcode(WorldPackets::Instance::ResetInstances& packet)
+void WorldSession::HandleResetInstancesOpcode(WorldPacket& /*recvData*/)
 {
     TC_LOG_DEBUG("network", "WORLD: CMSG_RESET_INSTANCES");
 
@@ -1710,15 +1955,16 @@ void WorldSession::HandleResetInstancesOpcode(WorldPackets::Instance::ResetInsta
         _player->ResetInstances(INSTANCE_RESET_ALL, false);
 }
 
-void WorldSession::HandleSetDungeonDifficultyOpcode(WorldPackets::Instance::SetDungeonDifficulty& packet)
+void WorldSession::HandleSetDungeonDifficultyOpcode(WorldPacket& recvData)
 {
     TC_LOG_DEBUG("network", "MSG_SET_DUNGEON_DIFFICULTY");
 
-    uint32 mode = packet.Mode;
+    uint32 mode;
+    recvData >> mode;
 
     if (mode >= MAX_DUNGEON_DIFFICULTY)
     {
-        TC_LOG_DEBUG("network", "WorldSession::HandleSetDungeonDifficultyOpcode: player {} sent an invalid instance mode {}!", _player->GetGUID().GetCounter(), mode);
+        TC_LOG_DEBUG("network", "WorldSession::HandleSetDungeonDifficultyOpcode: player %d sent an invalid instance mode %d!", _player->GetGUID().GetCounter(), mode);
         return;
     }
 
@@ -1729,7 +1975,7 @@ void WorldSession::HandleSetDungeonDifficultyOpcode(WorldPackets::Instance::SetD
     Map* map = _player->FindMap();
     if (map && map->IsDungeon())
     {
-        TC_LOG_DEBUG("network", "WorldSession::HandleSetDungeonDifficultyOpcode: player (Name: {}, GUID: {}) tried to reset the instance while player is inside!",
+        TC_LOG_DEBUG("network", "WorldSession::HandleSetDungeonDifficultyOpcode: player (Name: %s, GUID: %u) tried to reset the instance while player is inside!",
             _player->GetName().c_str(), _player->GetGUID().GetCounter());
         return;
     }
@@ -1750,7 +1996,7 @@ void WorldSession::HandleSetDungeonDifficultyOpcode(WorldPackets::Instance::SetD
 
                 if (groupGuy->GetMap()->IsNonRaidDungeon())
                 {
-                    TC_LOG_DEBUG("network", "WorldSession::HandleSetDungeonDifficultyOpcode: player {} tried to reset the instance while group member (Name: {}, GUID: {}) is inside!",
+                    TC_LOG_DEBUG("network", "WorldSession::HandleSetDungeonDifficultyOpcode: player %d tried to reset the instance while group member (Name: %s, GUID: %u) is inside!",
                         _player->GetGUID().GetCounter(), groupGuy->GetName().c_str(), groupGuy->GetGUID().GetCounter());
                     return;
                 }
@@ -1768,15 +2014,16 @@ void WorldSession::HandleSetDungeonDifficultyOpcode(WorldPackets::Instance::SetD
     }
 }
 
-void WorldSession::HandleSetRaidDifficultyOpcode(WorldPackets::Instance::SetRaidDifficulty& packet)
+void WorldSession::HandleSetRaidDifficultyOpcode(WorldPacket& recvData)
 {
     TC_LOG_DEBUG("network", "CMSG_SET_RAID_DIFFICULTY");
 
-    uint32 mode = packet.Mode;
+    uint32 mode;
+    recvData >> mode;
 
     if (mode >= MAX_RAID_DIFFICULTY)
     {
-        TC_LOG_ERROR("network", "WorldSession::HandleSetRaidDifficultyOpcode: player {} sent an invalid instance mode {}!", _player->GetGUID().GetCounter(), mode);
+        TC_LOG_ERROR("network", "WorldSession::HandleSetRaidDifficultyOpcode: player %d sent an invalid instance mode %d!", _player->GetGUID().GetCounter(), mode);
         return;
     }
 
@@ -1784,7 +2031,7 @@ void WorldSession::HandleSetRaidDifficultyOpcode(WorldPackets::Instance::SetRaid
     Map* map = _player->FindMap();
     if (map && map->IsDungeon())
     {
-        TC_LOG_DEBUG("network", "WorldSession::HandleSetRaidDifficultyOpcode: player {} tried to reset the instance while inside!", _player->GetGUID().GetCounter());
+        TC_LOG_DEBUG("network", "WorldSession::HandleSetRaidDifficultyOpcode: player %d tried to reset the instance while inside!", _player->GetGUID().GetCounter());
         return;
     }
 
@@ -1807,7 +2054,7 @@ void WorldSession::HandleSetRaidDifficultyOpcode(WorldPackets::Instance::SetRaid
 
                 if (groupGuy->GetMap()->IsRaid())
                 {
-                    TC_LOG_DEBUG("network", "WorldSession::HandleSetRaidDifficultyOpcode: player {} tried to reset the instance while inside!", _player->GetGUID().GetCounter());
+                    TC_LOG_DEBUG("network", "WorldSession::HandleSetRaidDifficultyOpcode: player %d tried to reset the instance while inside!", _player->GetGUID().GetCounter());
                     return;
                 }
             }
@@ -1824,7 +2071,7 @@ void WorldSession::HandleSetRaidDifficultyOpcode(WorldPackets::Instance::SetRaid
     }
 }
 
-void WorldSession::HandleCancelMountAuraOpcode(WorldPackets::Combat::CancelMountAura& /*packet*/)
+void WorldSession::HandleCancelMountAuraOpcode(WorldPacket& /*recvData*/)
 {
     TC_LOG_DEBUG("network", "WORLD: CMSG_CANCEL_MOUNT_AURA");
 
@@ -1841,18 +2088,23 @@ void WorldSession::HandleCancelMountAuraOpcode(WorldPackets::Combat::CancelMount
         return;
     }
 
-    _player->RemoveAurasByType(SPELL_AURA_MOUNTED); // Calls Dismount()
+    // As AzerothCore: dismount first, so a mount flag or display left without a mount aura behind it is cleared too
+    _player->Dismount();
+    _player->RemoveAurasByType(SPELL_AURA_MOUNTED);
 }
 
-void WorldSession::HandleMoveSetCanFlyAckOpcode(WorldPackets::Movement::MoveSetCanFlyAck& packet)
+void WorldSession::HandleMoveSetCanFlyAckOpcode(WorldPacket& recvData)
 {
     // fly mode on/off
     TC_LOG_DEBUG("network", "WORLD: CMSG_MOVE_SET_CAN_FLY_ACK");
 
-    _player->m_mover->m_movementInfo.flags = packet.Status.GetMovementFlags();
+    MovementInfo movementInfo;
+    _player->ReadMovementInfo(recvData, &movementInfo);
+
+    _player->m_mover->m_movementInfo.flags = movementInfo.GetMovementFlags();
 }
 
-void WorldSession::HandleRequestPetInfoOpcode(WorldPackets::Pet::RequestPetInfo& /*packet*/)
+void WorldSession::HandleRequestPetInfoOpcode(WorldPacket& /*recvData */)
 {
     if (_player->GetVehicle())
         _player->VehicleSpellInitialize();
@@ -1865,20 +2117,37 @@ void WorldSession::HandleRequestPetInfoOpcode(WorldPackets::Pet::RequestPetInfo&
     }
 }
 
-void WorldSession::HandleSetTaxiBenchmarkOpcode(WorldPackets::Misc::SetTaxiBenchmarkMode& packet)
+void WorldSession::HandleSetTaxiBenchmarkOpcode(WorldPacket& recvData)
 {
     TC_LOG_DEBUG("network", "WORLD: CMSG_SET_TAXI_BENCHMARK_MODE");
 
-    uint8 mode = packet.Mode;
+    uint8 mode;
+    recvData >> mode;
 
     mode ? _player->SetFlag(PLAYER_FIELD_PLAYER_FLAGS, PLAYER_FLAGS_TAXI_BENCHMARK) : _player->RemoveFlag(PLAYER_FIELD_PLAYER_FLAGS, PLAYER_FLAGS_TAXI_BENCHMARK);
 
-    TC_LOG_DEBUG("network", "Client used \"/timetest {}\" command", mode);
+    TC_LOG_DEBUG("network", "Client used \"/timetest %d\" command", mode);
 }
 
-void WorldSession::HandleQueryInspectAchievements(WorldPackets::Inspect::QueryInspectAchievements& packet)
+void WorldSession::HandleQueryInspectAchievements(WorldPacket& recvData)
 {
-    ObjectGuid guid = packet.Target;
+    ObjectGuid guid;
+    guid[2] = recvData.ReadBit();
+    guid[7] = recvData.ReadBit();
+    guid[1] = recvData.ReadBit();
+    guid[5] = recvData.ReadBit();
+    guid[4] = recvData.ReadBit();
+    guid[0] = recvData.ReadBit();
+    guid[3] = recvData.ReadBit();
+    guid[6] = recvData.ReadBit();
+    recvData.ReadByteSeq(guid[7]);
+    recvData.ReadByteSeq(guid[2]);
+    recvData.ReadByteSeq(guid[0]);
+    recvData.ReadByteSeq(guid[4]);
+    recvData.ReadByteSeq(guid[1]);
+    recvData.ReadByteSeq(guid[5]);
+    recvData.ReadByteSeq(guid[6]);
+    recvData.ReadByteSeq(guid[3]);
 
     Player* player = ObjectAccessor::FindPlayer(guid);
     if (!player)
@@ -1890,15 +2159,16 @@ void WorldSession::HandleQueryInspectAchievements(WorldPackets::Inspect::QueryIn
     player->SendRespondInspectAchievements(_player);
 }
 
-void WorldSession::HandleGuildAchievementProgressQuery(WorldPackets::Misc::GuildAchievementProgressQuery& packet)
+void WorldSession::HandleGuildAchievementProgressQuery(WorldPacket& recvData)
 {
-    uint32 achievementId = packet.AchievementId;
+    uint32 achievementId;
+    recvData >> achievementId;
 
     if (Guild* guild = sGuildMgr->GetGuildById(_player->GetGuildId()))
         guild->GetAchievementMgr().SendAchievementInfo(_player, achievementId);
 }
 
-void WorldSession::HandleWorldStateUITimerUpdate(WorldPackets::Misc::UITimeRequest& /*packet*/)
+void WorldSession::HandleWorldStateUITimerUpdate(WorldPacket& /*recvData*/)
 {
     // empty opcode
     TC_LOG_DEBUG("network", "WORLD: CMSG_WORLD_STATE_UI_TIMER_UPDATE");
@@ -1908,7 +2178,7 @@ void WorldSession::HandleWorldStateUITimerUpdate(WorldPackets::Misc::UITimeReque
     SendPacket(response.Write());
 }
 
-void WorldSession::HandleReadyForAccountDataTimes(WorldPackets::Misc::ReadyForAccountDataTimes& /*packet*/)
+void WorldSession::HandleReadyForAccountDataTimes(WorldPacket& /*recvData*/)
 {
     // empty opcode
     TC_LOG_DEBUG("network", "WORLD: CMSG_READY_FOR_ACCOUNT_DATA_TIMES");
@@ -1916,8 +2186,21 @@ void WorldSession::HandleReadyForAccountDataTimes(WorldPackets::Misc::ReadyForAc
     SendAccountDataTimes(GLOBAL_CACHE_MASK);
 }
 
-void WorldSession::SendSetPhaseShift(std::set<uint32> const& phaseIds, std::set<uint32> const& terrainswaps, std::set<uint32> const& worldMapAreas, uint32 flags)
+void WorldSession::SendSetPhaseShift(std::set<uint32> const& phaseIdsIn, std::set<uint32> const& terrainswaps, std::set<uint32> const& worldMapAreas, uint32 flags)
 {
+    // #72 perf: WorldObject::UpdateAreaAndZonePhase no longer strips the default phase 169 from the player's server-side
+    // phase set for the rest of the update; the client still gets the set the old code sent (169 left out) until then.
+    // Only the player's own live set is filtered - explicit lists (PhaseMgr) go out unchanged.
+    std::set<uint32> filteredPhaseIds;
+    bool const hide169 = _player && _player->m_hidePhase169FromClient && &phaseIdsIn == &_player->GetPhases() &&
+        phaseIdsIn.find(169) != phaseIdsIn.end();
+    if (hide169)
+    {
+        filteredPhaseIds = phaseIdsIn;
+        filteredPhaseIds.erase(169);
+    }
+    std::set<uint32> const& phaseIds = hide169 ? filteredPhaseIds : phaseIdsIn;
+
     ObjectGuid guid = _player->GetGUID();
 
     WorldPacket data(SMSG_SET_PHASE_SHIFT, 1 + 8 + 2 * phaseIds.size() + 4 + 2 * worldMapAreas.size() + 2 * terrainswaps.size() + 4);
@@ -1964,13 +2247,33 @@ void WorldSession::SendSetPhaseShift(std::set<uint32> const& phaseIds, std::set<
 }
 
 // Battlefield and Battleground
-void WorldSession::HandleAreaSpiritHealerQueryOpcode(WorldPackets::Battleground::AreaSpiritHealerQuery& packet)
+void WorldSession::HandleAreaSpiritHealerQueryOpcode(WorldPacket& recvData)
 {
     TC_LOG_DEBUG("network", "WORLD: CMSG_AREA_SPIRIT_HEALER_QUERY");
 
     Battleground* bg = _player->GetBattleground();
 
-    ObjectGuid guid = packet.Guid;
+    ObjectGuid guid;
+
+    guid[5] = recvData.ReadBit();
+    guid[6] = recvData.ReadBit();
+    guid[0] = recvData.ReadBit();
+    guid[4] = recvData.ReadBit();
+    guid[1] = recvData.ReadBit();
+    guid[2] = recvData.ReadBit();
+    guid[7] = recvData.ReadBit();
+    guid[3] = recvData.ReadBit();
+
+    recvData.FlushBits();
+
+    recvData.ReadByteSeq(guid[0]);
+    recvData.ReadByteSeq(guid[2]);
+    recvData.ReadByteSeq(guid[6]);
+    recvData.ReadByteSeq(guid[7]);
+    recvData.ReadByteSeq(guid[1]);
+    recvData.ReadByteSeq(guid[5]);
+    recvData.ReadByteSeq(guid[3]);
+    recvData.ReadByteSeq(guid[4]);
 
     Creature* unit = GetPlayer()->GetMap()->GetCreature(guid);
     if (!unit)
@@ -1986,12 +2289,30 @@ void WorldSession::HandleAreaSpiritHealerQueryOpcode(WorldPackets::Battleground:
         bf->SendAreaSpiritHealerQueryOpcode(_player, guid);
 }
 
-void WorldSession::HandleAreaSpiritHealerQueueOpcode(WorldPackets::Battleground::AreaSpiritHealerQueue& packet)
+void WorldSession::HandleAreaSpiritHealerQueueOpcode(WorldPacket& recvData)
 {
     TC_LOG_DEBUG("network", "WORLD: CMSG_AREA_SPIRIT_HEALER_QUEUE");
 
-    ObjectGuid guid = packet.Guid;
+    ObjectGuid guid;
     Battleground* bg = _player->GetBattleground();
+
+    guid[5] = recvData.ReadBit();
+    guid[4] = recvData.ReadBit();
+    guid[0] = recvData.ReadBit();
+    guid[2] = recvData.ReadBit();
+    guid[7] = recvData.ReadBit();
+    guid[1] = recvData.ReadBit();
+    guid[6] = recvData.ReadBit();
+    guid[3] = recvData.ReadBit();
+
+    recvData.ReadByteSeq(guid[1]);
+    recvData.ReadByteSeq(guid[7]);
+    recvData.ReadByteSeq(guid[6]);
+    recvData.ReadByteSeq(guid[2]);
+    recvData.ReadByteSeq(guid[4]);
+    recvData.ReadByteSeq(guid[3]);
+    recvData.ReadByteSeq(guid[0]);
+    recvData.ReadByteSeq(guid[5]);
 
     Creature* unit = GetPlayer()->GetMap()->GetCreature(guid);
     if (!unit)
@@ -2027,13 +2348,13 @@ void WorldSession::HandleHearthAndResurrect(WorldPacket& /*recvData*/)
     _player->TeleportTo(_player->m_homebindMapId, _player->m_homebindX, _player->m_homebindY, _player->m_homebindZ, _player->GetOrientation());
 }
 
-void WorldSession::HandleInstanceLockResponse(WorldPackets::Instance::InstanceLockResponse& packet)
+void WorldSession::HandleInstanceLockResponse(WorldPacket& recvPacket)
 {
-    bool accept = packet.Accept;
+    bool accept = recvPacket.ReadBit();
 
     if (!_player->HasPendingBind())
     {
-        TC_LOG_INFO("network", "InstanceLockResponse: Player {} (guid {}) tried to bind himself/teleport to graveyard without a pending bind!",
+        TC_LOG_INFO("network", "InstanceLockResponse: Player %s (guid %u) tried to bind himself/teleport to graveyard without a pending bind!",
             _player->GetName().c_str(), _player->GetGUID().GetCounter());
         return;
     }
@@ -2046,55 +2367,89 @@ void WorldSession::HandleInstanceLockResponse(WorldPackets::Instance::InstanceLo
     _player->SetPendingBind(0, 0);
 }
 
-void WorldSession::HandleRequestHotfix(WorldPackets::Misc::RequestHotfix& packet)
+void WorldSession::HandleRequestHotfix(WorldPacket& recvPacket)
 {
-    uint32 type = packet.Type;
+    uint32 type, count;
+    recvPacket >> type;
 
     DB2StorageBase const* store = sDB2Manager.GetStorage(type);
     if (!store)
     {
-        TC_LOG_DEBUG("network", "CMSG_HOTFIX_REQUEST: Received unknown hotfix type: {}", type);
+        TC_LOG_DEBUG("network", "CMSG_REQUEST_HOTFIX: Received unknown hotfix type: %u", type);
+        recvPacket.rfinish();
         return;
     }
 
-    for (uint32 i = 0; i < packet.Entries.size(); ++i)
+    count = recvPacket.ReadBits(21);
+
+    ObjectGuid* guids = new ObjectGuid[count];
+    for (uint32 i = 0; i < count; ++i)
     {
-        uint32 entry = packet.Entries[i];
+        guids[i][6] = recvPacket.ReadBit();
+        guids[i][3] = recvPacket.ReadBit();
+        guids[i][0] = recvPacket.ReadBit();
+        guids[i][1] = recvPacket.ReadBit();
+        guids[i][4] = recvPacket.ReadBit();
+        guids[i][5] = recvPacket.ReadBit();
+        guids[i][7] = recvPacket.ReadBit();
+        guids[i][2] = recvPacket.ReadBit();
+    }
+
+    uint32 entry;
+    std::unordered_map<uint32, uint32> requestedEntries;
+    for (uint32 i = 0; i < count; ++i)
+    {
+        recvPacket.ReadByteSeq(guids[i][1]);
+        recvPacket >> entry;
+        requestedEntries[i] = entry;
+        recvPacket.ReadByteSeq(guids[i][0]);
+        recvPacket.ReadByteSeq(guids[i][5]);
+        recvPacket.ReadByteSeq(guids[i][6]);
+        recvPacket.ReadByteSeq(guids[i][4]);
+        recvPacket.ReadByteSeq(guids[i][7]);
+        recvPacket.ReadByteSeq(guids[i][2]);
+        recvPacket.ReadByteSeq(guids[i][3]);
+    }
+
+    for (uint32 i = 0; i < count; ++i)
+    {
         ByteBuffer db2Buffer;
         switch (type) // overwrite db2 data from db
         {
             case DB2_REPLY_BROADCAST_TEXT:
-                SendBroadcastTextDb2Reply(entry, db2Buffer);
+                SendBroadcastTextDb2Reply(requestedEntries[i], db2Buffer);
                 break;
             case DB2_REPLY_ITEM:
-                SendItemDb2Reply(entry, db2Buffer);
+                SendItemDb2Reply(requestedEntries[i], db2Buffer);
                 break;
             case DB2_REPLY_SPARSE:
-                SendItemSparseDb2Reply(entry, db2Buffer);
+                SendItemSparseDb2Reply(requestedEntries[i], db2Buffer);
                 break;
             default:
                 break;
         }
 
-        if (store->HasRecord(entry) && !db2Buffer.size()) // load requested data from db2 (only for missing in db)
-            store->WriteRecord(entry, (uint32) GetSessionDbcLocale(), db2Buffer);
+        if (store->HasRecord(requestedEntries[i]) && !db2Buffer.size()) // load requested data from db2 (only for missing in db)
+            store->WriteRecord(requestedEntries[i],(uint32) GetSessionDbcLocale(), db2Buffer);
 
         if (!db2Buffer.size())
         {
-            TC_LOG_ERROR("network", "SMSG_DB_REPLY: Cant send hotfix entry: {} type: {}, because has no record.", entry, type);
+            TC_LOG_ERROR("network", "SMSG_DB_REPLY: Cant send hotfix entry: %u type: %u, because has no record.", requestedEntries[i], type);
             continue;
         }
 
         WorldPacket data(SMSG_DB_REPLY);
-        data << uint32(entry);
+        data << uint32(requestedEntries[i]);
         data << uint32(time(NULL));
         data << uint32(type);
         data << uint32(db2Buffer.size());
         data.append(db2Buffer);
         SendPacket(&data);
 
-        TC_LOG_DEBUG("network", "SMSG_DB_REPLY: Sent hotfix entry: {} type: {}", entry, type);
+        TC_LOG_DEBUG("network", "SMSG_DB_REPLY: Sent hotfix entry: %u type: %u", requestedEntries[i], type);
     }
+
+    delete [] guids;
 }
 
 void WorldSession::SendBroadcastTextDb2Reply(uint32 entry, ByteBuffer& buffer)
@@ -2190,19 +2545,38 @@ void WorldSession::HandleUpdateMissileTrajectory(WorldPacket& recvPacket)
     }
 }
 
-void WorldSession::HandleViolenceLevel(WorldPackets::Misc::ViolenceLevel& packet)
+void WorldSession::HandleViolenceLevel(WorldPacket& recvPacket)
 {
-    uint8 violenceLevel = packet.Level;
+    uint8 violenceLevel;
+    recvPacket >> violenceLevel;
 
     // do something?
 }
 
-void WorldSession::HandleObjectUpdateFailedOpcode(WorldPackets::Misc::ObjectUpdateFailed& packet)
+void WorldSession::HandleObjectUpdateFailedOpcode(WorldPacket& recvPacket)
 {
-    ObjectGuid guid = packet.Guid;
+    ObjectGuid guid;
+
+    guid[3] = recvPacket.ReadBit();
+    guid[5] = recvPacket.ReadBit();
+    guid[6] = recvPacket.ReadBit();
+    guid[0] = recvPacket.ReadBit();
+    guid[1] = recvPacket.ReadBit();
+    guid[2] = recvPacket.ReadBit();
+    guid[7] = recvPacket.ReadBit();
+    guid[4] = recvPacket.ReadBit();
+
+    recvPacket.ReadByteSeq(guid[0]);
+    recvPacket.ReadByteSeq(guid[6]);
+    recvPacket.ReadByteSeq(guid[5]);
+    recvPacket.ReadByteSeq(guid[7]);
+    recvPacket.ReadByteSeq(guid[2]);
+    recvPacket.ReadByteSeq(guid[1]);
+    recvPacket.ReadByteSeq(guid[3]);
+    recvPacket.ReadByteSeq(guid[4]);
 
     WorldObject* obj = ObjectAccessor::GetWorldObject(*GetPlayer(), guid);
-        TC_LOG_ERROR("network", "Object update failed for object {} ({}) for player {} ({})", guid.ToString().c_str(), obj ? obj->GetName().c_str() : "object-not-found", GetPlayerName().c_str(), GetGuidLow());
+        TC_LOG_ERROR("network", "Object update failed for object %s (%s) for player %s (%u)", guid.ToString().c_str(), obj ? obj->GetName().c_str() : "object-not-found", GetPlayerName().c_str(), GetGuidLow());
 
     // If create object failed for current player then client will be stuck on loading screen
     if (_player->GetGUID() == guid)
@@ -2223,7 +2597,7 @@ void WorldSession::HandleSaveCUFProfiles(WorldPacket& recvPacket)
 
     if (count > MAX_CUF_PROFILES)
     {
-        TC_LOG_ERROR("entities.player", "HandleSaveCUFProfiles - {} tried to save more than {} CUF profiles. Hacking attempt?", GetPlayerName().c_str(), MAX_CUF_PROFILES);
+        TC_LOG_ERROR("entities.player", "HandleSaveCUFProfiles - %s tried to save more than %i CUF profiles. Hacking attempt?", GetPlayerName().c_str(), MAX_CUF_PROFILES);
         recvPacket.rfinish();
         return;
     }
@@ -2355,9 +2729,9 @@ void WorldSession::SendStreamingMovie()
 #define JOIN_THE_ALLIANCE 1
 #define JOIN_THE_HORDE    0
 
-void WorldSession::HandleSelectFactionOpcode(WorldPackets::Misc::SelectFaction& packet)
+void WorldSession::HandleSelectFactionOpcode(WorldPacket& recvPacket)
 {
-    uint32 choice = packet.Choice;
+    uint32 choice = recvPacket.read<uint32>();
 
     if (_player->GetRace() != RACE_PANDAREN_NEUTRAL)
         return;
@@ -2372,7 +2746,9 @@ void WorldSession::HandleSelectFactionOpcode(WorldPackets::Misc::SelectFaction& 
         _player->SaveToDB();
         WorldLocation location(1, 1357.62f, -4373.55f, 26.13f, 0.13f);
         _player->TeleportTo(location);
-        _player->SetHomebind(location, 363);
+        // #518: the area of the bind point (The Dranosh'ar Blockade, Durotar - areaId of Ji Firepaw 60570's spawn on this
+        // spot), not 363 Valley of Trials, which made the hearthstone name the orc/troll start zone.
+        _player->SetHomebind(location, 4982);
         _player->LearnSpell(669, false); // Language Orcish
         _player->LearnSpell(108127, false); // Language Pandaren
     }
@@ -2383,7 +2759,8 @@ void WorldSession::HandleSelectFactionOpcode(WorldPackets::Misc::SelectFaction& 
         _player->SaveToDB();
         WorldLocation location(0, -8960.02f, 516.10f, 96.36f, 0.67f);
         _player->TeleportTo(location);
-        _player->SetHomebind(location, 9);
+        // #518: Valley of Heroes, Stormwind (areaId of Aysa Cloudsinger 60566's spawn on this spot), not 9 Northshire Valley.
+        _player->SetHomebind(location, 1617);
         _player->LearnSpell(668, false); // Language Common
         _player->LearnSpell(108127, false); // Language Pandaren
     }
@@ -2391,23 +2768,49 @@ void WorldSession::HandleSelectFactionOpcode(WorldPackets::Misc::SelectFaction& 
     _player->SendMovieStart(116);
 }
 
-void WorldSession::HandleDiscardedTimeSyncAcks(WorldPackets::Misc::DiscardedTimeSyncAcks& /*packet*/)
+void WorldSession::HandleDiscardedTimeSyncAcks(WorldPacket& recvData)
 {
     TC_LOG_DEBUG("network", "WORLD: CMSG_DISCARDED_TIME_SYNC_ACKS");
+
+    bool hasInfo = !recvData.ReadBit();
+
+    if (hasInfo)
+        recvData.read_skip<uint32>();
 }
 
-void WorldSession::HandleLogStreamingError(WorldPackets::Misc::LogStreamingError& packet)
+void WorldSession::HandleLogStreamingError(WorldPacket& recvData)
 {
     TC_LOG_DEBUG("network", "WORLD: CMSG_LOG_STREAMING_ERROR");
 
-    TC_LOG_DEBUG("network", "CMSG_LOG_STREAMING_ERROR: cant't download data: {}", packet.MissingData.c_str());
+    uint32 lenght = recvData.ReadBits(9);
+    std::string missingData = recvData.ReadString(lenght);
+    
+    TC_LOG_DEBUG("network", "CMSG_LOG_STREAMING_ERROR: cant't download data: %s", missingData.c_str());
 }
 
-void WorldSession::HandleInspectRatedBGStatsOpcode(WorldPackets::Inspect::InspectRatedBGStats& packet)
+void WorldSession::HandleInspectRatedBGStatsOpcode(WorldPacket& recvData)
 {
     TC_LOG_DEBUG("network", "WORLD: CMSG_REQUEST_INSPECT_RATED_BG_STATS");
 
-    ObjectGuid guid = packet.Target;
+    ObjectGuid guid;
+
+    recvData.read_skip<uint32>(); // realmId
+    guid[0] = recvData.ReadBit();
+    guid[2] = recvData.ReadBit();
+    guid[5] = recvData.ReadBit();
+    guid[1] = recvData.ReadBit();
+    guid[6] = recvData.ReadBit();
+    guid[4] = recvData.ReadBit();
+    guid[3] = recvData.ReadBit();
+    guid[7] = recvData.ReadBit();
+    recvData.ReadByteSeq(guid[7]);
+    recvData.ReadByteSeq(guid[3]);
+    recvData.ReadByteSeq(guid[1]);
+    recvData.ReadByteSeq(guid[5]);
+    recvData.ReadByteSeq(guid[4]);
+    recvData.ReadByteSeq(guid[0]);
+    recvData.ReadByteSeq(guid[2]);
+    recvData.ReadByteSeq(guid[6]);
 
     Player* player = ObjectAccessor::FindPlayer(guid);
     if (!player)
@@ -2465,11 +2868,27 @@ void WorldSession::HandleInspectRatedBGStatsOpcode(WorldPackets::Inspect::Inspec
     SendPacket(&data);
 }
 
-void WorldSession::HandleShowTradeSkill(WorldPackets::Misc::ShowTradeSkill& packet)
+void WorldSession::HandleShowTradeSkill(WorldPacket& recvData)
 {
-    uint32 spellId = packet.SpellId;
-    uint32 skillId = packet.SkillId;
-    ObjectGuid guid = packet.Guid;
+    uint32 spellId, skillId;
+    recvData >> spellId >> skillId;
+    ObjectGuid guid;
+    guid[0] = recvData.ReadBit();
+    guid[4] = recvData.ReadBit();
+    guid[1] = recvData.ReadBit();
+    guid[5] = recvData.ReadBit();
+    guid[2] = recvData.ReadBit();
+    guid[6] = recvData.ReadBit();
+    guid[7] = recvData.ReadBit();
+    guid[3] = recvData.ReadBit();
+    recvData.ReadByteSeq(guid[5]);
+    recvData.ReadByteSeq(guid[2]);
+    recvData.ReadByteSeq(guid[7]);
+    recvData.ReadByteSeq(guid[3]);
+    recvData.ReadByteSeq(guid[4]);
+    recvData.ReadByteSeq(guid[0]);
+    recvData.ReadByteSeq(guid[1]);
+    recvData.ReadByteSeq(guid[6]);
 
     Player* player = ObjectAccessor::FindConnectedPlayer(guid);
     if (!player)

@@ -17,7 +17,6 @@
 
 #include "ScriptMgr.h"
 #include "ScriptedCreature.h"
-#include "GameObjectAI.h"
 #include "ScriptedGossip.h"
 #include "SpellScript.h"
 #include "ulduar.h"
@@ -228,7 +227,7 @@ class boss_razorscale_controller : public CreatureScript
                     brokenHarpoon[i] = ObjectGuid::Empty;
             }
 
-            void SpellHit(WorldObject* /*caster*/, SpellInfo const* spell) override
+            void SpellHit(Unit* /*caster*/, SpellInfo const* spell) override
             {
                 switch (spell->Id)
                 {
@@ -440,7 +439,7 @@ class boss_razorscale : public CreatureScript
                     controller->AI()->Reset();
             }
 
-            void SpellHit(WorldObject* /*caster*/, SpellInfo const* spell) override
+            void SpellHit(Unit* /*caster*/, SpellInfo const* spell) override
             {
                 if (spell->Id == SPELL_HARPOON_TRIGGER)
                     ++HarpoonCounter;
@@ -819,45 +818,38 @@ class npc_expedition_commander : public CreatureScript
                 else
                     AttackStartTimer -= diff;
             }
-                    bool OnGossipHello(Player* player) override
+        };
+
+        bool OnGossipSelect(Player* player, Creature* creature, uint32 /*sender*/, uint32 action) override
+        {
+            player->PlayerTalkClass->ClearMenus();
+            switch (action)
             {
-
-                bool ru = player->GetSession()->GetSessionDbLocaleIndex() == LOCALE_ruRU;
-
-                InstanceScript* instance = me->GetInstanceScript();
-                if (instance && instance->GetBossState(BOSS_RAZORSCALE) != DONE && instance->GetBossState(BOSS_RAZORSCALE) != IN_PROGRESS)
-                {
-                    player->PrepareGossipMenu(me);
-
-                    player->ADD_GOSSIP_ITEM(GOSSIP_ICON_CHAT, ru ? "Мы готовы помочь!" : "Activate Harpoons!", GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF);
-                    player->SEND_GOSSIP_MENU(13853, me->GetGUID());
-                }
-                else
-                    player->SEND_GOSSIP_MENU(13910, me->GetGUID());
-
-                return true;
-        
+                case GOSSIP_ACTION_INFO_DEF:
+                    player->CLOSE_GOSSIP_MENU();
+                    CAST_AI(npc_expedition_commanderAI, creature->AI())->Phase = 1;
+                    break;
             }
-        
-            bool OnGossipSelect(Player* player, uint32 sender, uint32 action) override
+            return true;
+        }
+
+        bool OnGossipHello(Player* player, Creature* creature) override
+        {
+            bool ru = false; // Disabled Russian locale - use English by default
+
+            InstanceScript* instance = creature->GetInstanceScript();
+            if (instance && instance->GetBossState(BOSS_RAZORSCALE) != DONE && instance->GetBossState(BOSS_RAZORSCALE) != IN_PROGRESS)
             {
+                player->PrepareGossipMenu(creature);
 
-                        player->PlayerTalkClass->ClearMenus();
-                        switch (action)
-                        {
-                            case GOSSIP_ACTION_INFO_DEF:
-                                player->CLOSE_GOSSIP_MENU();
-                                CAST_AI(npc_expedition_commanderAI, me->AI())->Phase = 1;
-                                break;
-                        }
-                        return true;
-        
+                player->ADD_GOSSIP_ITEM(GOSSIP_ICON_CHAT, ru ? "Мы готовы помочь!" : "Activate Harpoons!", GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF);
+                player->SEND_GOSSIP_MENU(13853, creature->GetGUID());
             }
-};
+            else
+                player->SEND_GOSSIP_MENU(13910, creature->GetGUID());
 
-    
-
-        
+            return true;
+        }
 
         CreatureAI* GetAI(Creature* creature) const override
         {
@@ -1209,28 +1201,15 @@ class go_razorscale_harpoon : public GameObjectScript
     public:
         go_razorscale_harpoon() : GameObjectScript("go_razorscale_harpoon") { }
 
-        
-        struct go_razorscale_harpoonAI : public GameObjectAI
+        bool OnGossipHello(Player* /*player*/, GameObject* go) override
         {
-            go_razorscale_harpoonAI(GameObject* go) : GameObjectAI(go) { }
+            if (go->HasFlag(GAMEOBJECT_FIELD_FLAGS, GO_FLAG_NOT_SELECTABLE))
+                return true;
 
-            bool OnGossipHello(Player* player, bool isUse) override
-            {
-
-                if (me->HasFlag(GAMEOBJECT_FIELD_FLAGS, GO_FLAG_NOT_SELECTABLE))
-                    return true;
-
-                InstanceScript* instance = me->GetInstanceScript();
-                if (ObjectAccessor::GetCreature(*me, instance->GetGuidData(BOSS_RAZORSCALE)))
-                    me->SetFlag(GAMEOBJECT_FIELD_FLAGS, GO_FLAG_NOT_SELECTABLE);
-                return false;
-        
-            }
-        };
-
-        GameObjectAI* GetAI(GameObject* go) const override
-        {
-            return new go_razorscale_harpoonAI(go);
+            InstanceScript* instance = go->GetInstanceScript();
+            if (ObjectAccessor::GetCreature(*go, instance->GetGuidData(BOSS_RAZORSCALE)))
+                go->SetFlag(GAMEOBJECT_FIELD_FLAGS, GO_FLAG_NOT_SELECTABLE);
+            return false;
         }
 };
 

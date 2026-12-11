@@ -1,5 +1,5 @@
 /*
-* This file is part of the Legends of Azeroth Pandaria Project. See THANKS file for Copyright information
+* This file is part of the Pandaria 5.4.8 Project. See THANKS file for Copyright information
 *
 * This program is free software; you can redistribute it and/or modify it
 * under the terms of the GNU General Public License as published by the
@@ -17,7 +17,6 @@
 
 #include "ScriptMgr.h"
 #include "ScriptedCreature.h"
-#include "GameObjectAI.h"
 #include "Player.h"
 #include "GameEventMgr.h"
 #include "Vehicle.h"
@@ -490,7 +489,9 @@ struct npc_headless_horseman_fire : public ScriptedAI
     {
         if (TempSummon const* summon = me->ToTempSummon())
             if (Unit* summoner = summon->GetSummoner())
-                return summoner->ToCreature();
+                if (Creature* keeper = summoner->ToCreature())
+                    if (keeper->AI())
+                        return keeper;
         return nullptr;
     }
 
@@ -547,7 +548,7 @@ struct npc_headless_horseman_fire : public ScriptedAI
        return nullptr;
     }
 
-    void SpellHit(WorldObject* /*caster*/, SpellInfo const* spell) override
+    void SpellHit(Unit* /*caster*/, SpellInfo const* spell) override
     {
         if (spell->Id == SPELL_BUCKET_LANDS && Fire && !Immuned)
         {
@@ -578,7 +579,7 @@ struct npc_headless_horseman_fire : public ScriptedAI
             me->AddAura(RangoFire[0], me);
             if (id >= 242)
             {
-                TC_LOG_ERROR("scripts", "npc_headless_horseman_fire::SpellHit Shit happend! id: {}", id);
+                TC_LOG_ERROR("scripts", "npc_headless_horseman_fire::SpellHit Shit happend! id: %u", id);
                 return;
             }
             PostionEventoHallowends[id].AlreadyFired = true;
@@ -757,9 +758,11 @@ struct npc_shade_of_the_horseman : public ScriptedAI
     {
         std::list<Creature*> FireNodsList;
         FireNodsList.clear();
-        if (TempSummon const* summon = me->ToTempSummon())
+        if (TempSummon* summon = me->ToTempSummon())   // 2026-10-20: guard like UpdateAI (null for a DB spawn)
             if (Unit* Owner = summon->GetSummoner())
-                CountFire = Owner->ToCreature()->AI()->GetData(0);
+                if (Creature* ownerCreature = Owner->ToCreature())
+                    if (ownerCreature->AI())
+                        CountFire = ownerCreature->AI()->GetData(0);
         GetCreatureListWithEntryInGrid(FireNodsList, me, NPC_HEADLESS_HORSEMAN_FIRE_DND, 150.0f);
         // In Goldshire the fire training quest's fires are in range too
         FireNodsList.remove_if([](Creature const* fire) { return !fire->IsSummon(); });
@@ -892,44 +895,27 @@ class go_wickerman_ember : public GameObjectScript
     public:
         go_wickerman_ember() : GameObjectScript("go_wickerman_ember") { }
 
-        
-
-    
-        struct go_wickerman_emberAI : public GameObjectAI
+        bool OnGossipHello(Player* player, GameObject* go) override
         {
-            go_wickerman_emberAI(GameObject* go) : GameObjectAI(go) { }
+            player->ADD_GOSSIP_ITEM_DB(GOSSIP_WICKERMAN_SPELL, 0, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 1);
+            player->SEND_GOSSIP_MENU(player->GetGossipTextId(go), go->GetGUID());
+            return true;
+        }
 
-            bool OnGossipHello(Player* player, bool isUse) override
-            {
-
-                player->ADD_GOSSIP_ITEM_DB(GOSSIP_WICKERMAN_SPELL, 0, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 1);
-                player->SEND_GOSSIP_MENU(player->GetGossipTextId(me), me->GetGUID());
-                return true;
-        
-            }
-        
-            bool OnGossipSelect(Player* player, uint32 sender, uint32 action) override
-            {
-
-                        player->PlayerTalkClass->ClearMenus();
-                        if (player->HasAura(SPELL_GRIM_VISAGE))
-                        {
-                            player->SEND_GOSSIP_MENU(player->GetGossipTextId(me), me->GetGUID());
-                            player->CLOSE_GOSSIP_MENU();
-                        }
-                        else if (action == GOSSIP_ACTION_INFO_DEF +1)
-                        {
-                            me->CastSpell(player, SPELL_GRIM_VISAGE);
-                            player->CLOSE_GOSSIP_MENU();
-                        }
-                        return true;
-        
-            }
-};
-
-        GameObjectAI* GetAI(GameObject* go) const override
+        bool OnGossipSelect(Player* player, GameObject* go, uint32 /*uiSender*/, uint32 action) override
         {
-            return new go_wickerman_emberAI(go);
+            player->PlayerTalkClass->ClearMenus();
+            if (player->HasAura(SPELL_GRIM_VISAGE))
+            {
+                player->SEND_GOSSIP_MENU(player->GetGossipTextId(go), go->GetGUID());
+                player->CLOSE_GOSSIP_MENU();
+            }
+            else if (action == GOSSIP_ACTION_INFO_DEF +1)
+            {
+                go->CastSpell(player, SPELL_GRIM_VISAGE);
+                player->CLOSE_GOSSIP_MENU();
+            }
+            return true;
         }
 };
 
@@ -1217,7 +1203,7 @@ class item_hallowsend_tricky_treat : public ItemScript
            player->CastSpell(player, SPELL_TRICKY_TREAT_STACKING_SPEED, true);
            if (player->HasAura(SPELL_TRICKY_TREAT_STACKING_SPEED))
            {
-               if (player->GetAura(SPELL_TRICKY_TREAT_STACKING_SPEED)->GetStackAmount() > 2 && roll_chance(20 * player->GetAura(SPELL_TRICKY_TREAT_STACKING_SPEED)->GetStackAmount()))
+               if (player->GetAura(SPELL_TRICKY_TREAT_STACKING_SPEED)->GetStackAmount() > 2 && roll_chance_i(20 * player->GetAura(SPELL_TRICKY_TREAT_STACKING_SPEED)->GetStackAmount()))
                    player->CastSpell(player, SPELL_UPSET_TUMMY,true);
            }
            return false;

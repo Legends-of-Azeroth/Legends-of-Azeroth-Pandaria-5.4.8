@@ -84,7 +84,7 @@ CREATE TABLE `account_access`  (
 -- ----------------------------
 -- Records of account_access
 -- ----------------------------
-INSERT INTO `account_access` VALUES (1, 100, -1, NULL);
+INSERT INTO `account_access` VALUES (1, 3, -1, NULL); -- #9: RBAC defaults exist for levels 0-3 only; 100 had no permissions
 
 -- ----------------------------
 -- Table structure for account_banned

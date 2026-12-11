@@ -279,16 +279,34 @@ PhaseGroupContainer sPhasesByGroup;
 
 static std::map<uint32, std::vector<SkillLineAbilityEntry const*>> sSpellsBySkill;
 static std::multimap<uint32, uint32> sItemSpecOverrideByItemId;
+// #72 perf: PvpDifficulty rows grouped per map, in DBC index order (AC iterates only the existing rows,
+// DBCStores.cpp:829-849). MoP's store has 173 rows spread over 718 ids and BGJoinAction::isUseful asks for every
+// (bracket, queue) pair - the full-index walk was ~1% of the dominant map thread at 2000 bots.
+static std::map<uint32, std::vector<PvPDifficultyEntry const*>> sPvPDifficultyByMap;
 
+// #924: one table of MAX_SPELL_EFFECTS entries per difficulty the spell actually has effects for (almost always one).
+// The former effects[MAX_DIFFICULTY][MAX_SPELL_EFFECTS] array cost every spell ~3.8 KB, ~370 MB in total.
 struct SpellEffect
 {
-    SpellEffect()
+    typedef std::array<SpellEffectEntry const*, MAX_SPELL_EFFECTS> EffectTable;
+    std::vector<std::pair<uint32, EffectTable>> byDifficulty;
+
+    SpellEffectEntry const* Get(uint32 difficulty, uint32 effect) const
     {
-        for (auto&& it : effects)
-            std::fill(std::begin(it), std::end(it), nullptr);
+        for (auto const& entry : byDifficulty)
+            if (entry.first == difficulty)
+                return entry.second[effect];
+        return nullptr;
     }
 
-    SpellEffectEntry const* effects[MAX_DIFFICULTY][MAX_SPELL_EFFECTS];
+    SpellEffectEntry const*& Slot(uint32 difficulty, uint32 effect)
+    {
+        for (auto& entry : byDifficulty)
+            if (entry.first == difficulty)
+                return entry.second[effect];
+        byDifficulty.emplace_back(difficulty, EffectTable{});
+        return byDifficulty.back().second[effect];
+    }
 };
 
 typedef std::unordered_map<uint32, SpellEffect> SpellEffectMap;
@@ -308,7 +326,7 @@ DBCManager& DBCManager::Instance()
 
 static bool LoadDBC_assert_print(uint32 fsize, uint32 rsize, const std::string& filename)
 {
-    TC_LOG_ERROR("misc", "Size of '{}' set by format string ({}) not equal size of C++ structure ({}).", filename.c_str(), fsize, rsize);
+    TC_LOG_ERROR("misc", "Size of '%s' set by format string (%u) not equal size of C++ structure (%u).", filename.c_str(), fsize, rsize);
 
     // ASSERT must fail after function call
     return false;
@@ -396,6 +414,7 @@ void DBCManager::LoadDBCStores(const std::string& dataPath, uint32 defaultLocale
     LOAD_DBC(availableDbcLocales, bad_dbc_files, sBarberShopStyleStore,        dbcPath, "BarberShopStyle.dbc");//15595
     LOAD_DBC(availableDbcLocales, bad_dbc_files, sCharStartOutfitStore,        dbcPath, "CharStartOutfit.dbc");//15595
     LOAD_DBC(availableDbcLocales, bad_dbc_files, sCharSectionsStore,           dbcPath, "CharSections.dbc");//15595
+    LOAD_DBC(availableDbcLocales, bad_dbc_files, sChrSectionStore,             dbcPath, "CharSections.dbc");//15595
     LOAD_DBC(availableDbcLocales, bad_dbc_files, sCharTitlesStore,             dbcPath, "CharTitles.dbc");//15595
     LOAD_DBC(availableDbcLocales, bad_dbc_files, sChatChannelsStore,           dbcPath, "ChatChannels.dbc");//15595
     LOAD_DBC(availableDbcLocales, bad_dbc_files, sChrClassesStore,             dbcPath, "ChrClasses.dbc");//15595
@@ -720,6 +739,10 @@ void DBCManager::LoadDBCStores(const std::string& dataPath, uint32 defaultLocale
         if (entry->RangeIndex > MAX_BATTLEGROUND_BRACKETS)
             ASSERT(false && "Need update MAX_BATTLEGROUND_BRACKETS by DBC data");
 
+    sPvPDifficultyByMap.clear();
+    for (PvPDifficultyEntry const* entry : sPvPDifficultyStore)   // index order, null rows skipped
+        sPvPDifficultyByMap[entry->MapID].push_back(entry);
+
     // for (SkillLineAbilityEntry const* skillLineAbility : sSkillLineAbilityStore)
     //     _skillLineAbilitiesBySkillupSkill[skillLineAbility->SkillLine].push_back(skillLineAbility);
 
@@ -833,7 +856,7 @@ void DBCManager::LoadDBCStores(const std::string& dataPath, uint32 defaultLocale
     {
         if (SpellEffectEntry const *spellEffect = sSpellEffectStore.LookupEntry(i))
         {
-            sSpellEffectMap[spellEffect->EffectSpellId].effects[spellEffect->EffectDifficulty][spellEffect->EffectIndex] = spellEffect;
+            sSpellEffectMap[spellEffect->EffectSpellId].Slot(spellEffect->EffectDifficulty, spellEffect->EffectIndex) = spellEffect;
         }
     }
 
@@ -909,7 +932,7 @@ void DBCManager::LoadDBCStores(const std::string& dataPath, uint32 defaultLocale
     // error checks
     if (bad_dbc_files.size() >= DBCFileCount)
     {
-        TC_LOG_ERROR("misc", "Incorrect DataDir value in worldserver.conf or ALL required *.dbc files ({}) not found by path: {}dbc", DBCFileCount, dataPath.c_str());
+        TC_LOG_ERROR("misc", "Incorrect DataDir value in worldserver.conf or ALL required *.dbc files (%d) not found by path: %sdbc", DBCFileCount, dataPath.c_str());
         exit(1);
     }
     else if (!bad_dbc_files.empty())
@@ -918,7 +941,7 @@ void DBCManager::LoadDBCStores(const std::string& dataPath, uint32 defaultLocale
         for (StoreProblemList::iterator i = bad_dbc_files.begin(); i != bad_dbc_files.end(); ++i)
             str += *i + "\n";
 
-        TC_LOG_ERROR("misc", "Some required *.dbc files ({} from {}) not found or not compatible:\n{}", (uint32)bad_dbc_files.size(), DBCFileCount, str.c_str());
+        TC_LOG_ERROR("misc", "Some required *.dbc files (%u from %d) not found or not compatible:\n%s", (uint32)bad_dbc_files.size(), DBCFileCount, str.c_str());
         exit(1);
     }
 
@@ -933,7 +956,7 @@ void DBCManager::LoadDBCStores(const std::string& dataPath, uint32 defaultLocale
         exit(1);
     }
 
-    TC_LOG_INFO("server.loading", ">> Initialized {} DBC data stores in {} ms", DBCFileCount, GetMSTimeDiffToNow(oldMSTime));
+    TC_LOG_INFO("server.loading", ">> Initialized %d DBC data stores in %u ms", DBCFileCount, GetMSTimeDiffToNow(oldMSTime));
 }
 
 std::string const& DBCManager::GetRandomCharacterName(uint8 race, uint8 gender)
@@ -966,10 +989,10 @@ SpellEffectEntry const* GetSpellEffectEntry(uint32 spellId, uint32 effect, uint3
     if (itr == sSpellEffectMap.end())
         return nullptr;
 
-    if (itr->second.effects[difficulty][effect])
-        return itr->second.effects[difficulty][effect];
+    if (SpellEffectEntry const* entry = itr->second.Get(difficulty, effect))
+        return entry;
 
-    return itr->second.effects[REGULAR_DIFFICULTY][effect];
+    return itr->second.Get(REGULAR_DIFFICULTY, effect);
 }
 
 TalentSpellPos const* DBCManager::GetTalentSpellPos(uint32 spellId)
@@ -1181,22 +1204,24 @@ MapDifficulty const* DBCManager::GetDownscaledMapDifficultyData(uint32 mapId, Di
 PvPDifficultyEntry const* DBCManager::GetBattlegroundBracketByLevel(uint32 mapid, uint32 level)
 {
     PvPDifficultyEntry const* maxEntry = nullptr;              // used for level > max listed level case
-    for (uint32 i = 0; i < sPvPDifficultyStore.GetNumRows(); ++i)
+    auto const rows = sPvPDifficultyByMap.find(mapid);
+    if (rows == sPvPDifficultyByMap.end())
+        return nullptr;
+
+    // same rows, same order as the former walk over every DBC index (only this map's rows can match)
+    for (PvPDifficultyEntry const* entry : rows->second)
     {
-        if (PvPDifficultyEntry const* entry = sPvPDifficultyStore.LookupEntry(i))
-        {
-            // skip unrelated and too-high brackets
-            if (entry->MapID != mapid || entry->MinLevel > level)
-                continue;
+        // skip too-high brackets
+        if (entry->MinLevel > level)
+            continue;
 
-            // exactly fit
-            if (entry->MaxLevel >= level)
-                return entry;
+        // exactly fit
+        if (entry->MaxLevel >= level)
+            return entry;
 
-            // remember for possible out-of-range case (search higher from existed)
-            if (!maxEntry || maxEntry->MaxLevel < entry->MaxLevel)
-                maxEntry = entry;
-        }
+        // remember for possible out-of-range case (search higher from existed)
+        if (!maxEntry || maxEntry->MaxLevel < entry->MaxLevel)
+            maxEntry = entry;
     }
 
     return maxEntry;
@@ -1204,10 +1229,13 @@ PvPDifficultyEntry const* DBCManager::GetBattlegroundBracketByLevel(uint32 mapid
 
 PvPDifficultyEntry const* DBCManager::GetBattlegroundBracketById(uint32 mapid, BattlegroundBracketId id)
 {
-    for (uint32 i = 0; i < sPvPDifficultyStore.GetNumRows(); ++i)
-        if (PvPDifficultyEntry const* entry = sPvPDifficultyStore.LookupEntry(i))
-            if (entry->MapID == mapid && entry->GetBracketId() == id)
-                return entry;
+    auto const rows = sPvPDifficultyByMap.find(mapid);
+    if (rows == sPvPDifficultyByMap.end())
+        return nullptr;
+
+    for (PvPDifficultyEntry const* entry : rows->second)
+        if (entry->GetBracketId() == id)
+            return entry;
     return nullptr;
 }
 
@@ -1264,6 +1292,11 @@ CharSectionsEntry const* DBCManager::GetCharSectionEntry(uint8 race, CharSection
 
 uint32 DBCManager::GetPowerIndexByClass(Powers power, uint32 classId)
 {
+    // w14 crash (IoC, bot vehicle spell CheckCast -> CheckPower -> GetPower on the vehicle base): a creature/vehicle
+    // class outside the playable range read PowersByClass out of bounds. No such class -> no such power.
+    // unsigned compare: Powers is a signed enum on MSVC (w16 dump: power 0x8610FBE6 passed `power >= MAX_POWERS`)
+    if (classId >= MAX_CLASSES || uint32(power) >= MAX_POWERS)
+        return MAX_POWERS;
     return PowersByClass[classId][power];
 }
 

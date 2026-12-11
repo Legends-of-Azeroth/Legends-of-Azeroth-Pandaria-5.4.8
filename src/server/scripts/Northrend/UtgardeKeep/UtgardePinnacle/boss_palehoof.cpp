@@ -1,5 +1,5 @@
 /*
-* This file is part of the Legends of Azeroth Pandaria Project. See THANKS file for Copyright information
+* This file is part of the Pandaria 5.4.8 Project. See THANKS file for Copyright information
 *
 * This program is free software; you can redistribute it and/or modify it
 * under the terms of the GNU General Public License as published by the
@@ -18,7 +18,6 @@
 #include <algorithm>
 #include "ScriptMgr.h"
 #include "ScriptedCreature.h"
-#include "GameObjectAI.h"
 #include "utgarde_pinnacle.h"
 
 enum Spells
@@ -386,14 +385,10 @@ class npc_ravenous_furbolg : public CreatureScript
                 me->GetMotionMaster()->MoveChase(who);
             }
 
-            void SpellHitTarget(WorldObject* target, const SpellInfo* spell) override
+            void SpellHitTarget(Unit* target, const SpellInfo* spell) override
             {
-                Unit* unitTarget = target ? target->ToUnit() : nullptr;
-                if (!unitTarget)
-                    return;
-
                 if (spell->Id == SPELL_CRAZED_SCRIPT)
-                    unitTarget->CastSpell(me, SPELL_CRAZED_TAUNT, true);
+                    target->CastSpell(me, SPELL_CRAZED_TAUNT, true);
             }
 
             void UpdateAI(uint32 diff) override
@@ -958,36 +953,23 @@ class go_palehoof_sphere : public GameObjectScript
     public:
         go_palehoof_sphere() : GameObjectScript("go_palehoof_sphere") { }
 
-        
-        struct go_palehoof_sphereAI : public GameObjectAI
+        bool OnGossipHello(Player* /*player*/, GameObject* go) override
         {
-            go_palehoof_sphereAI(GameObject* go) : GameObjectAI(go) { }
+            InstanceScript* instance = go->GetInstanceScript();
 
-            bool OnGossipHello(Player* player, bool isUse) override
+            Creature* pPalehoof = Unit::GetCreature(*go, instance ? instance->GetGuidData(DATA_GORTOK_PALEHOOF) : ObjectGuid::Empty);
+            if (pPalehoof && pPalehoof->IsAlive())
             {
+                go->SetFlag(GAMEOBJECT_FIELD_FLAGS, GO_FLAG_NOT_SELECTABLE);
+                go->SetGoState(GO_STATE_ACTIVE);
 
-                InstanceScript* instance = me->GetInstanceScript();
+                if (InstanceScript* instance = go->GetInstanceScript())
+                    if (instance->GetData(DATA_GORTOK_PALEHOOF_EVENT) == IN_PROGRESS)
+                        return true;
 
-                Creature* pPalehoof = Unit::GetCreature(*me, instance ? instance->GetGuidData(DATA_GORTOK_PALEHOOF) : ObjectGuid::Empty);
-                if (pPalehoof && pPalehoof->IsAlive())
-                {
-                    me->SetFlag(GAMEOBJECT_FIELD_FLAGS, GO_FLAG_NOT_SELECTABLE);
-                    me->SetGoState(GO_STATE_ACTIVE);
-
-                    if (InstanceScript* instance = me->GetInstanceScript())
-                        if (instance->GetData(DATA_GORTOK_PALEHOOF_EVENT) == IN_PROGRESS)
-                            return true;
-
-                    CAST_AI(boss_palehoof::boss_palehoofAI, pPalehoof->AI())->NextPhase();
-                }
-                return true;
-        
+                CAST_AI(boss_palehoof::boss_palehoofAI, pPalehoof->AI())->NextPhase();
             }
-        };
-
-        GameObjectAI* GetAI(GameObject* go) const override
-        {
-            return new go_palehoof_sphereAI(go);
+            return true;
         }
 };
 
