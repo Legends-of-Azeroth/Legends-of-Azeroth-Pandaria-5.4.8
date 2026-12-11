@@ -42,6 +42,8 @@ enum WarriorSpells
     SPELL_WARRIOR_GLYPH_OF_VICTORY_RUSH         = 58382,
     WARRIOR_SPELL_BLOODTHIRST                   = 23881,
     WARRIOR_SPELL_BLOODTHIRST_HEAL              = 117313,
+    WARRIOR_SPELL_BLOODSURGE                    = 46915,
+    WARRIOR_SPELL_BLOODSURGE_EFFECT             = 46916,
     WARRIOR_SPELL_THUNDER_CLAP                  = 6343,
     WARRIOR_SPELL_WEAKENED_BLOWS                = 115798,
     WARRIOR_SPELL_BLOOD_AND_THUNDER             = 84615,
@@ -546,7 +548,11 @@ class spell_warr_bloodthirst : public SpellScriptLoader
             {
                 if (Player* player = GetCaster()->ToPlayer())
                     if (GetHitUnit() && GetHitDamage())
+                    {
                         player->CastSpell(player, WARRIOR_SPELL_BLOODTHIRST_HEAL, true);
+                        if (player->HasAura(WARRIOR_SPELL_BLOODSURGE) && roll_chance(20))
+                            player->CastSpell(player, WARRIOR_SPELL_BLOODSURGE_EFFECT, true);
+                    }
             }
 
             void Register() override
