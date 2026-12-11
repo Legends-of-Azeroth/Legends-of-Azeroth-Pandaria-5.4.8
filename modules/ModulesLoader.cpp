@@ -20,7 +20,9 @@
 
 // Includes list
 void AddSC_mod_exemple();
+#ifdef PLAYERBOTS
 void AddSC_mod_playerbots();
+#endif
 
 
 #include "ModulesLoader.h"
@@ -30,6 +32,8 @@ void AddModulesScripts()
 {
     // Modules
         AddSC_mod_exemple();
+#ifdef PLAYERBOTS
     AddSC_mod_playerbots();
+#endif
 
 }

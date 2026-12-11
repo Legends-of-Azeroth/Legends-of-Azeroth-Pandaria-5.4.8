@@ -42,6 +42,8 @@ enum WarriorSpells
     SPELL_WARRIOR_GLYPH_OF_VICTORY_RUSH         = 58382,
     WARRIOR_SPELL_BLOODTHIRST                   = 23881,
     WARRIOR_SPELL_BLOODTHIRST_HEAL              = 117313,
+    WARRIOR_SPELL_BLOODSURGE                    = 46915,
+    WARRIOR_SPELL_BLOODSURGE_EFFECT             = 46916,
     WARRIOR_SPELL_THUNDER_CLAP                  = 6343,
     WARRIOR_SPELL_WEAKENED_BLOWS                = 115798,
     WARRIOR_SPELL_BLOOD_AND_THUNDER             = 84615,
@@ -109,12 +111,13 @@ enum WarriorSpells
     SPELL_WARRIOR_DEEP_WOUNDS                   = 115767,
     SPELL_WARRIOR_GLYPH_OF_BLOODY_HEALING       = 58369,
     SPELL_WARRIOR_BLOODY_HEALING                = 126665,
-    SPELL_WARRIOR_SWEEPING_STRIKES_EXTRA_ATTACK = 12723,
+    SPELL_WARRIOR_SWEEPING_STRIKES_EXTRA_ATTACK = 26654,
     SPELL_WARRIOR_GLYPH_OF_SWEEPING_STRIKES     = 58384,
     SPELL_WARRIOR_GLYPH_OF_SWEEPING_STRIKES_PROC= 124333,
     SPELL_WARRIOR_SLAM                          = 1464,
     SPELL_WARRIOR_SLAM_PROC                     = 146361,
     SPELL_WARRIOR_GLYPH_OF_THE_BLAZING_TRAIL    = 123779,
+    SPELL_WARRIOR_RETALIATION_DAMAGE            = 22858,
 
     SPELL_WEAKENED_ARMOR                        = 113746,
     SPELL_PHYSICAL_VULNERABILITY                = 81326,
@@ -140,90 +143,57 @@ class spell_warr_victorious_state : public SpellScript
 
 // Called by Heroic Strike - 78 and Cleave - 845
 // Glyph of Hindering Strikes - 58366
-class spell_warr_glyph_of_hindering_strikes : public SpellScriptLoader
+class spell_warr_glyph_of_hindering_strikes : public SpellScript
 {
-    public:
-        spell_warr_glyph_of_hindering_strikes() : SpellScriptLoader("spell_warr_glyph_of_hindering_strikes") { }
+    PrepareSpellScript(spell_warr_glyph_of_hindering_strikes);
 
-        class spell_warr_glyph_of_hindering_strikes_SpellScript : public SpellScript
-        {
-            PrepareSpellScript(spell_warr_glyph_of_hindering_strikes_SpellScript);
+    void HandleOnHit()
+    {
+        if (Player* _player = GetCaster()->ToPlayer())
+            if (Unit* target = GetHitUnit())
+                if (_player->HasAura(WARRIOR_SPELL_GLYPH_OF_HINDERING_STRIKES))
+                    _player->CastSpell(target, WARRIOR_SPELL_SLUGGISH, true);
+    }
 
-            void HandleOnHit()
-            {
-                if (Player* _player = GetCaster()->ToPlayer())
-                    if (Unit* target = GetHitUnit())
-                        if (_player->HasAura(WARRIOR_SPELL_GLYPH_OF_HINDERING_STRIKES))
-                            _player->CastSpell(target, WARRIOR_SPELL_SLUGGISH, true);
-            }
-
-            void Register() override
-            {
-                OnHit += SpellHitFn(spell_warr_glyph_of_hindering_strikes_SpellScript::HandleOnHit);
-            }
-        };
-
-        SpellScript* GetSpellScript() const override
-        {
-            return new spell_warr_glyph_of_hindering_strikes_SpellScript();
-        }
+    void Register() override
+    {
+        OnHit += SpellHitFn(spell_warr_glyph_of_hindering_strikes::HandleOnHit);
+    }
 };
 
 // Stampeding Shout - 122294
-class spell_warr_stampeding_shout : public SpellScriptLoader
+class spell_warr_stampeding_shout : public SpellScript
 {
-    public:
-        spell_warr_stampeding_shout() : SpellScriptLoader("spell_warr_stampeding_shout") { }
+    PrepareSpellScript(spell_warr_stampeding_shout);
 
-        class spell_warr_stampeding_shout_SpellScript : public SpellScript
-        {
-            PrepareSpellScript(spell_warr_stampeding_shout_SpellScript);
+    void HandleOnHit()
+    {
+        if (GetCaster()->ToPlayer())
+            if (Unit* target = GetHitUnit())
+                target->RemoveMovementImpairingAuras();
+    }
 
-            void HandleOnHit()
-            {
-                if (GetCaster()->ToPlayer())
-                    if (Unit* target = GetHitUnit())
-                        target->RemoveMovementImpairingAuras();
-            }
-
-            void Register() override
-            {
-                OnHit += SpellHitFn(spell_warr_stampeding_shout_SpellScript::HandleOnHit);
-            }
-        };
-
-        SpellScript* GetSpellScript() const override
-        {
-            return new spell_warr_stampeding_shout_SpellScript();
-        }
+    void Register() override
+    {
+        OnHit += SpellHitFn(spell_warr_stampeding_shout::HandleOnHit);
+    }
 };
 
 // Shield Block - 2565
-class spell_warr_shield_block : public SpellScriptLoader
+class spell_warr_shield_block : public SpellScript
 {
-    public:
-        spell_warr_shield_block() : SpellScriptLoader("spell_warr_shield_block") { }
+    PrepareSpellScript(spell_warr_shield_block);
 
-        class spell_warr_shield_block_SpellScript : public SpellScript
-        {
-            PrepareSpellScript(spell_warr_shield_block_SpellScript);
+    void HandleOnHit()
+    {
+        if (Player* _player = GetCaster()->ToPlayer())
+            _player->CastSpell(_player, WARRIOR_SPELL_SHIELD_BLOCKC_TRIGGERED, true);
+    }
 
-            void HandleOnHit()
-            {
-                if (Player* _player = GetCaster()->ToPlayer())
-                    _player->CastSpell(_player, WARRIOR_SPELL_SHIELD_BLOCKC_TRIGGERED, true);
-            }
-
-            void Register() override
-            {
-                OnHit += SpellHitFn(spell_warr_shield_block_SpellScript::HandleOnHit);
-            }
-        };
-
-        SpellScript* GetSpellScript() const override
-        {
-            return new spell_warr_shield_block_SpellScript();
-        }
+    void Register() override
+    {
+        OnHit += SpellHitFn(spell_warr_shield_block::HandleOnHit);
+    }
 };
 
 // 107570 - Storm Bolt
@@ -244,32 +214,21 @@ class spell_warr_storm_bolt : public SpellScript
 };
 
 // Storm Bolt damage (145585, 107570)
-class spell_warr_storm_bolt_damage : public SpellScriptLoader
+class spell_warr_storm_bolt_damage : public SpellScript
 {
-    public:
-        spell_warr_storm_bolt_damage() : SpellScriptLoader("spell_warr_storm_bolt_damage") { }
+    PrepareSpellScript(spell_warr_storm_bolt_damage);
 
-        class spell_warr_storm_bolt_damage_SpellScript : public SpellScript
-        {
-            PrepareSpellScript(spell_warr_storm_bolt_damage_SpellScript);
+    void HandleOnHit()
+    {
+        if (Unit* unitTarget = GetHitUnit())
+            if (unitTarget->GetTypeId() != TYPEID_PLAYER && unitTarget->IsImmunedToSpellEffect(sSpellMgr->GetSpellInfo(WARRIOR_SPELL_STORM_BOLT_STUN), 0))
+                SetHitDamage(GetHitDamage() * 4);
+    }
 
-            void HandleOnHit()
-            {
-                if (Unit* unitTarget = GetHitUnit())
-                    if (unitTarget->GetTypeId() != TYPEID_PLAYER && unitTarget->IsImmunedToSpellEffect(sSpellMgr->GetSpellInfo(WARRIOR_SPELL_STORM_BOLT_STUN), 0))
-                        SetHitDamage(GetHitDamage() * 4);
-            }
-
-            void Register() override
-            {
-                OnHit += SpellHitFn(spell_warr_storm_bolt_damage_SpellScript::HandleOnHit);
-            }
-        };
-
-        SpellScript* GetSpellScript() const override
-        {
-            return new spell_warr_storm_bolt_damage_SpellScript();
-        }
+    void Register() override
+    {
+        OnHit += SpellHitFn(spell_warr_storm_bolt_damage::HandleOnHit);
+    }
 };
 
 class UnitAuraTypeCheck
@@ -292,205 +251,148 @@ private:
 };
 
 // Staggering Shout - 107566
-class spell_warr_staggering_shout : public SpellScriptLoader
+class spell_warr_staggering_shout : public SpellScript
 {
-    public:
-        spell_warr_staggering_shout() : SpellScriptLoader("spell_warr_staggering_shout") { }
+    PrepareSpellScript(spell_warr_staggering_shout);
 
-        class spell_warr_staggering_shout_SpellScript : public SpellScript
-        {
-            PrepareSpellScript(spell_warr_staggering_shout_SpellScript);
+    void RemoveInvalidTargets(std::list<WorldObject*>& targets)
+    {
+        targets.remove_if(UnitAuraTypeCheck(false, SPELL_AURA_MOD_DECREASE_SPEED));
+    }
 
-            void RemoveInvalidTargets(std::list<WorldObject*>& targets)
-            {
-                targets.remove_if(UnitAuraTypeCheck(false, SPELL_AURA_MOD_DECREASE_SPEED));
-            }
-
-            void Register() override
-            {
-                OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_warr_staggering_shout_SpellScript::RemoveInvalidTargets, EFFECT_0, TARGET_UNIT_SRC_AREA_ENEMY);
-            }
-        };
-
-        SpellScript* GetSpellScript() const override
-        {
-            return new spell_warr_staggering_shout_SpellScript();
-        }
+    void Register() override
+    {
+        OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_warr_staggering_shout::RemoveInvalidTargets, EFFECT_0, TARGET_UNIT_SRC_AREA_ENEMY);
+    }
 };
 
 // Unbridled Wrath - 143268
-class spell_warr_unbridled_wrath : public SpellScriptLoader
+class spell_warr_unbridled_wrath : public AuraScript
 {
-    public:
-        spell_warr_unbridled_wrath() : SpellScriptLoader("spell_warr_unbridled_wrath") { }
+    PrepareAuraScript(spell_warr_unbridled_wrath);
 
-        class spell_warr_unbridled_wrath_AuraScript : public AuraScript
-        {
-            PrepareAuraScript(spell_warr_unbridled_wrath_AuraScript);
+    bool checkProc(ProcEventInfo& eventInfo)
+    {
+        if (Unit* caster = GetCaster())
+            if (caster->HasSpell(143268) && (caster->HasFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_STUNNED) || caster->HasAuraType(SPELL_AURA_MOD_ROOT)))
+                return true;
 
-            bool checkProc(ProcEventInfo& eventInfo)
-            {
-                if (Unit* caster = GetCaster())
-                    if (caster->HasSpell(143268) && (caster->HasFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_STUNNED) || caster->HasAuraType(SPELL_AURA_MOD_ROOT)))
-                        return true;
+        return false;
+    }
 
-                return false;
-            }
+    void onProc(AuraEffect const* /*aurEff*/, ProcEventInfo& eventInfo)
+    {
+        PreventDefaultAction();
+        eventInfo.GetActionTarget()->CastSpell(eventInfo.GetActionTarget(), WARRIOR_SPELL_UNBRIDLED_WRATH_REGEN, true);
+    }
 
-            void onProc(AuraEffect const* /*aurEff*/, ProcEventInfo& eventInfo)
-            {
-                PreventDefaultAction();
-                eventInfo.GetActionTarget()->CastSpell(eventInfo.GetActionTarget(), WARRIOR_SPELL_UNBRIDLED_WRATH_REGEN, true);
-            }
-
-            void Register() override
-            {
-                DoCheckProc += AuraCheckProcFn(spell_warr_unbridled_wrath_AuraScript::checkProc);
-                OnEffectProc += AuraEffectProcFn(spell_warr_unbridled_wrath_AuraScript::onProc, EFFECT_0, SPELL_AURA_DUMMY);
-            }
-        };
-
-        AuraScript* GetAuraScript() const override
-        {
-            return new spell_warr_unbridled_wrath_AuraScript();
-        }
+    void Register() override
+    {
+        DoCheckProc += AuraCheckProcFn(spell_warr_unbridled_wrath::checkProc);
+        OnEffectProc += AuraEffectProcFn(spell_warr_unbridled_wrath::onProc, EFFECT_0, SPELL_AURA_DUMMY);
+    }
 };
 
 // Berserker Rage - 18499
-class spell_warr_berserker_rage : public SpellScriptLoader
+class spell_warr_berserker_rage : public SpellScript
 {
-    public:
-        spell_warr_berserker_rage() : SpellScriptLoader("spell_warr_berserker_rage") { }
+    PrepareSpellScript(spell_warr_berserker_rage);
 
-        class spell_warr_berserker_rage_SpellScript : public SpellScript
-        {
-            PrepareSpellScript(spell_warr_berserker_rage_SpellScript);
+    void HandleAfterCast()
+    {
+        Unit* caster = GetCaster();
+        if (!caster)
+            return;
 
-            void HandleOnHit()
-            {
-                GetCaster()->CastSpell(GetCaster(), WARRIOR_SPELL_ENRAGE, true);
-            }
+        caster->CastSpell(caster, WARRIOR_SPELL_ENRAGE, true);
 
-            void Register() override
-            {
-                OnHit += SpellHitFn(spell_warr_berserker_rage_SpellScript::HandleOnHit);
-            }
-        };
+        // Becoming Enraged enables Raging Blow (MoP Fury)
+        if (Player* player = caster->ToPlayer())
+            if (player->GetTalentSpecialization() == SPEC_WARRIOR_FURY && player->GetLevel() >= 30)
+                player->CastSpell(player, SPELL_WARRIOR_RAGING_BLOW_ENABLER, true);
+    }
 
-        SpellScript* GetSpellScript() const override
-        {
-            return new spell_warr_berserker_rage_SpellScript();
-        }
+    void Register() override
+    {
+        AfterCast += SpellCastFn(spell_warr_berserker_rage::HandleAfterCast);
+    }
 };
 
 // Mocking Banner - 114192
-class spell_warr_mocking_banner : public SpellScriptLoader
+class spell_warr_mocking_banner : public AuraScript
 {
-    public:
-        spell_warr_mocking_banner() : SpellScriptLoader("spell_warr_mocking_banner") { }
+    PrepareAuraScript(spell_warr_mocking_banner);
 
-        class spell_warr_mocking_banner_AuraScript : public AuraScript
+    void OnTick(AuraEffect const* /*aurEff*/)
+    {
+        if (Player* player = GetTarget()->ToPlayer())
         {
-            PrepareAuraScript(spell_warr_mocking_banner_AuraScript);
+            std::list<Creature*> bannerList;
+            std::list<Creature*> tempList;
 
-            void OnTick(AuraEffect const* /*aurEff*/)
+            GetTarget()->GetCreatureListWithEntryInGrid(tempList, WARRIOR_NPC_MOCKING_BANNER, 30.0f);
+
+            bannerList = tempList;
+
+            // Remove other players banners
+            for (auto itr : tempList)
             {
-                if (Player* player = GetTarget()->ToPlayer())
-                {
-                    std::list<Creature*> bannerList;
-                    std::list<Creature*> tempList;
+                Unit* owner = itr->GetOwner();
+                if (owner && owner == player && itr->IsSummon())
+                    continue;
 
-                    GetTarget()->GetCreatureListWithEntryInGrid(tempList, WARRIOR_NPC_MOCKING_BANNER, 30.0f);
-
-                    bannerList = tempList;
-
-                    // Remove other players banners
-                    for (auto itr : tempList)
-                    {
-                        Unit* owner = itr->GetOwner();
-                        if (owner && owner == player && itr->IsSummon())
-                            continue;
-
-                        bannerList.remove(itr);
-                    }
-
-                    for (auto itr : bannerList)
-                        player->CastSpell(itr, WARRIOR_SPELL_MOCKING_BANNER_TAUNT, true);
-                }
+                bannerList.remove(itr);
             }
 
-            void Register() override
-            {
-                OnEffectPeriodic += AuraEffectPeriodicFn(spell_warr_mocking_banner_AuraScript::OnTick, EFFECT_1, SPELL_AURA_PERIODIC_DUMMY);
-            }
-        };
-
-        AuraScript* GetAuraScript() const override
-        {
-            return new spell_warr_mocking_banner_AuraScript();
+            for (auto itr : bannerList)
+                player->CastSpell(itr, WARRIOR_SPELL_MOCKING_BANNER_TAUNT, true);
         }
+    }
+
+    void Register() override
+    {
+        OnEffectPeriodic += AuraEffectPeriodicFn(spell_warr_mocking_banner::OnTick, EFFECT_1, SPELL_AURA_PERIODIC_DUMMY);
+    }
 };
 
 // Mortal strike - 12294
-class spell_warr_mortal_strike : public SpellScriptLoader
+class spell_warr_mortal_strike : public AuraScript
 {
-    public:
-        spell_warr_mortal_strike() : SpellScriptLoader("spell_warr_mortal_strike") { }
+    PrepareAuraScript(spell_warr_mortal_strike)
 
-        class spell_warr_mortal_strike_AuraScript : public AuraScript
-        {
-            PrepareAuraScript(spell_warr_mortal_strike_AuraScript)
+    enum
+    {
+        GLYPH_OF_MORTAL_STRIKE  = 58368
+    };
 
-            enum
-            {
-                GLYPH_OF_MORTAL_STRIKE  = 58368
-            };
+    void HandleInitEffects(uint32& effectMask)
+    {
+        auto const caster = GetCaster();
+        if (!caster || !caster->HasAura(GLYPH_OF_MORTAL_STRIKE))
+            effectMask &= ~(1 << EFFECT_4);
+    }
 
-            void HandleInitEffects(uint32& effectMask)
-            {
-                auto const caster = GetCaster();
-                if (!caster || !caster->HasAura(GLYPH_OF_MORTAL_STRIKE))
-                    effectMask &= ~(1 << EFFECT_4);
-            }
-
-            void Register() override
-            {
-                OnInitEffects += AuraInitEffectsFn(spell_warr_mortal_strike_AuraScript::HandleInitEffects);
-            }
-        };
-
-        AuraScript* GetAuraScript() const override
-        {
-            return new spell_warr_mortal_strike_AuraScript();
-        }
+    void Register() override
+    {
+        OnInitEffects += AuraInitEffectsFn(spell_warr_mortal_strike::HandleInitEffects);
+    }
 };
 
 // Rallying cry - 97462
-class spell_warr_rallying_cry : public SpellScriptLoader
+class spell_warr_rallying_cry : public SpellScript
 {
-    public:
-        spell_warr_rallying_cry() : SpellScriptLoader("spell_warr_rallying_cry") { }
+    PrepareSpellScript(spell_warr_rallying_cry);
 
-        class spell_warr_rallying_cry_SpellScript : public SpellScript
-        {
-            PrepareSpellScript(spell_warr_rallying_cry_SpellScript);
+    void HandleDummy(SpellEffIndex /*effIndex*/)
+    {
+        int32 basePoints0 = int32(GetHitUnit()->CountPctFromMaxHealth(GetEffectValue()));
+        GetCaster()->CastCustomSpell(GetHitUnit(), WARRIOR_SPELL_RALLYING_CRY, &basePoints0, NULL, NULL, true);
+    }
 
-            void HandleDummy(SpellEffIndex /*effIndex*/)
-            {
-                int32 basePoints0 = int32(GetHitUnit()->CountPctFromMaxHealth(GetEffectValue()));
-                GetCaster()->CastCustomSpell(GetHitUnit(), WARRIOR_SPELL_RALLYING_CRY, &basePoints0, NULL, NULL, true);
-            }
-
-            void Register() override
-            {
-                OnEffectHitTarget += SpellEffectFn(spell_warr_rallying_cry_SpellScript::HandleDummy, EFFECT_0, SPELL_EFFECT_DUMMY);
-            }
-        };
-
-        SpellScript* GetSpellScript() const override
-        {
-            return new spell_warr_rallying_cry_SpellScript();
-        }
+    void Register() override
+    {
+        OnEffectHitTarget += SpellEffectFn(spell_warr_rallying_cry::HandleDummy, EFFECT_0, SPELL_EFFECT_DUMMY);
+    }
 };
 
 // 46968 - Shockwave
@@ -526,106 +428,77 @@ class spell_warr_shockwave : public SpellScript
 };
 
 // Bloodthirst - 23881
-class spell_warr_bloodthirst : public SpellScriptLoader
+class spell_warr_bloodthirst : public SpellScript
 {
-    public:
-        spell_warr_bloodthirst() : SpellScriptLoader("spell_warr_bloodthirst") { }
+    PrepareSpellScript(spell_warr_bloodthirst);
 
-        class spell_warr_bloodthirst_SpellScript : public SpellScript
-        {
-            PrepareSpellScript(spell_warr_bloodthirst_SpellScript);
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        if (!sSpellMgr->GetSpellInfo(WARRIOR_SPELL_BLOODTHIRST))
+            return false;
+        return true;
+    }
 
-            bool Validate(SpellInfo const* /*spellInfo*/) override
+    void HandleOnHit()
+    {
+        if (Player* player = GetCaster()->ToPlayer())
+            if (GetHitUnit() && GetHitDamage())
             {
-                if (!sSpellMgr->GetSpellInfo(WARRIOR_SPELL_BLOODTHIRST))
-                    return false;
-                return true;
+                player->CastSpell(player, WARRIOR_SPELL_BLOODTHIRST_HEAL, true);
+                if (player->HasAura(WARRIOR_SPELL_BLOODSURGE) && roll_chance(20))
+                    player->CastSpell(player, WARRIOR_SPELL_BLOODSURGE_EFFECT, true);
             }
+    }
 
-            void HandleOnHit()
-            {
-                if (Player* player = GetCaster()->ToPlayer())
-                    if (GetHitUnit() && GetHitDamage())
-                        player->CastSpell(player, WARRIOR_SPELL_BLOODTHIRST_HEAL, true);
-            }
-
-            void Register() override
-            {
-                OnHit += SpellHitFn(spell_warr_bloodthirst_SpellScript::HandleOnHit);
-            }
-        };
-
-        SpellScript* GetSpellScript() const override
-        {
-            return new spell_warr_bloodthirst_SpellScript();
-        }
+    void Register() override
+    {
+        OnHit += SpellHitFn(spell_warr_bloodthirst::HandleOnHit);
+    }
 };
 
-class spell_warr_last_stand : public SpellScriptLoader
+class spell_warr_last_stand : public SpellScript
 {
-    public:
-        spell_warr_last_stand() : SpellScriptLoader("spell_warr_last_stand") { }
+    PrepareSpellScript(spell_warr_last_stand);
 
-        class spell_warr_last_stand_SpellScript : public SpellScript
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        if (!sSpellMgr->GetSpellInfo(WARRIOR_SPELL_LAST_STAND_TRIGGERED))
+            return false;
+        return true;
+    }
+
+    void HandleDummy(SpellEffIndex /*effIndex*/)
+    {
+        if (Unit* caster = GetCaster())
         {
-            PrepareSpellScript(spell_warr_last_stand_SpellScript);
-
-            bool Validate(SpellInfo const* /*spellInfo*/) override
-            {
-                if (!sSpellMgr->GetSpellInfo(WARRIOR_SPELL_LAST_STAND_TRIGGERED))
-                    return false;
-                return true;
-            }
-
-            void HandleDummy(SpellEffIndex /*effIndex*/)
-            {
-                if (Unit* caster = GetCaster())
-                {
-                    int32 healthModSpellBasePoints0 = int32(caster->CountPctFromMaxHealth(30));
-                    caster->CastCustomSpell(caster, WARRIOR_SPELL_LAST_STAND_TRIGGERED, &healthModSpellBasePoints0, NULL, NULL, true, NULL);
-                }
-            }
-
-            void Register() override
-            {
-                // add dummy effect spell handler to Last Stand
-                OnEffectHit += SpellEffectFn(spell_warr_last_stand_SpellScript::HandleDummy, EFFECT_0, SPELL_EFFECT_DUMMY);
-            }
-        };
-
-        SpellScript* GetSpellScript() const override
-        {
-            return new spell_warr_last_stand_SpellScript();
+            int32 healthModSpellBasePoints0 = int32(caster->CountPctFromMaxHealth(30));
+            caster->CastCustomSpell(caster, WARRIOR_SPELL_LAST_STAND_TRIGGERED, &healthModSpellBasePoints0, NULL, NULL, true, NULL);
         }
+    }
+
+    void Register() override
+    {
+        // add dummy effect spell handler to Last Stand
+        OnEffectHit += SpellEffectFn(spell_warr_last_stand::HandleDummy, EFFECT_0, SPELL_EFFECT_DUMMY);
+    }
 };
 
 // Thunder Clap - 6343
-class spell_warr_thunder_clap : public SpellScriptLoader
+class spell_warr_thunder_clap : public SpellScript
 {
-    public:
-        spell_warr_thunder_clap() : SpellScriptLoader("spell_warr_thunder_clap") { }
+    PrepareSpellScript(spell_warr_thunder_clap);
 
-        class spell_warr_thunder_clap_SpellScript : public SpellScript
-        {
-            PrepareSpellScript(spell_warr_thunder_clap_SpellScript);
+    void HandleOnHit()
+    {
+        if (Player* _player = GetCaster()->ToPlayer())
+            if (Unit* target = GetHitUnit())
+                _player->CastSpell(target, WARRIOR_SPELL_WEAKENED_BLOWS, true);
+    }
 
-            void HandleOnHit()
-            {
-                if (Player* _player = GetCaster()->ToPlayer())
-                    if (Unit* target = GetHitUnit())
-                        _player->CastSpell(target, WARRIOR_SPELL_WEAKENED_BLOWS, true);
-            }
-
-            void Register() override
-            {
-                OnHit += SpellHitFn(spell_warr_thunder_clap_SpellScript::HandleOnHit);
-            }
-        };
-
-        SpellScript* GetSpellScript() const override
-        {
-            return new spell_warr_thunder_clap_SpellScript();
-        }
+    void Register() override
+    {
+        OnHit += SpellHitFn(spell_warr_thunder_clap::HandleOnHit);
+    }
 };
 
 // 100 - Charge
@@ -672,169 +545,118 @@ class spell_warr_charge : public SpellScript
 };
 
 // 145674 - Riposte
-class spell_warr_riposte : public SpellScriptLoader
+class spell_warr_riposte : public AuraScript
 {
-    public:
-        spell_warr_riposte() : SpellScriptLoader("spell_warr_riposte") { }
+    PrepareAuraScript(spell_warr_riposte)
 
-        class spell_warr_riposte_AuraScript : public AuraScript
+    void calculateAmount(AuraEffect const* , float& amount, bool& canBeRecalculated)
+    {
+        canBeRecalculated = false;
+
+        Unit* const caster = GetCaster();
+        if (!caster)
+            return;
+
+        if (Player* player = caster->ToPlayer())
         {
-            PrepareAuraScript(spell_warr_riposte_AuraScript)
-
-            void calculateAmount(AuraEffect const* , float& amount, bool& canBeRecalculated)
-            {
-                canBeRecalculated = false;
-
-                Unit* const caster = GetCaster();
-                if (!caster)
-                    return;
-
-                if (Player* player = caster->ToPlayer())
-                {
-                    uint32 rating = player->GetUInt32Value(PLAYER_FIELD_COMBAT_RATINGS + CR_PARRY);
-                    rating += player->GetUInt32Value(PLAYER_FIELD_COMBAT_RATINGS + CR_DODGE);
-                    amount = CalculatePct(rating, 75);
-                }
-            }
-
-            void Register() override
-            {
-                DoEffectCalcAmount += AuraEffectCalcAmountFn(spell_warr_riposte_AuraScript::calculateAmount, EFFECT_0, SPELL_AURA_MOD_RATING);
-            }
-        };
-
-        AuraScript* GetAuraScript() const override
-        {
-            return new spell_warr_riposte_AuraScript();
+            uint32 rating = player->GetUInt32Value(PLAYER_FIELD_COMBAT_RATINGS + CR_PARRY);
+            rating += player->GetUInt32Value(PLAYER_FIELD_COMBAT_RATINGS + CR_DODGE);
+            amount = CalculatePct(rating, 75);
         }
+    }
+
+    void Register() override
+    {
+        DoEffectCalcAmount += AuraEffectCalcAmountFn(spell_warr_riposte::calculateAmount, EFFECT_0, SPELL_AURA_MOD_RATING);
+    }
 };
 
 // Called by Revenge and Shield Slam - preventing rage gain bonus if not in Defensive Stance
-class spell_warr_revenge_shield_slam : public SpellScriptLoader
+class spell_warr_revenge_shield_slam : public SpellScript
 {
-    public:
-        spell_warr_revenge_shield_slam() : SpellScriptLoader("spell_warr_revenge_shield_slam") { }
+    PrepareSpellScript(spell_warr_revenge_shield_slam);
 
-        class spell_warr_revenge_shield_slam_SpellScript : public SpellScript
-        {
-            PrepareSpellScript(spell_warr_revenge_shield_slam_SpellScript);
+    void HandleCast(SpellEffIndex effIndex)
+    {
+        if (!GetCaster()->HasAura(WARRIOR_SPELL_DEFENSIVE_STANCE))
+            PreventHitEffect(effIndex);
+    }
 
-            void HandleCast(SpellEffIndex effIndex)
-            {
-                if (!GetCaster()->HasAura(WARRIOR_SPELL_DEFENSIVE_STANCE))
-                    PreventHitEffect(effIndex);
-            }
-
-            void Register() override
-            {
-                OnEffectHitTarget += SpellEffectFn(spell_warr_revenge_shield_slam_SpellScript::HandleCast, EFFECT_ALL, SPELL_EFFECT_ENERGIZE);
-            }
-        };
-
-        SpellScript* GetSpellScript() const override
-        {
-            return new spell_warr_revenge_shield_slam_SpellScript();
-        }
+    void Register() override
+    {
+        OnEffectHitTarget += SpellEffectFn(spell_warr_revenge_shield_slam::HandleCast, EFFECT_ALL, SPELL_EFFECT_ENERGIZE);
+    }
 };
 
 // 7384 - Overpower
-class spell_warr_overpower : public SpellScriptLoader
+class spell_warr_overpower : public SpellScript
 {
-    public:
-        spell_warr_overpower() : SpellScriptLoader("spell_warr_overpower") { }
+    PrepareSpellScript(spell_warr_overpower);
 
-        class spell_warr_overpower_SpellScript : public SpellScript
-        {
-            PrepareSpellScript(spell_warr_overpower_SpellScript);
+    enum
+    {
+        MORTAL_STRIKE           = 12294
+    };
 
-            enum
-            {
-                MORTAL_STRIKE           = 12294
-            };
+    void HandleCast(SpellEffIndex effIndex)
+    {
+        Player* player = GetCaster()->ToPlayer();
+        if (!player)
+            return;
 
-            void HandleCast(SpellEffIndex effIndex)
-            {
-                Player* player = GetCaster()->ToPlayer();
-                if (!player)
-                    return;
+        // Overpower is activated by Taste for Blood: consume one stack
+        if (Aura* taste = player->GetAura(SPELL_WARR_TASTE_FOR_BLOOD_EFFECT))
+            taste->ModStackAmount(-1);
 
-                // Reduce Mortal Strike cooldown by 0.5 sec
-                if (player->HasSpellCooldown(MORTAL_STRIKE))
-                    player->ModifySpellCooldown(MORTAL_STRIKE, -500);
-            }
+        // Reduce Mortal Strike cooldown by 0.5 sec
+        if (player->HasSpellCooldown(MORTAL_STRIKE))
+            player->ModifySpellCooldown(MORTAL_STRIKE, -500);
+    }
 
-            void Register() override
-            {
-                OnEffectHitTarget += SpellEffectFn(spell_warr_overpower_SpellScript::HandleCast, EFFECT_0, SPELL_EFFECT_WEAPON_PERCENT_DAMAGE);
-            }
-        };
-
-        SpellScript* GetSpellScript() const override
-        {
-            return new spell_warr_overpower_SpellScript();
-        }
+    void Register() override
+    {
+        OnEffectHitTarget += SpellEffectFn(spell_warr_overpower::HandleCast, EFFECT_0, SPELL_EFFECT_WEAPON_PERCENT_DAMAGE);
+    }
 };
 
-class spell_warr_unshackled_fury : public SpellScriptLoader
+class spell_warr_unshackled_fury : public AuraScript
 {
-    public:
-        spell_warr_unshackled_fury() : SpellScriptLoader("spell_warr_unshackled_fury") { }
+    PrepareAuraScript(spell_warr_unshackled_fury);
 
-        class spell_warr_unshackled_fury_AuraScript : public AuraScript
-        {
-            PrepareAuraScript(spell_warr_unshackled_fury_AuraScript);
+    void CalculateAmount(const AuraEffect* /*aurEff*/, float& amount, bool& /*canBeRecalculated*/)
+    {
+        if (Unit* caster = GetCaster())
+            if (!caster->HasAuraState(AURA_STATE_ENRAGE))
+                amount = 0;
+    }
 
-            void CalculateAmount(const AuraEffect* /*aurEff*/, float& amount, bool& /*canBeRecalculated*/)
-            {
-                if (Unit* caster = GetCaster())
-                    if (!caster->HasAuraState(AURA_STATE_ENRAGE))
-                        amount = 0;
-            }
-
-            void Register() override
-            {
-                DoEffectCalcAmount += AuraEffectCalcAmountFn(spell_warr_unshackled_fury_AuraScript::CalculateAmount, EFFECT_0, SPELL_AURA_MOD_DAMAGE_PERCENT_DONE);
-            }
-        };
-
-        AuraScript* GetAuraScript() const override
-        {
-            return new spell_warr_unshackled_fury_AuraScript();
-        }
+    void Register() override
+    {
+        DoEffectCalcAmount += AuraEffectCalcAmountFn(spell_warr_unshackled_fury::CalculateAmount, EFFECT_0, SPELL_AURA_MOD_DAMAGE_PERCENT_DONE);
+    }
 };
 
-class spell_warr_glyph_of_burning_anger : public SpellScriptLoader
+class spell_warr_glyph_of_burning_anger : public SpellScript
 {
-    public: 
-        spell_warr_glyph_of_burning_anger() : SpellScriptLoader("spell_warr_glyph_of_burning_anger") { }
+    PrepareSpellScript(spell_warr_glyph_of_burning_anger);
 
-        class spell_warr_glyph_of_burning_anger_SpellScript : public SpellScript
-        {
-            PrepareSpellScript(spell_warr_glyph_of_burning_anger_SpellScript);
+    enum
+    {
+        SPELL_WARRIOR_GLYPH_OF_BURNING_ANGER = 115946,
+        SPELL_WARRIOR_BURNING_ANGER_VISUAL = 115993
+    };
 
-            enum
-            {
-                SPELL_WARRIOR_GLYPH_OF_BURNING_ANGER = 115946,
-                SPELL_WARRIOR_BURNING_ANGER_VISUAL = 115993
-            };
+    void HandleBurning(SpellEffIndex /*effIndex*/)
+    {
+        if (auto caster = GetCaster())
+            if (caster->HasAura(SPELL_WARRIOR_GLYPH_OF_BURNING_ANGER))
+                caster->CastSpell(GetHitUnit(), SPELL_WARRIOR_BURNING_ANGER_VISUAL, true);
+    }
 
-            void HandleBurning(SpellEffIndex /*effIndex*/)
-            {
-                if (auto caster = GetCaster())
-                    if (caster->HasAura(SPELL_WARRIOR_GLYPH_OF_BURNING_ANGER))
-                        caster->CastSpell(GetHitUnit(), SPELL_WARRIOR_BURNING_ANGER_VISUAL, true);
-            }
-
-            void Register() override
-            {
-                OnEffectHitTarget += SpellEffectFn(spell_warr_glyph_of_burning_anger_SpellScript::HandleBurning, EFFECT_0, SPELL_EFFECT_ENERGIZE);
-            }
-        };
-
-        SpellScript* GetSpellScript() const override
-        {
-            return new spell_warr_glyph_of_burning_anger_SpellScript();
-        }
+    void Register() override
+    {
+        OnEffectHitTarget += SpellEffectFn(spell_warr_glyph_of_burning_anger::HandleBurning, EFFECT_0, SPELL_EFFECT_ENERGIZE);
+    }
 };
 
 // 56636 - Taste for Blood
@@ -923,6 +745,9 @@ class spell_warr_strikes_of_opportunity : public AuraScript
 
     void HandleProc(AuraEffect const* mastery, ProcEventInfo& eventInfo)
     {
+        if (eventInfo.GetHitMask() & PROC_EX_INTERNAL_DOT)
+            return;
+
         if (eventInfo.GetSpellInfo())
         {
             if (!eventInfo.TriggeredBySpell())  // Dots
@@ -932,7 +757,10 @@ class spell_warr_strikes_of_opportunity : public AuraScript
                 return;
 
             SpellInfo const* procSpell = eventInfo.TriggeredBySpell()->GetSpellInfo();
-            if (procSpell->SpellFamilyName != SPELLFAMILY_WARRIOR ||
+            if (procSpell->Id == SPELL_WARR_OPPORTUNITY_STRIKE)
+                return;
+
+            if (procSpell->SpellFamilyName != SPELLFAMILY_WARRIOR || procSpell->IsAffectingArea() ||
                 procSpell->SpellFamilyFlags & mastery->GetSpellEffectInfo().SpellClassMask) // Where are non damage spells and Deep Wounds.
                 return;
         }
@@ -949,6 +777,35 @@ class spell_warr_strikes_of_opportunity : public AuraScript
     void Register() override
     {
         OnEffectProc += AuraEffectProcFn(spell_warr_strikes_of_opportunity::HandleProc, EFFECT_0, SPELL_AURA_DUMMY);
+    }
+};
+
+// 22857 - Retaliation
+// MoP: counterattack melee attackers in front; attacks from behind do not trigger.
+class spell_warr_retaliation : public AuraScript
+{
+    PrepareAuraScript(spell_warr_retaliation);
+
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return sSpellMgr->GetSpellInfo(SPELL_WARRIOR_RETALIATION_DAMAGE);
+    }
+
+    bool CheckProc(ProcEventInfo& eventInfo)
+    {
+        return GetUnitOwner()->isInFront(eventInfo.GetProcTarget(), M_PI);
+    }
+
+    void HandleProc(AuraEffect const* aurEff, ProcEventInfo& eventInfo)
+    {
+        PreventDefaultAction();
+        GetUnitOwner()->CastSpell(eventInfo.GetProcTarget(), SPELL_WARRIOR_RETALIATION_DAMAGE, true, nullptr, aurEff);
+    }
+
+    void Register() override
+    {
+        DoCheckProc += AuraCheckProcFn(spell_warr_retaliation::CheckProc);
+        OnEffectProc += AuraEffectProcFn(spell_warr_retaliation::HandleProc, EFFECT_0, SPELL_AURA_PROC_TRIGGER_SPELL);
     }
 };
 
@@ -1265,24 +1122,6 @@ class spell_warr_heroic_leap_landing_arua : public AuraScript
     }
 };
 
-// 12880 - Enrage
-class spell_warr_enrage_raging_blow : public SpellScript
-{
-    PrepareSpellScript(spell_warr_enrage_raging_blow);
-
-    void HandleHit()
-    {
-        if (Player* warrior = GetCaster()->ToPlayer())
-            if (warrior->GetTalentSpecialization() == SPEC_WARRIOR_FURY && warrior->GetLevel() >= 30)
-                warrior->CastSpell(warrior, SPELL_WARRIOR_RAGING_BLOW_ENABLER, true);
-    }
-
-    void Register() override
-    {
-        AfterHit += SpellHitFn(spell_warr_enrage_raging_blow::HandleHit);
-    }
-};
-
 // 85288 - Raging Blow
 class spell_warr_raging_blow : public SpellScript
 {
@@ -1306,6 +1145,23 @@ class spell_warr_raging_blow : public SpellScript
         OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_warr_raging_blow::FilterTargets, EFFECT_0, TARGET_UNIT_TARGET_ENEMY);
         OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_warr_raging_blow::FilterTargets, EFFECT_1, TARGET_UNIT_TARGET_ENEMY);
         AfterHit += SpellHitFn(spell_warr_raging_blow::HandleHit);
+    }
+};
+
+// 146361 - Slam (Sweeping Strikes cleave)
+class spell_warr_slam_cleave : public SpellScript
+{
+    PrepareSpellScript(spell_warr_slam_cleave);
+
+    void FilterTargets(std::list<WorldObject*>& targets)
+    {
+        // The main target is already hit by the base Slam; exclude it from the cleave
+        targets.remove_if([=](WorldObject const* target) { return target == GetExplTargetWorldObject(); });
+    }
+
+    void Register() override
+    {
+        OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_warr_slam_cleave::FilterTargets, EFFECT_0, TARGET_UNIT_DEST_AREA_ENEMY);
     }
 };
 
@@ -2049,72 +1905,73 @@ class spell_warr_glyph_of_blazing_trail : public SpellScript
 
 void AddSC_warrior_spell_scripts()
 {
-    new spell_script<spell_warr_victorious_state>("spell_warr_victorious_state");
-    new spell_warr_glyph_of_hindering_strikes();
-    new spell_warr_stampeding_shout();
-    new spell_warr_shield_block();
-    new spell_script<spell_warr_storm_bolt>("spell_warr_storm_bolt");
-    new spell_warr_staggering_shout();
-    new spell_warr_unbridled_wrath();
-    new spell_warr_berserker_rage();
-    new spell_warr_mocking_banner();
-    new spell_warr_mortal_strike();
-    new spell_warr_rallying_cry();
-    new spell_script<spell_warr_shockwave>("spell_warr_shockwave");
-    new spell_warr_bloodthirst();
-    new spell_warr_last_stand();
-    new spell_warr_thunder_clap();
-    new spell_script<spell_warr_charge>("spell_warr_charge");
-    new spell_warr_riposte();
-    new spell_warr_revenge_shield_slam();
-    new spell_warr_overpower();
-    new spell_warr_unshackled_fury();
-    new spell_warr_storm_bolt_damage();
-    new spell_warr_glyph_of_burning_anger();
-    new aura_script<spell_warr_taste_for_blood>("spell_warr_taste_for_blood");
-    new aura_script<spell_warr_taste_for_blood_effect>("spell_warr_taste_for_blood_effect");
-    new spell_script<spell_warr_revenge>("spell_warr_revenge");
-    new aura_script<spell_warr_strikes_of_opportunity>("spell_warr_strikes_of_opportunity");
-    new aura_script<spell_warr_bloodbath>("spell_warr_bloodbath");
-    new aura_script<spell_warr_sudden_death>("spell_warr_sudden_death");
-    new spell_script<spell_warr_victory_rush>("spell_warr_victory_rush");
-    new spell_script<spell_warr_victory_rush_heal>("spell_warr_victory_rush_heal");
-    new spell_script<spell_warr_impending_victory>("spell_warr_impending_victory");
-    new spell_script<spell_warr_intervene>("spell_warr_intervene");
-    new aura_script<spell_warr_sword_and_board>("spell_warr_sword_and_board");
-    new spell_script<spell_warr_sword_and_board_buff>("spell_warr_sword_and_board_buff");
-    new spell_script<spell_warr_dragon_roar>("spell_warr_dragon_roar");
-    new spell_script<spell_warr_heroic_leap>("spell_warr_heroic_leap");
-    new spell_script<spell_warr_heroic_leap_damage>("spell_warr_heroic_leap_damage");
-    new aura_script<spell_warr_heroic_leap_landing_arua>("spell_warr_heroic_leap_landing_arua");
-    new spell_script<spell_warr_enrage_raging_blow>("spell_warr_enrage_raging_blow");
-    new spell_script<spell_warr_raging_blow>("spell_warr_raging_blow");
-    new aura_script<spell_warr_second_wind>("spell_warr_second_wind");
-    new aura_script<spell_warr_second_wind_regen>("spell_warr_second_wind_regen");
-    new spell_script<spell_warr_shield_slam>("spell_warr_shield_slam");
-    new spell_script<spell_warr_shattering_throw>("spell_warr_shattering_throw");
-    new spell_script<spell_warr_colossus_smash>("spell_warr_colossus_smash");
-    new spell_script<spell_warr_glyph_of_die_by_the_sword>("spell_warr_glyph_of_die_by_the_sword");
-    new spell_script<spell_warr_heroic_strike_one_hand>("spell_warr_heroic_strike_one_hand");
-    new aura_script<spell_warr_meat_cleaver>("spell_warr_meat_cleaver");
-    new spell_script<spell_warr_intimidating_shout>("spell_warr_intimidating_shout");
-    new aura_script<spell_warr_glyph_of_rude_interruption>("spell_warr_glyph_of_rude_interruption");
-    new aura_script<spell_warr_deep_wounds_proc_driver>("spell_warr_deep_wounds_proc_driver");
-    new aura_script<spell_warr_deep_wounds>("spell_warr_deep_wounds");
-    new aura_script<spell_warr_glyph_of_bloody_healing>("spell_warr_glyph_of_bloody_healing");
-    new aura_script<spell_warr_glyph_of_bloody_healing_effect>("spell_warr_glyph_of_bloody_healing_effect");
-    new aura_script<spell_warr_shield_visual>("spell_warr_shield_visual");
-    new aura_script<spell_warr_berserker_stance_passive>("spell_warr_berserker_stance_passive");
-    new aura_script<spell_warr_spell_reflection>("spell_warr_spell_reflection");
-    new aura_script<spell_warr_demoralizing_shout>("spell_warr_demoralizing_shout");
-    new aura_script<spell_warr_shield_barrier>("spell_warr_shield_barrier");
-    new aura_script<spell_warr_t16_dps_2p_bonus>("spell_warr_t16_dps_2p_bonus");
-    new aura_script<spell_warr_t16_dps_4p_bonus>("spell_warr_t16_dps_4p_bonus");
-    new aura_script<spell_warr_t16_protection_2p_bonus>("spell_warr_t16_protection_2p_bonus");
-    new aura_script<spell_warr_t16_protection_4p_bonus>("spell_warr_t16_protection_4p_bonus");
-    new aura_script<spell_warr_reckless_defence>("spell_warr_reckless_defence");
-    new aura_script<spell_warr_sweeping_strikes>("spell_warr_sweeping_strikes");
-    new aura_script<spell_warr_glyph_of_hamstring>("spell_warr_glyph_of_hamstring");
-    new aura_script<spell_warr_charge_drop_fire_periodic>("spell_warr_charge_drop_fire_periodic");
-    new spell_script<spell_warr_glyph_of_blazing_trail>("spell_warr_glyph_of_blazing_trail");
+    RegisterSpellScript(spell_warr_victorious_state);
+    RegisterSpellScript(spell_warr_glyph_of_hindering_strikes);
+    RegisterSpellScript(spell_warr_stampeding_shout);
+    RegisterSpellScript(spell_warr_shield_block);
+    RegisterSpellScript(spell_warr_storm_bolt);
+    RegisterSpellScript(spell_warr_staggering_shout);
+    RegisterSpellScript(spell_warr_unbridled_wrath);
+    RegisterSpellScript(spell_warr_berserker_rage);
+    RegisterSpellScript(spell_warr_mocking_banner);
+    RegisterSpellScript(spell_warr_mortal_strike);
+    RegisterSpellScript(spell_warr_rallying_cry);
+    RegisterSpellScript(spell_warr_shockwave);
+    RegisterSpellScript(spell_warr_bloodthirst);
+    RegisterSpellScript(spell_warr_last_stand);
+    RegisterSpellScript(spell_warr_thunder_clap);
+    RegisterSpellScript(spell_warr_charge);
+    RegisterSpellScript(spell_warr_riposte);
+    RegisterSpellScript(spell_warr_revenge_shield_slam);
+    RegisterSpellScript(spell_warr_overpower);
+    RegisterSpellScript(spell_warr_unshackled_fury);
+    RegisterSpellScript(spell_warr_storm_bolt_damage);
+    RegisterSpellScript(spell_warr_glyph_of_burning_anger);
+    RegisterSpellScript(spell_warr_taste_for_blood);
+    RegisterSpellScript(spell_warr_taste_for_blood_effect);
+    RegisterSpellScript(spell_warr_revenge);
+    RegisterSpellScript(spell_warr_strikes_of_opportunity);
+    RegisterSpellScript(spell_warr_bloodbath);
+    RegisterSpellScript(spell_warr_sudden_death);
+    RegisterSpellScript(spell_warr_victory_rush);
+    RegisterSpellScript(spell_warr_victory_rush_heal);
+    RegisterSpellScript(spell_warr_impending_victory);
+    RegisterSpellScript(spell_warr_intervene);
+    RegisterSpellScript(spell_warr_sword_and_board);
+    RegisterSpellScript(spell_warr_sword_and_board_buff);
+    RegisterSpellScript(spell_warr_dragon_roar);
+    RegisterSpellScript(spell_warr_heroic_leap);
+    RegisterSpellScript(spell_warr_heroic_leap_damage);
+    RegisterSpellScript(spell_warr_heroic_leap_landing_arua);
+    RegisterSpellScript(spell_warr_raging_blow);
+    RegisterSpellScript(spell_warr_second_wind);
+    RegisterSpellScript(spell_warr_second_wind_regen);
+    RegisterSpellScript(spell_warr_shield_slam);
+    RegisterSpellScript(spell_warr_shattering_throw);
+    RegisterSpellScript(spell_warr_colossus_smash);
+    RegisterSpellScript(spell_warr_glyph_of_die_by_the_sword);
+    RegisterSpellScript(spell_warr_heroic_strike_one_hand);
+    RegisterSpellScript(spell_warr_meat_cleaver);
+    RegisterSpellScript(spell_warr_intimidating_shout);
+    RegisterSpellScript(spell_warr_glyph_of_rude_interruption);
+    RegisterSpellScript(spell_warr_deep_wounds_proc_driver);
+    RegisterSpellScript(spell_warr_deep_wounds);
+    RegisterSpellScript(spell_warr_glyph_of_bloody_healing);
+    RegisterSpellScript(spell_warr_glyph_of_bloody_healing_effect);
+    RegisterSpellScript(spell_warr_shield_visual);
+    RegisterSpellScript(spell_warr_berserker_stance_passive);
+    RegisterSpellScript(spell_warr_spell_reflection);
+    RegisterSpellScript(spell_warr_demoralizing_shout);
+    RegisterSpellScript(spell_warr_shield_barrier);
+    RegisterSpellScript(spell_warr_t16_dps_2p_bonus);
+    RegisterSpellScript(spell_warr_t16_dps_4p_bonus);
+    RegisterSpellScript(spell_warr_t16_protection_2p_bonus);
+    RegisterSpellScript(spell_warr_t16_protection_4p_bonus);
+    RegisterSpellScript(spell_warr_reckless_defence);
+    RegisterSpellScript(spell_warr_sweeping_strikes);
+    RegisterSpellScript(spell_warr_retaliation);
+    RegisterSpellScript(spell_warr_slam_cleave);
+    RegisterSpellScript(spell_warr_glyph_of_hamstring);
+    RegisterSpellScript(spell_warr_charge_drop_fire_periodic);
+    RegisterSpellScript(spell_warr_glyph_of_blazing_trail);
 }
