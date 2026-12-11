@@ -2782,6 +2782,38 @@ public:
     }
 };
 
+// 119952 - Arcing Light
+class spell_pal_arcing_light_heal : public spell_smart_heal
+{
+    PrepareSpellScript(spell_pal_arcing_light_heal);
+
+    void FilterTargets(std::list<WorldObject*>& targets)
+    {
+        ApplySmartHeal(targets, 6);
+    }
+
+    void Register() override
+    {
+        OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_pal_arcing_light_heal::FilterTargets, EFFECT_0, TARGET_UNIT_DEST_AREA_ALLY);
+    }
+};
+
+// 82327 - Holy Radiance
+class spell_pal_holy_radiance : public spell_smart_heal
+{
+    PrepareSpellScript(spell_pal_holy_radiance);
+
+    void FilterTargets(std::list<WorldObject*>& targets)
+    {
+        ApplySmartHeal(targets, 6);
+    }
+
+    void Register() override
+    {
+        OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_pal_holy_radiance::FilterTargets, EFFECT_0, TARGET_UNIT_SRC_AREA_ALLY);
+    }
+};
+
 void AddSC_paladin_spell_scripts()
 {
     new spell_pal_glyph_of_devotian_aura();
@@ -2872,4 +2904,6 @@ void AddSC_paladin_spell_scripts()
     new spell_script<spell_pal_templar_s_verdict>("spell_pal_templar_s_verdict");
     new spell_pal_eye_for_an_eye();
     new spell_pal_healing_feedback();
+    RegisterSpellScript(spell_pal_arcing_light_heal);
+    RegisterSpellScript(spell_pal_holy_radiance);
 }
