@@ -117,6 +117,7 @@ enum WarriorSpells
     SPELL_WARRIOR_SLAM                          = 1464,
     SPELL_WARRIOR_SLAM_PROC                     = 146361,
     SPELL_WARRIOR_GLYPH_OF_THE_BLAZING_TRAIL    = 123779,
+    SPELL_WARRIOR_RETALIATION_DAMAGE            = 22858,
 
     SPELL_WEAKENED_ARMOR                        = 113746,
     SPELL_PHYSICAL_VULNERABILITY                = 81326,
@@ -779,6 +780,35 @@ class spell_warr_strikes_of_opportunity : public AuraScript
     }
 };
 
+// 22857 - Retaliation
+// MoP: counterattack melee attackers in front; attacks from behind do not trigger.
+class spell_warr_retaliation : public AuraScript
+{
+    PrepareAuraScript(spell_warr_retaliation);
+
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return sSpellMgr->GetSpellInfo(SPELL_WARRIOR_RETALIATION_DAMAGE);
+    }
+
+    bool CheckProc(ProcEventInfo& eventInfo)
+    {
+        return GetUnitOwner()->isInFront(eventInfo.GetProcTarget(), M_PI);
+    }
+
+    void HandleProc(AuraEffect const* aurEff, ProcEventInfo& eventInfo)
+    {
+        PreventDefaultAction();
+        GetUnitOwner()->CastSpell(eventInfo.GetProcTarget(), SPELL_WARRIOR_RETALIATION_DAMAGE, true, nullptr, aurEff);
+    }
+
+    void Register() override
+    {
+        DoCheckProc += AuraCheckProcFn(spell_warr_retaliation::CheckProc);
+        OnEffectProc += AuraEffectProcFn(spell_warr_retaliation::HandleProc, EFFECT_0, SPELL_AURA_PROC_TRIGGER_SPELL);
+    }
+};
+
 // 12292 - Bloodbath
 class spell_warr_bloodbath : public AuraScript
 {
@@ -1115,6 +1145,23 @@ class spell_warr_raging_blow : public SpellScript
         OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_warr_raging_blow::FilterTargets, EFFECT_0, TARGET_UNIT_TARGET_ENEMY);
         OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_warr_raging_blow::FilterTargets, EFFECT_1, TARGET_UNIT_TARGET_ENEMY);
         AfterHit += SpellHitFn(spell_warr_raging_blow::HandleHit);
+    }
+};
+
+// 146361 - Slam (Sweeping Strikes cleave)
+class spell_warr_slam_cleave : public SpellScript
+{
+    PrepareSpellScript(spell_warr_slam_cleave);
+
+    void FilterTargets(std::list<WorldObject*>& targets)
+    {
+        // The main target is already hit by the base Slam; exclude it from the cleave
+        targets.remove_if([=](WorldObject const* target) { return target == GetExplTargetWorldObject(); });
+    }
+
+    void Register() override
+    {
+        OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_warr_slam_cleave::FilterTargets, EFFECT_0, TARGET_UNIT_DEST_AREA_ENEMY);
     }
 };
 
@@ -1922,6 +1969,8 @@ void AddSC_warrior_spell_scripts()
     RegisterSpellScript(spell_warr_t16_protection_4p_bonus);
     RegisterSpellScript(spell_warr_reckless_defence);
     RegisterSpellScript(spell_warr_sweeping_strikes);
+    RegisterSpellScript(spell_warr_retaliation);
+    RegisterSpellScript(spell_warr_slam_cleave);
     RegisterSpellScript(spell_warr_glyph_of_hamstring);
     RegisterSpellScript(spell_warr_charge_drop_fire_periodic);
     RegisterSpellScript(spell_warr_glyph_of_blazing_trail);
