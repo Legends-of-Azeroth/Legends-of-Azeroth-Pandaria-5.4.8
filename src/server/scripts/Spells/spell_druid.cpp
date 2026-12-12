@@ -205,6 +205,11 @@ enum DruidSpells
     SPELL_DRUID_GLYPH_OF_THE_PREDATOR       = 114280,
     SPELL_DRUID_GLYPH_OF_THE_CHAMELEON      = 107059,
     SPELL_DRUID_GLYPH_OF_OMENS              = 54812,
+    SPELL_DRUID_MIGHT_OF_URSOC              = 106922,
+    SPELL_DRUID_KILLER_INSTINCT             = 108300,
+    SPELL_DRUID_KILLER_INSTINCT_PASSIVE     = 108299,
+    SPELL_DRUID_INCARNATION_TREE_OF_LIFE    = 33891,
+    SPELL_DRUID_HEALTH_INCREASE_HELPER      = 48901,
 
     NPC_DRUID_WILD_MUSHROOM                 = 47649,
 };
@@ -338,74 +343,52 @@ class spell_dru_t15_restoration_4p_bonus : public AuraScript
 };
 
 // Glyph of the Treant - 125047
-class spell_dru_glyph_of_the_treant : public SpellScriptLoader
+class spell_dru_glyph_of_the_treant : public AuraScript
 {
-    public:
-        spell_dru_glyph_of_the_treant() : SpellScriptLoader("spell_dru_glyph_of_the_treant") { }
+    PrepareAuraScript(spell_dru_glyph_of_the_treant);
 
-        class spell_dru_glyph_of_the_treant_AuraScript : public AuraScript
-        {
-            PrepareAuraScript(spell_dru_glyph_of_the_treant_AuraScript);
+    void OnApply(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        if (Player* _player = GetTarget()->ToPlayer())
+            _player->LearnSpell(SPELL_DRUID_GLYPH_OF_THE_TREANT, false);
+    }
 
-            void OnApply(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
-            {
-                if (Player* _player = GetTarget()->ToPlayer())
-                    _player->LearnSpell(SPELL_DRUID_GLYPH_OF_THE_TREANT, false);
-            }
+    void OnRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        if (Player* _player = GetTarget()->ToPlayer())
+            if (_player->HasSpell(SPELL_DRUID_GLYPH_OF_THE_TREANT))
+                _player->RemoveSpell(SPELL_DRUID_GLYPH_OF_THE_TREANT, false, false);
+    }
 
-            void OnRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
-            {
-                if (Player* _player = GetTarget()->ToPlayer())
-                    if (_player->HasSpell(SPELL_DRUID_GLYPH_OF_THE_TREANT))
-                        _player->RemoveSpell(SPELL_DRUID_GLYPH_OF_THE_TREANT, false, false);
-            }
-
-            void Register() override
-            {
-                OnEffectApply += AuraEffectApplyFn(spell_dru_glyph_of_the_treant_AuraScript::OnApply, EFFECT_0, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL);
-                OnEffectRemove += AuraEffectRemoveFn(spell_dru_glyph_of_the_treant_AuraScript::OnRemove, EFFECT_0, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL);
-            }
-        };
-
-        AuraScript* GetAuraScript() const override
-        {
-            return new spell_dru_glyph_of_the_treant_AuraScript();
-        }
+    void Register() override
+    {
+        OnEffectApply += AuraEffectApplyFn(spell_dru_glyph_of_the_treant::OnApply, EFFECT_0, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL);
+        OnEffectRemove += AuraEffectRemoveFn(spell_dru_glyph_of_the_treant::OnRemove, EFFECT_0, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL);
+    }
 };
 
 // Incarnation : Chosen of Elune - 102560
-class spell_dru_incarnation_chosen_of_elune : public SpellScriptLoader
+class spell_dru_incarnation_chosen_of_elune : public AuraScript
 {
-    public:
-        spell_dru_incarnation_chosen_of_elune() : SpellScriptLoader("spell_dru_incarnation_chosen_of_elune") { }
+    PrepareAuraScript(spell_dru_incarnation_chosen_of_elune);
 
-        class spell_dru_incarnation_chosen_of_elune_AuraScript : public AuraScript
-        {
-            PrepareAuraScript(spell_dru_incarnation_chosen_of_elune_AuraScript);
+    void OnApply(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        if (Player* _player = GetTarget()->ToPlayer())
+            _player->CastSpell(_player, SPELL_DRUID_INCARNATION_CHOSEN_OF_ELUNE, true);
+    }
 
-            void OnApply(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
-            {
-                if (Player* _player = GetTarget()->ToPlayer())
-                    _player->CastSpell(_player, SPELL_DRUID_INCARNATION_CHOSEN_OF_ELUNE, true);
-            }
+    void OnRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        if (Player* _player = GetTarget()->ToPlayer())
+            _player->RemoveAura(SPELL_DRUID_INCARNATION_CHOSEN_OF_ELUNE);
+    }
 
-            void OnRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
-            {
-                if (Player* _player = GetTarget()->ToPlayer())
-                    _player->RemoveAura(SPELL_DRUID_INCARNATION_CHOSEN_OF_ELUNE);
-            }
-
-            void Register() override
-            {
-                OnEffectApply += AuraEffectApplyFn(spell_dru_incarnation_chosen_of_elune_AuraScript::OnApply, EFFECT_0, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL);
-                OnEffectRemove += AuraEffectRemoveFn(spell_dru_incarnation_chosen_of_elune_AuraScript::OnRemove, EFFECT_0, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL);
-            }
-        };
-
-        AuraScript* GetAuraScript() const override
-        {
-            return new spell_dru_incarnation_chosen_of_elune_AuraScript();
-        }
+    void Register() override
+    {
+        OnEffectApply += AuraEffectApplyFn(spell_dru_incarnation_chosen_of_elune::OnApply, EFFECT_0, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL);
+        OnEffectRemove += AuraEffectRemoveFn(spell_dru_incarnation_chosen_of_elune::OnRemove, EFFECT_0, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL);
+    }
 };
 
 // Called by Incarnation : Chosen of Elune - 102560, Incarnation : Son of Ursoc - 102558 and Incarnation : King of the Jungle - 102543
@@ -433,192 +416,137 @@ class spell_dru_incarnation_skins : public AuraScript
 
 // Called by Berserk (cat) - 106951 and Tiger's Fury - 5217
 // Glyph of Shred - 114234
-class spell_dru_glyph_of_shred : public SpellScriptLoader
+class spell_dru_glyph_of_shred : public AuraScript
 {
-    public:
-        spell_dru_glyph_of_shred() : SpellScriptLoader("spell_dru_glyph_of_shred") { }
+    PrepareAuraScript(spell_dru_glyph_of_shred);
 
-        class spell_dru_glyph_of_shred_AuraScript : public AuraScript
+    void OnApply(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        auto target = GetTarget();
+        if (target->HasAura(SPELL_DRUID_GLYPH_OF_SHRED))
+            target->CastSpell(target, SPELL_DRUID_GLYPH_OF_SHRED_OVERRIDE, true);
+    }
+
+    void OnRemove(AuraEffect const* aurEff, AuraEffectHandleModes /*mode*/)
+    {
+        auto target = GetTarget();
+        if (aurEff->GetSpellInfo()->Id == SPELL_DRUID_BERSERK_CAT && !target->HasAura(SPELL_DRUID_TIGERS_FURY))
+            target->RemoveAurasDueToSpell(SPELL_DRUID_GLYPH_OF_SHRED_OVERRIDE);
+        else if (aurEff->GetSpellInfo()->Id == SPELL_DRUID_TIGERS_FURY && !target->HasAura(SPELL_DRUID_BERSERK_CAT))
+            target->RemoveAurasDueToSpell(SPELL_DRUID_GLYPH_OF_SHRED_OVERRIDE);
+    }
+
+    void Register() override
+    {
+        switch (m_scriptSpellId)
         {
-            PrepareAuraScript(spell_dru_glyph_of_shred_AuraScript);
-
-            void OnApply(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
-            {
-                auto target = GetTarget();
-                if (target->HasAura(SPELL_DRUID_GLYPH_OF_SHRED))
-                    target->CastSpell(target, SPELL_DRUID_GLYPH_OF_SHRED_OVERRIDE, true);
-            }
-
-            void OnRemove(AuraEffect const* aurEff, AuraEffectHandleModes /*mode*/)
-            {
-                auto target = GetTarget();
-                if (aurEff->GetSpellInfo()->Id == SPELL_DRUID_BERSERK_CAT && !target->HasAura(SPELL_DRUID_TIGERS_FURY))
-                    target->RemoveAurasDueToSpell(SPELL_DRUID_GLYPH_OF_SHRED_OVERRIDE);
-                else if (aurEff->GetSpellInfo()->Id == SPELL_DRUID_TIGERS_FURY && !target->HasAura(SPELL_DRUID_BERSERK_CAT))
-                    target->RemoveAurasDueToSpell(SPELL_DRUID_GLYPH_OF_SHRED_OVERRIDE);
-            }
-
-            void Register() override
-            {
-                switch (m_scriptSpellId)
-                {
-                    case SPELL_DRUID_BERSERK_CAT:
-                        OnEffectApply += AuraEffectApplyFn(spell_dru_glyph_of_shred_AuraScript::OnApply, EFFECT_0, SPELL_AURA_ADD_PCT_MODIFIER, AURA_EFFECT_HANDLE_REAL);
-                        OnEffectRemove += AuraEffectRemoveFn(spell_dru_glyph_of_shred_AuraScript::OnRemove, EFFECT_0, SPELL_AURA_ADD_PCT_MODIFIER, AURA_EFFECT_HANDLE_REAL);
-                        break;
-                    case SPELL_DRUID_TIGERS_FURY:
-                        OnEffectApply += AuraEffectApplyFn(spell_dru_glyph_of_shred_AuraScript::OnApply, EFFECT_0, SPELL_AURA_MOD_DAMAGE_PERCENT_DONE, AURA_EFFECT_HANDLE_REAL);
-                        OnEffectRemove += AuraEffectRemoveFn(spell_dru_glyph_of_shred_AuraScript::OnRemove, EFFECT_0, SPELL_AURA_MOD_DAMAGE_PERCENT_DONE, AURA_EFFECT_HANDLE_REAL);
-                        break;
-                    default:
-                        break;
-                }
-            }
-        };
-
-        AuraScript* GetAuraScript() const override
-        {
-            return new spell_dru_glyph_of_shred_AuraScript();
+            case SPELL_DRUID_BERSERK_CAT:
+                OnEffectApply += AuraEffectApplyFn(spell_dru_glyph_of_shred::OnApply, EFFECT_0, SPELL_AURA_ADD_PCT_MODIFIER, AURA_EFFECT_HANDLE_REAL);
+                OnEffectRemove += AuraEffectRemoveFn(spell_dru_glyph_of_shred::OnRemove, EFFECT_0, SPELL_AURA_ADD_PCT_MODIFIER, AURA_EFFECT_HANDLE_REAL);
+                break;
+            case SPELL_DRUID_TIGERS_FURY:
+                OnEffectApply += AuraEffectApplyFn(spell_dru_glyph_of_shred::OnApply, EFFECT_0, SPELL_AURA_MOD_DAMAGE_PERCENT_DONE, AURA_EFFECT_HANDLE_REAL);
+                OnEffectRemove += AuraEffectRemoveFn(spell_dru_glyph_of_shred::OnRemove, EFFECT_0, SPELL_AURA_MOD_DAMAGE_PERCENT_DONE, AURA_EFFECT_HANDLE_REAL);
+                break;
+            default:
+                break;
         }
+    }
 };
 
 // Wild Charge (Moonkin) - 102383
-class spell_dru_wild_charge_moonkin : public SpellScriptLoader
+class spell_dru_wild_charge_moonkin : public SpellScript
 {
-    public:
-        spell_dru_wild_charge_moonkin() : SpellScriptLoader("spell_dru_wild_charge_moonkin") { }
+    PrepareSpellScript(spell_dru_wild_charge_moonkin);
 
-        class spell_dru_wild_charge_moonkin_SpellScript : public SpellScript
+    SpellCastResult CheckFight()
+    {
+        if (GetCaster())
         {
-            PrepareSpellScript(spell_dru_wild_charge_moonkin_SpellScript);
-
-            SpellCastResult CheckFight()
-            {
-                if (GetCaster())
-                {
-                    if (!GetCaster()->IsInCombat())
-                        return SPELL_FAILED_DONT_REPORT;
-                }
-                else
-                    return SPELL_FAILED_DONT_REPORT;
-
-                return SPELL_CAST_OK;
-            }
-
-            void Register() override
-            {
-                OnCheckCast += SpellCheckCastFn(spell_dru_wild_charge_moonkin_SpellScript::CheckFight);
-            }
-        };
-
-        SpellScript* GetSpellScript() const override
-        {
-            return new spell_dru_wild_charge_moonkin_SpellScript();
+            if (!GetCaster()->IsInCombat())
+                return SPELL_FAILED_DONT_REPORT;
         }
+        else
+            return SPELL_FAILED_DONT_REPORT;
+
+        return SPELL_CAST_OK;
+    }
+
+    void Register() override
+    {
+        OnCheckCast += SpellCheckCastFn(spell_dru_wild_charge_moonkin::CheckFight);
+    }
 };
 
 // Tiger's Fury - 5217
-class spell_dru_tigers_fury : public SpellScriptLoader
+class spell_dru_tigers_fury : public SpellScript
 {
-    public:
-        spell_dru_tigers_fury() : SpellScriptLoader("spell_dru_tigers_fury") { }
+    PrepareSpellScript(spell_dru_tigers_fury);
 
-        class spell_dru_tigers_fury_SpellScript : public SpellScript
+    SpellCastResult CheckBerzerk()
+    {
+        if (GetCaster())
         {
-            PrepareSpellScript(spell_dru_tigers_fury_SpellScript);
-
-            SpellCastResult CheckBerzerk()
-            {
-                if (GetCaster())
-                {
-                    if (GetCaster()->HasAura(SPELL_DRUID_BERSERK_CAT))
-                        return SPELL_FAILED_DONT_REPORT;
-                }
-                else
-                    return SPELL_FAILED_DONT_REPORT;
-
-                return SPELL_CAST_OK;
-            }
-
-            void Register() override
-            {
-                OnCheckCast += SpellCheckCastFn(spell_dru_tigers_fury_SpellScript::CheckBerzerk);
-            }
-        };
-
-        SpellScript* GetSpellScript() const override
-        {
-            return new spell_dru_tigers_fury_SpellScript();
+            if (GetCaster()->HasAura(SPELL_DRUID_BERSERK_CAT))
+                return SPELL_FAILED_DONT_REPORT;
         }
+        else
+            return SPELL_FAILED_DONT_REPORT;
+
+        return SPELL_CAST_OK;
+    }
+
+    void Register() override
+    {
+        OnCheckCast += SpellCheckCastFn(spell_dru_tigers_fury::CheckBerzerk);
+    }
 };
 
 // Play Death - 110597
-class spell_dru_play_death : public SpellScriptLoader
+class spell_dru_play_death : public AuraScript
 {
-    public:
-        spell_dru_play_death() : SpellScriptLoader("spell_dru_play_death") { }
+    PrepareAuraScript(spell_dru_play_death);
 
-        class spell_dru_play_death_AuraScript : public AuraScript
+    int32 health;
+    int32 mana;
+
+    void HandleEffectApply(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        health = GetTarget()->GetHealth();
+        mana = GetTarget()->GetPower(POWER_MANA);
+    }
+
+    void HandleEffectRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        if (health && mana)
         {
-            PrepareAuraScript(spell_dru_play_death_AuraScript);
-
-            int32 health;
-            int32 mana;
-
-            void HandleEffectApply(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
-            {
-                health = GetTarget()->GetHealth();
-                mana = GetTarget()->GetPower(POWER_MANA);
-            }
-
-            void HandleEffectRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
-            {
-                if (health && mana)
-                {
-                    GetTarget()->SetHealth(health);
-                    GetTarget()->SetPower(POWER_MANA, mana);
-                }
-            }
-
-            void Register() override
-            {
-                AfterEffectApply += AuraEffectApplyFn(spell_dru_play_death_AuraScript::HandleEffectApply, EFFECT_0, SPELL_AURA_FEIGN_DEATH, AURA_EFFECT_HANDLE_REAL);
-                AfterEffectRemove += AuraEffectRemoveFn(spell_dru_play_death_AuraScript::HandleEffectRemove, EFFECT_0, SPELL_AURA_FEIGN_DEATH, AURA_EFFECT_HANDLE_REAL);
-            }
-        };
-
-        AuraScript* GetAuraScript() const override
-        {
-            return new spell_dru_play_death_AuraScript();
+            GetTarget()->SetHealth(health);
+            GetTarget()->SetPower(POWER_MANA, mana);
         }
+    }
+
+    void Register() override
+    {
+        AfterEffectApply += AuraEffectApplyFn(spell_dru_play_death::HandleEffectApply, EFFECT_0, SPELL_AURA_FEIGN_DEATH, AURA_EFFECT_HANDLE_REAL);
+        AfterEffectRemove += AuraEffectRemoveFn(spell_dru_play_death::HandleEffectRemove, EFFECT_0, SPELL_AURA_FEIGN_DEATH, AURA_EFFECT_HANDLE_REAL);
+    }
 };
 
 // Life Tap - 122290
-class spell_dru_life_tap : public SpellScriptLoader
+class spell_dru_life_tap : public SpellScript
 {
-    public:
-        spell_dru_life_tap() : SpellScriptLoader("spell_dru_life_tap") { }
+    PrepareSpellScript(spell_dru_life_tap);
 
-        class spell_dru_life_tap_SpellScript : public SpellScript
-        {
-            PrepareSpellScript(spell_dru_life_tap_SpellScript);
+    void HandleOnHit()
+    {
+        if (Player* _player = GetCaster()->ToPlayer())
+            _player->ModifyHealth(-1 * int32(_player->CountPctFromMaxHealth(20)));
+    }
 
-            void HandleOnHit()
-            {
-                if (Player* _player = GetCaster()->ToPlayer())
-                    _player->ModifyHealth(-1 * int32(_player->CountPctFromMaxHealth(20)));
-            }
-
-            void Register() override
-            {
-                OnHit += SpellHitFn(spell_dru_life_tap_SpellScript::HandleOnHit);
-            }
-        };
-
-        SpellScript* GetSpellScript() const override
-        {
-            return new spell_dru_life_tap_SpellScript();
-        }
+    void Register() override
+    {
+        OnHit += SpellHitFn(spell_dru_life_tap::HandleOnHit);
+    }
 };
 
 // Binary predicate for sorting Units based on value of duration of an Aura
@@ -638,103 +566,92 @@ class AuraDurationCompareOrderPred
 };
 
 // Soul Swap - 110810
-class spell_dru_soul_swap : public SpellScriptLoader
+class spell_dru_soul_swap : public SpellScript
 {
-    public:
-        spell_dru_soul_swap() : SpellScriptLoader("spell_dru_soul_swap") { }
+    PrepareSpellScript(spell_dru_soul_swap);
 
-        class spell_dru_soul_swap_SpellScript : public SpellScript
+    void HandleOnHit()
+    {
+        if (Player* _player = GetCaster()->ToPlayer())
         {
-            PrepareSpellScript(spell_dru_soul_swap_SpellScript);
-
-            void HandleOnHit()
+            if (Unit* target = GetHitUnit())
             {
-                if (Player* _player = GetCaster()->ToPlayer())
+                std::list<Unit*> tempList;
+                std::list<Unit*> targetList;
+
+                _player->GetAttackableUnitListInRange(tempList, 15.0f);
+
+                for (auto itr : tempList)
                 {
-                    if (Unit* target = GetHitUnit())
+                    if (itr->GetGUID() == target->GetGUID())
+                        continue;
+
+                    if (itr->GetGUID() == _player->GetGUID())
+                        continue;
+
+                    if (!_player->IsValidAttackTarget(itr))
+                        continue;
+
+                    if (itr->HasAura(SPELL_DRUID_RIP, _player->GetGUID()) && itr->HasAura(SPELL_DRUID_RAKE, _player->GetGUID()))
+                        targetList.push_back(itr);
+                }
+
+                if (!targetList.empty())
+                {
+                    targetList.sort(AuraDurationCompareOrderPred(_player->GetGUID(), SPELL_DRUID_RIP));
+
+                    for (auto itr : targetList)
                     {
-                        std::list<Unit*> tempList;
-                        std::list<Unit*> targetList;
+                        int32 ripDuration = 0;
+                        int32 ripMaxDuration = 0;
+                        int32 ripAmount = 0;
+                        int32 rakeDuration = 0;
+                        int32 rakeMaxDuration = 0;
+                        int32 rakeAmount = 0;
 
-                        _player->GetAttackableUnitListInRange(tempList, 15.0f);
-
-                        for (auto itr : tempList)
+                        if (Aura *rip = itr->GetAura(SPELL_DRUID_RIP, _player->GetGUID()))
                         {
-                            if (itr->GetGUID() == target->GetGUID())
-                                continue;
-
-                            if (itr->GetGUID() == _player->GetGUID())
-                                continue;
-
-                            if (!_player->IsValidAttackTarget(itr))
-                                continue;
-
-                            if (itr->HasAura(SPELL_DRUID_RIP, _player->GetGUID()) && itr->HasAura(SPELL_DRUID_RAKE, _player->GetGUID()))
-                                targetList.push_back(itr);
+                            ripDuration = rip->GetDuration();
+                            ripMaxDuration = rip->GetMaxDuration();
+                            ripAmount = rip->GetEffect(0)->GetAmount();
+                        }
+                        if (Aura *rake = itr->GetAura(SPELL_DRUID_RAKE, _player->GetGUID()))
+                        {
+                            rakeDuration = rake->GetDuration();
+                            rakeMaxDuration = rake->GetMaxDuration();
+                            rakeAmount = rake->GetEffect(1)->GetAmount();
                         }
 
-                        if (!targetList.empty())
+                        itr->RemoveAura(SPELL_DRUID_RIP, _player->GetGUID());
+                        itr->RemoveAura(SPELL_DRUID_RAKE, _player->GetGUID());
+
+                        _player->AddAura(SPELL_DRUID_RIP, target);
+                        _player->AddAura(SPELL_DRUID_RAKE, target);
+
+                        if (Aura *rip = target->GetAura(SPELL_DRUID_RIP, _player->GetGUID()))
                         {
-                            targetList.sort(AuraDurationCompareOrderPred(_player->GetGUID(), SPELL_DRUID_RIP));
-
-                            for (auto itr : targetList)
-                            {
-                                int32 ripDuration = 0;
-                                int32 ripMaxDuration = 0;
-                                int32 ripAmount = 0;
-                                int32 rakeDuration = 0;
-                                int32 rakeMaxDuration = 0;
-                                int32 rakeAmount = 0;
-
-                                if (Aura *rip = itr->GetAura(SPELL_DRUID_RIP, _player->GetGUID()))
-                                {
-                                    ripDuration = rip->GetDuration();
-                                    ripMaxDuration = rip->GetMaxDuration();
-                                    ripAmount = rip->GetEffect(0)->GetAmount();
-                                }
-                                if (Aura *rake = itr->GetAura(SPELL_DRUID_RAKE, _player->GetGUID()))
-                                {
-                                    rakeDuration = rake->GetDuration();
-                                    rakeMaxDuration = rake->GetMaxDuration();
-                                    rakeAmount = rake->GetEffect(1)->GetAmount();
-                                }
-
-                                itr->RemoveAura(SPELL_DRUID_RIP, _player->GetGUID());
-                                itr->RemoveAura(SPELL_DRUID_RAKE, _player->GetGUID());
-
-                                _player->AddAura(SPELL_DRUID_RIP, target);
-                                _player->AddAura(SPELL_DRUID_RAKE, target);
-
-                                if (Aura *rip = target->GetAura(SPELL_DRUID_RIP, _player->GetGUID()))
-                                {
-                                    rip->SetDuration(ripDuration);
-                                    rip->SetMaxDuration(ripMaxDuration);
-                                    rip->GetEffect(0)->SetAmount(ripAmount);
-                                }
-                                if (Aura *rake = target->GetAura(SPELL_DRUID_RAKE, _player->GetGUID()))
-                                {
-                                    rake->SetDuration(rakeDuration);
-                                    rake->SetMaxDuration(rakeMaxDuration);
-                                    rake->GetEffect(1)->SetAmount(rakeAmount);
-                                }
-
-                                break;
-                            }
+                            rip->SetDuration(ripDuration);
+                            rip->SetMaxDuration(ripMaxDuration);
+                            rip->GetEffect(0)->SetAmount(ripAmount);
                         }
+                        if (Aura *rake = target->GetAura(SPELL_DRUID_RAKE, _player->GetGUID()))
+                        {
+                            rake->SetDuration(rakeDuration);
+                            rake->SetMaxDuration(rakeMaxDuration);
+                            rake->GetEffect(1)->SetAmount(rakeAmount);
+                        }
+
+                        break;
                     }
                 }
             }
-
-            void Register() override
-            {
-                OnHit += SpellHitFn(spell_dru_soul_swap_SpellScript::HandleOnHit);
-            }
-        };
-
-        SpellScript* GetSpellScript() const override
-        {
-            return new spell_dru_soul_swap_SpellScript();
         }
+    }
+
+    void Register() override
+    {
+        OnHit += SpellHitFn(spell_dru_soul_swap::HandleOnHit);
+    }
 };
 
 // 112970 - Demonic Circle: Teleport 
@@ -800,33 +717,22 @@ class spell_dru_shattering_blow : public SpellScript
 };
 
 // Moonfire - 8921
-class spell_dru_moonfire : public SpellScriptLoader
+class spell_dru_moonfire : public SpellScript
 {
-    public:
-        spell_dru_moonfire() : SpellScriptLoader("spell_dru_moonfire") { }
+    PrepareSpellScript(spell_dru_moonfire);
 
-        class spell_dru_moonfire_SpellScript : public SpellScript
-        {
-            PrepareSpellScript(spell_dru_moonfire_SpellScript);
+    void HandleOnHit()
+    {
+        if (Player* _player = GetCaster()->ToPlayer())
+            if (Unit* target = GetHitUnit())
+                if (_player->HasAura(SPELL_DRUID_CELESTIAL_ALIGNMENT))
+                    _player->CastSpell(target, SPELL_DRUID_SUNFIRE, true);
+    }
 
-            void HandleOnHit()
-            {
-                if (Player* _player = GetCaster()->ToPlayer())
-                    if (Unit* target = GetHitUnit())
-                        if (_player->HasAura(SPELL_DRUID_CELESTIAL_ALIGNMENT))
-                            _player->CastSpell(target, SPELL_DRUID_SUNFIRE, true);
-            }
-
-            void Register() override
-            {
-                OnHit += SpellHitFn(spell_dru_moonfire_SpellScript::HandleOnHit);
-            }
-        };
-
-        SpellScript* GetSpellScript() const override
-        {
-            return new spell_dru_moonfire_SpellScript();
-        }
+    void Register() override
+    {
+        OnHit += SpellHitFn(spell_dru_moonfire::HandleOnHit);
+    }
 };
 
 // 124974 - Nature's Vigil
@@ -964,38 +870,27 @@ class spell_dru_natures_vigil_heal : public spell_smart_heal
 };
 
 // Cenarion Ward - 102351
-class spell_dru_cenarion_ward : public SpellScriptLoader
+class spell_dru_cenarion_ward : public AuraScript
 {
-    public:
-        spell_dru_cenarion_ward() : SpellScriptLoader("spell_dru_cenarion_ward") { }
-        
-        class aura_impl : public AuraScript
-        {
-            PrepareAuraScript(aura_impl);
+    PrepareAuraScript(spell_dru_cenarion_ward);
 
-            void OnProc(AuraEffect const* /*aurEff*/, ProcEventInfo& eventInfo)
-            {
-                PreventDefaultAction();
+    void OnProc(AuraEffect const* /*aurEff*/, ProcEventInfo& eventInfo)
+    {
+        PreventDefaultAction();
 
-                Unit* caster = GetCaster();
+        Unit* caster = GetCaster();
 
-                if (!caster)
-                    return;
+        if (!caster)
+            return;
 
-                if (Unit* victim = GetTarget())
-                    caster->CastSpell(victim, SPELL_DRUID_CENARION_WARD, true);
-            }
+        if (Unit* victim = GetTarget())
+            caster->CastSpell(victim, SPELL_DRUID_CENARION_WARD, true);
+    }
 
-            void Register() override
-            {
-                OnEffectProc += AuraEffectProcFn(aura_impl::OnProc, EFFECT_0, SPELL_AURA_DUMMY);
-            }
-        };
-
-        AuraScript* GetAuraScript() const override
-        {
-            return new aura_impl();
-        }
+    void Register() override
+    {
+        OnEffectProc += AuraEffectProcFn(spell_dru_cenarion_ward::OnProc, EFFECT_0, SPELL_AURA_DUMMY);
+    }
 };
 
 // 983, 984 - Solar Beam
@@ -1030,36 +925,25 @@ class sat_druid_solar_beam : public IAreaTriggerAura
 };
 
 // Dash - 1850
-class spell_dru_dash : public SpellScriptLoader
+class spell_dru_dash : public SpellScript
 {
-    public:
-        spell_dru_dash() : SpellScriptLoader("spell_dru_dash") { }
+    PrepareSpellScript(spell_dru_dash);
 
-        class spell_dru_dash_SpellScript : public SpellScript
+    void HandleOnHit()
+    {
+        if (Player* _player = GetCaster()->ToPlayer())
         {
-            PrepareSpellScript(spell_dru_dash_SpellScript);
+            if (_player->HasAura(SPELL_DRUID_STAMPEDING_ROAR))
+                _player->RemoveAura(SPELL_DRUID_STAMPEDING_ROAR);
 
-            void HandleOnHit()
-            {
-                if (Player* _player = GetCaster()->ToPlayer())
-                {
-                    if (_player->HasAura(SPELL_DRUID_STAMPEDING_ROAR))
-                        _player->RemoveAura(SPELL_DRUID_STAMPEDING_ROAR);
-
-                    _player->RemoveMovementImpairingAuras();
-                }
-            }
-
-            void Register() override
-            {
-                OnHit += SpellHitFn(spell_dru_dash_SpellScript::HandleOnHit);
-            }
-        };
-
-        SpellScript* GetSpellScript() const override
-        {
-            return new spell_dru_dash_SpellScript();
+            _player->RemoveMovementImpairingAuras();
         }
+    }
+
+    void Register() override
+    {
+        OnHit += SpellHitFn(spell_dru_dash::HandleOnHit);
+    }
 };
 
 // 5221 - Shred
@@ -1123,147 +1007,103 @@ class spell_dru_savage_defense : public SpellScript
 };
 
 // Bear Hug - 102795
-class spell_dru_bear_hug : public SpellScriptLoader
+class spell_dru_bear_hug : public AuraScript
 {
-    public:
-        spell_dru_bear_hug() : SpellScriptLoader("spell_dru_bear_hug") { }
+    PrepareAuraScript(spell_dru_bear_hug);
 
-        class spell_dru_bear_hug_AuraScript : public AuraScript
+    void CalculateAmount(AuraEffect const* /*aurEff*/, float& amount, bool& /*canBeRecalculated*/)
+    {
+        if (Unit* caster = GetCaster())
         {
-            PrepareAuraScript(spell_dru_bear_hug_AuraScript);
+            if (caster->GetShapeshiftForm() != FORM_BEAR)
+                caster->CastSpell(caster, SPELL_DRUID_BEAR_FORM, true);
 
-            void CalculateAmount(AuraEffect const* /*aurEff*/, float& amount, bool& /*canBeRecalculated*/)
-            {
-                if (Unit* caster = GetCaster())
-                {
-                    if (caster->GetShapeshiftForm() != FORM_BEAR)
-                        caster->CastSpell(caster, SPELL_DRUID_BEAR_FORM, true);
-
-                    amount = caster->CountPctFromMaxHealth(amount);
-                }
-            }
-
-            void Register() override
-            {
-                DoEffectCalcAmount += AuraEffectCalcAmountFn(spell_dru_bear_hug_AuraScript::CalculateAmount, EFFECT_1, SPELL_AURA_PERIODIC_DAMAGE);
-            }
-        };
-
-        AuraScript* GetAuraScript() const override
-        {
-            return new spell_dru_bear_hug_AuraScript();
+            amount = caster->CountPctFromMaxHealth(amount);
         }
+    }
+
+    void Register() override
+    {
+        DoEffectCalcAmount += AuraEffectCalcAmountFn(spell_dru_bear_hug::CalculateAmount, EFFECT_1, SPELL_AURA_PERIODIC_DAMAGE);
+    }
 };
 
 // Ravage - 6785
-class spell_dru_ravage : public SpellScriptLoader
+class spell_dru_ravage : public SpellScript
 {
-    public:
-        spell_dru_ravage() : SpellScriptLoader("spell_dru_ravage") { }
+    PrepareSpellScript(spell_dru_ravage);
 
-        class spell_dru_ravage_SpellScript : public SpellScript
+    void HandleOnHit()
+    {
+        if (Player* _player = GetCaster()->ToPlayer())
         {
-            PrepareSpellScript(spell_dru_ravage_SpellScript);
-
-            void HandleOnHit()
-            {
-                if (Player* _player = GetCaster()->ToPlayer())
-                {
-                    if (Unit* target = GetHitUnit())
-                        _player->CastSpell(target, SPELL_DRUID_INFECTED_WOUNDS, true);
-                }
-            }
-
-            void Register() override
-            {
-                OnHit += SpellHitFn(spell_dru_ravage_SpellScript::HandleOnHit);
-            }
-        };
-
-        SpellScript* GetSpellScript() const override
-        {
-            return new spell_dru_ravage_SpellScript();
+            if (Unit* target = GetHitUnit())
+                _player->CastSpell(target, SPELL_DRUID_INFECTED_WOUNDS, true);
         }
+    }
+
+    void Register() override
+    {
+        OnHit += SpellHitFn(spell_dru_ravage::HandleOnHit);
+    }
 };
 
 // Mark of the Wild - 1126
-class spell_dru_mark_of_the_wild : public SpellScriptLoader
+class spell_dru_mark_of_the_wild : public SpellScript
 {
-    public:
-        spell_dru_mark_of_the_wild() : SpellScriptLoader("spell_dru_mark_of_the_wild") { }
+    PrepareSpellScript(spell_dru_mark_of_the_wild);
 
-        class spell_dru_mark_of_the_wild_SpellScript : public SpellScript
+    void HandleOnHit()
+    {
+        Unit* caster = GetCaster();
+        if (caster && caster->GetTypeId() == TYPEID_PLAYER)
         {
-            PrepareSpellScript(spell_dru_mark_of_the_wild_SpellScript);
+            caster->AddAura(SPELL_DRUID_MARK_OF_THE_WILD, caster);
 
-            void HandleOnHit()
-            {
-                Unit* caster = GetCaster();
-                if (caster && caster->GetTypeId() == TYPEID_PLAYER)
-                {
-                    caster->AddAura(SPELL_DRUID_MARK_OF_THE_WILD, caster);
+            std::list<Unit*> memberList;
+            Player* plr = caster->ToPlayer();
+            plr->GetPartyMembers(memberList);
 
-                    std::list<Unit*> memberList;
-                    Player* plr = caster->ToPlayer();
-                    plr->GetPartyMembers(memberList);
-
-                    for (auto itr : memberList)
-                        caster->AddAura(SPELL_DRUID_MARK_OF_THE_WILD, (itr));
-                }
-            }
-
-            void Register() override
-            {
-                OnHit += SpellHitFn(spell_dru_mark_of_the_wild_SpellScript::HandleOnHit);
-            }
-        };
-
-        SpellScript* GetSpellScript() const override
-        {
-            return new spell_dru_mark_of_the_wild_SpellScript();
+            for (auto itr : memberList)
+                caster->AddAura(SPELL_DRUID_MARK_OF_THE_WILD, (itr));
         }
+    }
+
+    void Register() override
+    {
+        OnHit += SpellHitFn(spell_dru_mark_of_the_wild::HandleOnHit);
+    }
 };
 
 // Called by Regrowth - 8936
 // Glyph of Regrowth - 116218
-class spell_dru_glyph_of_regrowth : public SpellScriptLoader
+class spell_dru_glyph_of_regrowth : public AuraScript
 {
-    public:
-        spell_dru_glyph_of_regrowth() : SpellScriptLoader("spell_dru_glyph_of_regrowth") { }
+    PrepareAuraScript(spell_dru_glyph_of_regrowth);
 
-        class spell_dru_glyph_of_regrowth_AuraScript : public AuraScript
-        {
-            PrepareAuraScript(spell_dru_glyph_of_regrowth_AuraScript);
+    void HandleApply(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        // Increases the critical strike chance of your Regrowth by 40%, but removes the periodic component of the spell.
+        if (GetCaster())
+            if (GetCaster()->HasAura(SPELL_DRUID_GLYPH_OF_REGROWTH))
+                GetTarget()->RemoveAura(SPELL_DRUID_REGROWTH, GetCaster()->GetGUID());
+    }
 
-            void HandleApply(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
-            {
-                // Increases the critical strike chance of your Regrowth by 40%, but removes the periodic component of the spell.
-                if (GetCaster())
-                    if (GetCaster()->HasAura(SPELL_DRUID_GLYPH_OF_REGROWTH))
-                        GetTarget()->RemoveAura(SPELL_DRUID_REGROWTH, GetCaster()->GetGUID());
-            }
+    void HandleEffectPeriodic(AuraEffect const* /*aurEff*/)
+    {
+        // Duration automatically refreshes to 6 sec each time Regrowth heals targets at or below 50% health
+        if (Unit* caster = GetCaster())
+            if (Unit* target = GetTarget())
+                if (target->GetHealthPct() < 50)
+                    if (Aura *regrowth = target->GetAura(SPELL_DRUID_REGROWTH, caster->GetGUID()))
+                        regrowth->RefreshDuration();
+    }
 
-            void HandleEffectPeriodic(AuraEffect const* /*aurEff*/)
-            {
-                // Duration automatically refreshes to 6 sec each time Regrowth heals targets at or below 50% health
-                if (Unit* caster = GetCaster())
-                    if (Unit* target = GetTarget())
-                        if (target->GetHealthPct() < 50)
-                            if (Aura *regrowth = target->GetAura(SPELL_DRUID_REGROWTH, caster->GetGUID()))
-                                regrowth->RefreshDuration();
-            }
-
-            void Register() override
-            {
-                OnEffectApply += AuraEffectApplyFn(spell_dru_glyph_of_regrowth_AuraScript::HandleApply, EFFECT_1, SPELL_AURA_PERIODIC_HEAL, AURA_EFFECT_HANDLE_REAL);
-                OnEffectPeriodic += AuraEffectPeriodicFn(spell_dru_glyph_of_regrowth_AuraScript::HandleEffectPeriodic, EFFECT_1, SPELL_AURA_PERIODIC_HEAL);
-            }
-        };
-
-        AuraScript* GetAuraScript() const override
-        {
-            return new spell_dru_glyph_of_regrowth_AuraScript();
-        }
+    void Register() override
+    {
+        OnEffectApply += AuraEffectApplyFn(spell_dru_glyph_of_regrowth::HandleApply, EFFECT_1, SPELL_AURA_PERIODIC_HEAL, AURA_EFFECT_HANDLE_REAL);
+        OnEffectPeriodic += AuraEffectPeriodicFn(spell_dru_glyph_of_regrowth::HandleEffectPeriodic, EFFECT_1, SPELL_AURA_PERIODIC_HEAL);
+    }
 };
 
 // 768 - Cat Form
@@ -1308,38 +1148,27 @@ class spell_dru_cat_form : public AuraScript
 };
 
 // Skull Bash (cat) - 80965 and Skull Bash (bear) - 80964
-class spell_dru_skull_bash : public SpellScriptLoader
+class spell_dru_skull_bash : public SpellScript
 {
-    public:
-        spell_dru_skull_bash() : SpellScriptLoader("spell_dru_skull_bash") { }
+    PrepareSpellScript(spell_dru_skull_bash);
 
-        class spell_dru_skull_bash_SpellScript : public SpellScript
+    void HandleOnHit()
+    {
+        if (Player* _player = GetCaster()->ToPlayer())
         {
-            PrepareSpellScript(spell_dru_skull_bash_SpellScript);
-
-            void HandleOnHit()
+            if (Unit* target = GetHitUnit())
             {
-                if (Player* _player = GetCaster()->ToPlayer())
-                {
-                    if (Unit* target = GetHitUnit())
-                    {
-                        _player->CastSpell(target, SPELL_DRUID_SKULL_BASH_MANA_COST, true);
-                        _player->CastSpell(target, SPELL_DRUID_SKULL_BASH_INTERUPT, true);
-                        _player->CastSpell(target, SPELL_DRUID_SKULL_BASH_CHARGE, true);
-                    }
-                }
+                _player->CastSpell(target, SPELL_DRUID_SKULL_BASH_MANA_COST, true);
+                _player->CastSpell(target, SPELL_DRUID_SKULL_BASH_INTERUPT, true);
+                _player->CastSpell(target, SPELL_DRUID_SKULL_BASH_CHARGE, true);
             }
-
-            void Register() override
-            {
-                OnHit += SpellHitFn(spell_dru_skull_bash_SpellScript::HandleOnHit);
-            }
-        };
-
-        SpellScript* GetSpellScript() const override
-        {
-            return new spell_dru_skull_bash_SpellScript();
         }
+    }
+
+    void Register() override
+    {
+        OnHit += SpellHitFn(spell_dru_skull_bash::HandleOnHit);
+    }
 };
 
 // 102355 - Faerie Swarm
@@ -1446,32 +1275,21 @@ class spell_dru_celestial_alignment : public SpellScript
 };
 
 // Shooting Stars - 93400
-class spell_dru_shooting_stars : public SpellScriptLoader
+class spell_dru_shooting_stars : public SpellScript
 {
-    public:
-        spell_dru_shooting_stars() : SpellScriptLoader("spell_dru_shooting_stars") { }
+    PrepareSpellScript(spell_dru_shooting_stars);
 
-        class spell_dru_shooting_stars_SpellScript : public SpellScript
-        {
-            PrepareSpellScript(spell_dru_shooting_stars_SpellScript);
+    void HandleOnHit()
+    {
+        if (Player* _player = GetCaster()->ToPlayer())
+            if (GetHitUnit())
+                _player->RemoveSpellCooldown(SPELL_DRUID_STARSURGE, true);
+    }
 
-            void HandleOnHit()
-            {
-                if (Player* _player = GetCaster()->ToPlayer())
-                    if (GetHitUnit())
-                        _player->RemoveSpellCooldown(SPELL_DRUID_STARSURGE, true);
-            }
-
-            void Register() override
-            {
-                OnHit += SpellHitFn(spell_dru_shooting_stars_SpellScript::HandleOnHit);
-            }
-        };
-
-        SpellScript* GetSpellScript() const override
-        {
-            return new spell_dru_shooting_stars_SpellScript();
-        }
+    void Register() override
+    {
+        OnHit += SpellHitFn(spell_dru_shooting_stars::HandleOnHit);
+    }
 };
 
 // 22842 - Frenzied Regeneration
@@ -1524,33 +1342,22 @@ class spell_dru_frenzied_regeneration : public SpellScript
 };
 
 // Stampeding Roar - 106898, Stampeding Roar (cat) - 77764 and Stampeding Roar(bear) - 77761
-class spell_dru_stampeding_roar_speed : public SpellScriptLoader
+class spell_dru_stampeding_roar_speed : public SpellScript
 {
-    public:
-        spell_dru_stampeding_roar_speed() : SpellScriptLoader("spell_dru_stampeding_roar_speed") { }
+    PrepareSpellScript(spell_dru_stampeding_roar_speed);
 
-        class spell_dru_stampeding_roar_speed_SpellScript : public SpellScript
-        {
-            PrepareSpellScript(spell_dru_stampeding_roar_speed_SpellScript);
+    void HandleOnHit()
+    {
+        if (Player* _player = GetCaster()->ToPlayer())
+            if (_player->HasAura(SPELL_DRUID_DASH))
+                if (_player->HasAura(GetSpellInfo()->Id))
+                    _player->RemoveAura(GetSpellInfo()->Id);
+    }
 
-            void HandleOnHit()
-            {
-                if (Player* _player = GetCaster()->ToPlayer())
-                    if (_player->HasAura(SPELL_DRUID_DASH))
-                        if (_player->HasAura(GetSpellInfo()->Id))
-                            _player->RemoveAura(GetSpellInfo()->Id);
-            }
-
-            void Register() override
-            {
-                OnHit += SpellHitFn(spell_dru_stampeding_roar_speed_SpellScript::HandleOnHit);
-            }
-        };
-
-        SpellScript* GetSpellScript() const override
-        {
-            return new spell_dru_stampeding_roar_speed_SpellScript();
-        }
+    void Register() override
+    {
+        OnHit += SpellHitFn(spell_dru_stampeding_roar_speed::HandleOnHit);
+    }
 };
 
 // 106898 - Stampeding Roar, 77764 - Stampeding Roar (cat), 77761 - Stampeding Roar(bear)
@@ -1970,92 +1777,70 @@ class spell_dru_eclipse_effect : public AuraScript
     }
 };
 
-class spell_dru_t10_restoration_4p_bonus : public SpellScriptLoader
+class spell_dru_t10_restoration_4p_bonus : public SpellScript
 {
-    public:
-        spell_dru_t10_restoration_4p_bonus() : SpellScriptLoader("spell_dru_t10_restoration_4p_bonus") { }
+    PrepareSpellScript(spell_dru_t10_restoration_4p_bonus);
 
-        class spell_dru_t10_restoration_4p_bonus_SpellScript : public SpellScript
+    bool Load() override
+    {
+        return GetCaster()->GetTypeId() == TYPEID_PLAYER;
+    }
+
+    void FilterTargets(std::list<WorldObject*>& targets)
+    {
+        if (!GetCaster()->ToPlayer()->GetGroup())
         {
-            PrepareSpellScript(spell_dru_t10_restoration_4p_bonus_SpellScript);
-
-            bool Load() override
-            {
-                return GetCaster()->GetTypeId() == TYPEID_PLAYER;
-            }
-
-            void FilterTargets(std::list<WorldObject*>& targets)
-            {
-                if (!GetCaster()->ToPlayer()->GetGroup())
-                {
-                    targets.clear();
-                    targets.push_back(GetCaster());
-                }
-                else
-                {
-                    targets.remove(GetExplTargetUnit());
-                    std::list<Unit*> tempTargets;
-                    for (std::list<WorldObject*>::const_iterator itr = targets.begin(); itr != targets.end(); ++itr)
-                        if ((*itr)->GetTypeId() == TYPEID_PLAYER && GetCaster()->IsInRaidWith((*itr)->ToUnit()))
-                            tempTargets.push_back((*itr)->ToUnit());
-
-                    if (tempTargets.empty())
-                    {
-                        targets.clear();
-                        FinishCast(SPELL_FAILED_DONT_REPORT);
-                        return;
-                    }
-
-                    Unit* target = Trinity::Containers::SelectRandomContainerElement(tempTargets);
-                    targets.clear();
-                    targets.push_back(target);
-                }
-            }
-
-            void Register() override
-            {
-                OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_dru_t10_restoration_4p_bonus_SpellScript::FilterTargets, EFFECT_0, TARGET_UNIT_DEST_AREA_ALLY);
-            }
-        };
-
-        SpellScript* GetSpellScript() const override
-        {
-            return new spell_dru_t10_restoration_4p_bonus_SpellScript();
+            targets.clear();
+            targets.push_back(GetCaster());
         }
+        else
+        {
+            targets.remove(GetExplTargetUnit());
+            std::list<Unit*> tempTargets;
+            for (std::list<WorldObject*>::const_iterator itr = targets.begin(); itr != targets.end(); ++itr)
+                if ((*itr)->GetTypeId() == TYPEID_PLAYER && GetCaster()->IsInRaidWith((*itr)->ToUnit()))
+                    tempTargets.push_back((*itr)->ToUnit());
+
+            if (tempTargets.empty())
+            {
+                targets.clear();
+                FinishCast(SPELL_FAILED_DONT_REPORT);
+                return;
+            }
+
+            Unit* target = Trinity::Containers::SelectRandomContainerElement(tempTargets);
+            targets.clear();
+            targets.push_back(target);
+        }
+    }
+
+    void Register() override
+    {
+        OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_dru_t10_restoration_4p_bonus::FilterTargets, EFFECT_0, TARGET_UNIT_DEST_AREA_ALLY);
+    }
 };
 
 // 40121 - Swift Flight Form (Passive)
-class spell_dru_swift_flight_passive : public SpellScriptLoader
+class spell_dru_swift_flight_passive : public AuraScript
 {
-    public:
-        spell_dru_swift_flight_passive() : SpellScriptLoader("spell_dru_swift_flight_passive") { }
+    PrepareAuraScript(spell_dru_swift_flight_passive);
 
-        class spell_dru_swift_flight_passive_AuraScript : public AuraScript
-        {
-            PrepareAuraScript(spell_dru_swift_flight_passive_AuraScript);
+    bool Load() override
+    {
+        return GetCaster()->GetTypeId() == TYPEID_PLAYER;
+    }
 
-            bool Load() override
-            {
-                return GetCaster()->GetTypeId() == TYPEID_PLAYER;
-            }
+    void CalculateAmount(AuraEffect const* /*aurEff*/, float& amount, bool& /*canBeRecalculated*/)
+    {
+        if (Player* caster = GetCaster()->ToPlayer())
+            if (caster->GetSkillValue(SKILL_RIDING) >= 375)
+                amount = 310;
+    }
 
-            void CalculateAmount(AuraEffect const* /*aurEff*/, float& amount, bool& /*canBeRecalculated*/)
-            {
-                if (Player* caster = GetCaster()->ToPlayer())
-                    if (caster->GetSkillValue(SKILL_RIDING) >= 375)
-                        amount = 310;
-            }
-
-            void Register() override
-            {
-                DoEffectCalcAmount += AuraEffectCalcAmountFn(spell_dru_swift_flight_passive_AuraScript::CalculateAmount, EFFECT_1, SPELL_AURA_MOD_INCREASE_VEHICLE_FLIGHT_SPEED);
-            }
-        };
-
-        AuraScript* GetAuraScript() const override
-        {
-            return new spell_dru_swift_flight_passive_AuraScript();
-        }
+    void Register() override
+    {
+        DoEffectCalcAmount += AuraEffectCalcAmountFn(spell_dru_swift_flight_passive::CalculateAmount, EFFECT_1, SPELL_AURA_MOD_INCREASE_VEHICLE_FLIGHT_SPEED);
+    }
 };
 
 // 52610, 127538 - Savage Roar
@@ -2112,131 +1897,98 @@ class spell_dru_savage_roar_duration_check : public SpellScript
 };
 
 // Survival Instincts - 61336
-class spell_dru_survival_instincts : public SpellScriptLoader
+class spell_dru_survival_instincts : public AuraScript
 {
-    public:
-        spell_dru_survival_instincts() : SpellScriptLoader("spell_dru_survival_instincts") { }
+    PrepareAuraScript(spell_dru_survival_instincts);
 
-        class spell_dru_survival_instincts_AuraScript : public AuraScript
-        {
-            PrepareAuraScript(spell_dru_survival_instincts_AuraScript);
+    void AfterApply(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        GetTarget()->CastSpell(GetTarget(), DRUID_SURVIVAL_INSTINCTS, true);
+    }
 
-            void AfterApply(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
-            {
-                GetTarget()->CastSpell(GetTarget(), DRUID_SURVIVAL_INSTINCTS, true);
-            }
+    void AfterRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        GetTarget()->RemoveAurasDueToSpell(DRUID_SURVIVAL_INSTINCTS);
+    }
 
-            void AfterRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
-            {
-                GetTarget()->RemoveAurasDueToSpell(DRUID_SURVIVAL_INSTINCTS);
-            }
-
-            void Register() override
-            {
-                AfterEffectApply += AuraEffectApplyFn(spell_dru_survival_instincts_AuraScript::AfterApply, EFFECT_0, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_CHANGE_AMOUNT_MASK);
-                AfterEffectRemove += AuraEffectRemoveFn(spell_dru_survival_instincts_AuraScript::AfterRemove, EFFECT_0, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_CHANGE_AMOUNT_MASK);
-            }
-        };
-
-        AuraScript* GetAuraScript() const override
-        {
-            return new spell_dru_survival_instincts_AuraScript();
-        }
+    void Register() override
+    {
+        AfterEffectApply += AuraEffectApplyFn(spell_dru_survival_instincts::AfterApply, EFFECT_0, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_CHANGE_AMOUNT_MASK);
+        AfterEffectRemove += AuraEffectRemoveFn(spell_dru_survival_instincts::AfterRemove, EFFECT_0, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_CHANGE_AMOUNT_MASK);
+    }
 };
 
 // 145108 - Ysera's Gift
-class spell_dru_yseras_gift : public SpellScriptLoader
+class spell_dru_yseras_gift : public AuraScript
 {
-    public:
-        spell_dru_yseras_gift() : SpellScriptLoader("spell_dru_yseras_gift") { }
+    PrepareAuraScript(spell_dru_yseras_gift)
 
-        class spell_dru_yseras_gift_AuraScript : public AuraScript
-        {
-            PrepareAuraScript(spell_dru_yseras_gift_AuraScript)
+    enum
+    {
+        YSERAS_GIFT_HEAL_SELF = 145109,
+        YSERAS_GIFT_HEAL_ALLY = 145110
+    };
 
-            enum
-            {
-                YSERAS_GIFT_HEAL_SELF = 145109,
-                YSERAS_GIFT_HEAL_ALLY = 145110
-            };
+    void OnTick(AuraEffect const* aurEff)
+    {
+        PreventDefaultAction();
 
-            void OnTick(AuraEffect const* aurEff)
-            {
-                PreventDefaultAction();
+        auto const caster = GetCaster();
+        if (!caster || caster->isDead() || caster->GetTypeId() != TYPEID_PLAYER)
+            return;
 
-                auto const caster = GetCaster();
-                if (!caster || caster->isDead() || caster->GetTypeId() != TYPEID_PLAYER)
-                    return;
+        uint32 spellId = YSERAS_GIFT_HEAL_SELF;
 
-                uint32 spellId = YSERAS_GIFT_HEAL_SELF;
-
-                if (caster->GetHealth() == caster->GetMaxHealth()) {
-                    // No point in casting anything if character is not in group
-                    if (!caster->ToPlayer()->GetGroup())
-                        return;
-                    spellId = YSERAS_GIFT_HEAL_ALLY;
-                }
-
-                // It seems that it heals for 5% of druid's health for both cases
-                int32 const bp0 = caster->CountPctFromMaxHealth(aurEff->GetAmount());
-                caster->CastCustomSpell(caster, spellId, &bp0, nullptr, nullptr, true);
-            }
-
-            void Register() override
-            {
-                OnEffectPeriodic += AuraEffectPeriodicFn(spell_dru_yseras_gift_AuraScript::OnTick, EFFECT_0, SPELL_AURA_PERIODIC_DUMMY);
-            }
-        };
-
-        AuraScript* GetAuraScript() const override
-        {
-            return new spell_dru_yseras_gift_AuraScript();
+        if (caster->GetHealth() == caster->GetMaxHealth()) {
+            // No point in casting anything if character is not in group
+            if (!caster->ToPlayer()->GetGroup())
+                return;
+            spellId = YSERAS_GIFT_HEAL_ALLY;
         }
+
+        // It seems that it heals for 5% of druid's health for both cases
+        int32 const bp0 = caster->CountPctFromMaxHealth(aurEff->GetAmount());
+        caster->CastCustomSpell(caster, spellId, &bp0, nullptr, nullptr, true);
+    }
+
+    void Register() override
+    {
+        OnEffectPeriodic += AuraEffectPeriodicFn(spell_dru_yseras_gift::OnTick, EFFECT_0, SPELL_AURA_PERIODIC_DUMMY);
+    }
 };
 
 // Ysera's Gift (ally heal) - 145110
-class spell_dru_yseras_gift_heal_ally : public SpellScriptLoader
+class spell_dru_yseras_gift_heal_ally : public SpellScript
 {
-    public:
-        spell_dru_yseras_gift_heal_ally() : SpellScriptLoader("spell_dru_yseras_gift_heal_ally") { }
+    PrepareSpellScript(spell_dru_yseras_gift_heal_ally)
 
-        class spell_dru_yseras_gift_heal_ally_SpellScript : public SpellScript
-        {
-            PrepareSpellScript(spell_dru_yseras_gift_heal_ally_SpellScript)
+    void FilterTargets(std::list<WorldObject*>& targets)
+    {
+        targets.remove(GetCaster());
 
-            void FilterTargets(std::list<WorldObject*>& targets)
+        if (targets.empty())
+            return;
+
+        // Can't use Trinity::HealthPctOrderPred for WorldObject types
+        auto const mostInjuredItr = std::min_element(targets.cbegin(), targets.cend(),
+            [](WorldObject const* a, WorldObject const* b)
             {
-                targets.remove(GetCaster());
+                // This spell can not target anything except units, so no check
+                return a->ToUnit()->GetHealthPct() < b->ToUnit()->GetHealthPct();
+            });
 
-                if (targets.empty())
-                    return;
+        auto const mostInjured = (*mostInjuredItr)->ToUnit();
+        targets.clear();
 
-                // Can't use Trinity::HealthPctOrderPred for WorldObject types
-                auto const mostInjuredItr = std::min_element(targets.cbegin(), targets.cend(),
-                    [](WorldObject const* a, WorldObject const* b)
-                    {
-                        // This spell can not target anything except units, so no check
-                        return a->ToUnit()->GetHealthPct() < b->ToUnit()->GetHealthPct();
-                    });
+        // Do not cast anything if all group members are at full health
+        if (mostInjured->GetHealth() != mostInjured->GetMaxHealth())
+            targets.emplace_back(mostInjured);
+    }
 
-                auto const mostInjured = (*mostInjuredItr)->ToUnit();
-                targets.clear();
-
-                // Do not cast anything if all group members are at full health
-                if (mostInjured->GetHealth() != mostInjured->GetMaxHealth())
-                    targets.emplace_back(mostInjured);
-            }
-
-            void Register() override
-            {
-                OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_dru_yseras_gift_heal_ally_SpellScript::FilterTargets, EFFECT_0, TARGET_UNIT_CASTER_AREA_RAID);
-            }
-        };
-
-        SpellScript* GetSpellScript() const override
-        {
-            return new spell_dru_yseras_gift_heal_ally_SpellScript();
-        }
+    void Register() override
+    {
+        OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_dru_yseras_gift_heal_ally::FilterTargets, EFFECT_0, TARGET_UNIT_CASTER_AREA_RAID);
+    }
 };
 
 // 18562 - Swiftmend
@@ -4720,264 +4472,332 @@ class spell_dru_intimidating_roar : public SpellScript
 };
 
 // Celestial Alignment - 112071
-class spell_druid_celestial_alignment : public SpellScriptLoader
+class spell_druid_celestial_alignment : public AuraScript
 {
-    public:
-        spell_druid_celestial_alignment() : SpellScriptLoader("spell_druid_celestial_alignment") { }
+    PrepareAuraScript(spell_druid_celestial_alignment);
 
-        class spell_druid_celestial_alignment_AuraScript : public AuraScript
-        {
-            PrepareAuraScript(spell_druid_celestial_alignment_AuraScript);
+    void OnApply(AuraEffect const* aurEff, AuraEffectHandleModes /*mode*/)
+    {
+        Unit* target = GetTarget();
+        if (!target)
+            return;
 
-            void OnApply(AuraEffect const* aurEff, AuraEffectHandleModes /*mode*/)
-            {
-                Unit* target = GetTarget();
-                if (!target)
-                    return;
+        Player* player = target->ToPlayer();
+        if (!player)
+            return;
 
-                Player* player = target->ToPlayer();
-                if (!player)
-                    return;
+        player->SetPower(POWER_ECLIPSE, 0);
 
-                player->SetPower(POWER_ECLIPSE, 0);
+        player->RemoveAurasDueToSpell(SPELL_DRUID_SOLAR_ECLIPSE);
+        player->RemoveAurasDueToSpell(SPELL_DRUID_LUNAR_ECLIPSE);
+        player->RemoveAurasDueToSpell(67483);  // markers
+        player->RemoveAurasDueToSpell(67484);
 
-                player->RemoveAurasDueToSpell(SPELL_DRUID_SOLAR_ECLIPSE);
-                player->RemoveAurasDueToSpell(SPELL_DRUID_LUNAR_ECLIPSE);
-                player->RemoveAurasDueToSpell(67483);  // markers
-                player->RemoveAurasDueToSpell(67484);
+        player->CastSpell(player, SPELL_DRUID_ECLIPSE_GENERAL_ENERGIZE, true);
+        player->CastSpell(player, SPELL_DRUID_NATURES_GRACE, true); // Cast Nature's Grace
+        player->RemoveSpellCooldown(SPELL_DRUID_STARFALL, true);
+    }
 
-                player->CastSpell(player, SPELL_DRUID_ECLIPSE_GENERAL_ENERGIZE, true);
-                player->CastSpell(player, SPELL_DRUID_NATURES_GRACE, true); // Cast Nature's Grace
-                player->RemoveSpellCooldown(SPELL_DRUID_STARFALL, true);
-            }
+    void OnRemove(AuraEffect const* aurEff, AuraEffectHandleModes /*mode*/)
+    {
+        Unit* target = GetTarget();
+        if (!target)
+            return;
 
-            void OnRemove(AuraEffect const* aurEff, AuraEffectHandleModes /*mode*/)
-            {
-                Unit* target = GetTarget();
-                if (!target)
-                    return;
+        Player* player = target->ToPlayer();
+        if (!player)
+            return;
 
-                Player* player = target->ToPlayer();
-                if (!player)
-                    return;
+        player->RemoveAura(SPELL_DRUID_NATURES_GRACE);
+    }
 
-                player->RemoveAura(SPELL_DRUID_NATURES_GRACE);
-            }
-
-            void Register() override
-            {
-                AfterEffectApply += AuraEffectApplyFn(spell_druid_celestial_alignment_AuraScript::OnApply, EFFECT_0, SPELL_AURA_MOD_DAMAGE_PERCENT_DONE, AURA_EFFECT_HANDLE_REAL);
-                AfterEffectRemove += AuraEffectRemoveFn(spell_druid_celestial_alignment_AuraScript::OnRemove, EFFECT_0, SPELL_AURA_MOD_DAMAGE_PERCENT_DONE, AURA_EFFECT_HANDLE_REAL);
-            }
-        };
-
-        AuraScript* GetAuraScript() const override
-        {
-            return new spell_druid_celestial_alignment_AuraScript();
-        }
+    void Register() override
+    {
+        AfterEffectApply += AuraEffectApplyFn(spell_druid_celestial_alignment::OnApply, EFFECT_0, SPELL_AURA_MOD_DAMAGE_PERCENT_DONE, AURA_EFFECT_HANDLE_REAL);
+        AfterEffectRemove += AuraEffectRemoveFn(spell_druid_celestial_alignment::OnRemove, EFFECT_0, SPELL_AURA_MOD_DAMAGE_PERCENT_DONE, AURA_EFFECT_HANDLE_REAL);
+    }
 };
 
 // Astral Communion - 127663
-class spell_druid_astral_communion : public SpellScriptLoader
+class spell_druid_astral_communion : public AuraScript
 {
-    public:
-        spell_druid_astral_communion() : SpellScriptLoader("spell_druid_astral_communion") { }
+    PrepareAuraScript(spell_druid_astral_communion);
 
-        class spell_druid_astral_communion_AuraScript : public AuraScript
+    int32 direction;
+    bool Load() override
+    {
+        direction = 1;
+        return true;
+    }
+
+    void HandleApply(AuraEffect const* /*aurEff*/, AuraEffectHandleModes mode)
+    {
+        if (Unit* caster = GetCaster())
         {
-            PrepareAuraScript(spell_druid_astral_communion_AuraScript);
+            direction = caster->HasAura(67483) ? 1 : -1;
 
-            int32 direction;
-            bool Load() override
+            if (Aura* aura = caster->GetAura(145138))
             {
-                direction = 1;
-                return true;
+                int32 _amount = 100 * direction;
+                caster->CastCustomSpell(caster, 89265, &_amount, nullptr, nullptr, true);
+                aura->Remove(AURA_REMOVE_BY_DEFAULT);
+                GetAura()->Remove();
             }
-
-            void HandleApply(AuraEffect const* /*aurEff*/, AuraEffectHandleModes mode)
-            {
-                if (Unit* caster = GetCaster())
-                {
-                    direction = caster->HasAura(67483) ? 1 : -1;
-
-                    if (Aura* aura = caster->GetAura(145138))
-                    {
-                        int32 _amount = 100 * direction;
-                        caster->CastCustomSpell(caster, 89265, &_amount, nullptr, nullptr, true);
-                        aura->Remove(AURA_REMOVE_BY_DEFAULT);
-                        GetAura()->Remove();
-                    }
-                }
-            }
-
-            void OnTick(AuraEffect const* aurEff)
-            {
-                Player* player = GetTarget()->ToPlayer();
-                if (!player)
-                    return;
-
-                if (player->HasAura(112071))
-                    return;
-
-                int32 mod = aurEff->GetAmount() * direction;
-                // energize
-                player->CastCustomSpell(player, 89265, &mod, nullptr, nullptr, true);
-            }
-
-            void Register() override
-            {
-                OnEffectApply += AuraEffectApplyFn(spell_druid_astral_communion_AuraScript::HandleApply, EFFECT_0, SPELL_AURA_PERIODIC_DUMMY, AURA_EFFECT_HANDLE_REAL);
-                OnEffectPeriodic += AuraEffectPeriodicFn(spell_druid_astral_communion_AuraScript::OnTick, EFFECT_0, SPELL_AURA_PERIODIC_DUMMY);
-            }
-        };
-
-        AuraScript* GetAuraScript() const
-        {
-            return new spell_druid_astral_communion_AuraScript();
         }
+    }
+
+    void OnTick(AuraEffect const* aurEff)
+    {
+        Player* player = GetTarget()->ToPlayer();
+        if (!player)
+            return;
+
+        if (player->HasAura(112071))
+            return;
+
+        int32 mod = aurEff->GetAmount() * direction;
+        // energize
+        player->CastCustomSpell(player, 89265, &mod, nullptr, nullptr, true);
+    }
+
+    void Register() override
+    {
+        OnEffectApply += AuraEffectApplyFn(spell_druid_astral_communion::HandleApply, EFFECT_0, SPELL_AURA_PERIODIC_DUMMY, AURA_EFFECT_HANDLE_REAL);
+        OnEffectPeriodic += AuraEffectPeriodicFn(spell_druid_astral_communion::OnTick, EFFECT_0, SPELL_AURA_PERIODIC_DUMMY);
+    }
+};
+
+// 1822 - Rake
+class spell_dru_rake : public AuraScript
+{
+    PrepareAuraScript(spell_dru_rake);
+
+    void CalculateAmount(AuraEffect const* /*aurEff*/, float& amount, bool& canBeRecalculated)
+    {
+        if (Unit* caster = GetCaster())
+        {
+            canBeRecalculated = false;
+            amount += caster->GetTotalAttackPowerValue(WeaponAttackType::BASE_ATTACK) * 0.3f;
+        }
+    }
+
+    void Register() override
+    {
+        DoEffectCalcAmount += AuraEffectCalcAmountFn(spell_dru_rake::CalculateAmount, EFFECT_0, SPELL_AURA_PERIODIC_DAMAGE);
+    }
+};
+
+// 106922 - Might of Ursoc
+class spell_dru_might_of_ursoc : public SpellScript
+{
+    PrepareSpellScript(spell_dru_might_of_ursoc);
+
+    void HandleCast()
+    {
+        Unit* caster = GetCaster();
+        if (caster->GetShapeshiftForm() != FORM_BEAR)
+            caster->CastSpell(caster, SPELL_DRUID_BEAR_FORM, true);
+        int32 bp0 = 30;
+        caster->CastCustomSpell(caster, SPELL_DRUID_HEALTH_INCREASE_HELPER, &bp0, nullptr, nullptr, true);
+        if (Aura* aura = caster->GetAura(SPELL_DRUID_HEALTH_INCREASE_HELPER, caster->GetGUID()))
+        {
+            aura->SetDuration(20000);
+            aura->SetMaxDuration(20000);
+        }
+    }
+
+    void Register() override
+    {
+        OnCast += SpellCastFn(spell_dru_might_of_ursoc::HandleCast);
+    }
+};
+
+// 108300 - Killer Instinct (form-specific)
+class spell_dru_killer_instinct_bear : public SpellScript
+{
+    PrepareSpellScript(spell_dru_killer_instinct_bear);
+
+    void HandleCast()
+    {
+        Unit* caster = GetCaster();
+        if (caster->HasAura(SPELL_DRUID_KILLER_INSTINCT_PASSIVE))
+            caster->CastSpell(caster, SPELL_DRUID_KILLER_INSTINCT, true);
+    }
+
+    void Register() override
+    {
+        OnCast += SpellCastFn(spell_dru_killer_instinct_bear::HandleCast);
+    }
+};
+
+class spell_dru_killer_instinct_cat : public AuraScript
+{
+    PrepareAuraScript(spell_dru_killer_instinct_cat);
+
+    void HandleApply(AuraEffect const*, AuraEffectHandleModes)
+    {
+        Unit* druid = GetUnitOwner();
+        if (druid->HasAura(SPELL_DRUID_KILLER_INSTINCT_PASSIVE))
+            druid->CastSpell(druid, SPELL_DRUID_KILLER_INSTINCT, true);
+    }
+
+    void HandleRemove(AuraEffect const*, AuraEffectHandleModes)
+    {
+        GetUnitOwner()->RemoveAurasDueToSpell(SPELL_DRUID_KILLER_INSTINCT);
+    }
+
+    void Register() override
+    {
+        AfterEffectApply += AuraEffectApplyFn(spell_dru_killer_instinct_cat::HandleApply, EFFECT_0, SPELL_AURA_MOD_SHAPESHIFT, AURA_EFFECT_HANDLE_REAL);
+        OnEffectRemove += AuraEffectRemoveFn(spell_dru_killer_instinct_cat::HandleRemove, EFFECT_0, SPELL_AURA_MOD_SHAPESHIFT, AURA_EFFECT_HANDLE_REAL);
+    }
 };
 
 void AddSC_druid_spell_scripts()
 {
-    new aura_script<spell_dru_tooth_and_claw_absorb>("spell_dru_tooth_and_claw_absorb");
-    new spell_script<spell_dru_tooth_and_claw_trigger>("spell_dru_tooth_and_claw_trigger");
-    new spell_script<spell_dru_swipe_and_maul_bleed>("spell_dru_swipe_and_maul_bleed");
-    new spell_script<spell_dru_genesis>("spell_dru_genesis");
-    new spell_dru_glyph_of_the_treant();
-    new spell_dru_incarnation_chosen_of_elune();
-    new aura_script<spell_dru_incarnation_skins>("spell_dru_incarnation_skins");
-    new spell_dru_glyph_of_shred();
-    new spell_dru_wild_charge_moonkin();
-    new spell_dru_tigers_fury();
-    new spell_dru_play_death();
-    new spell_dru_life_tap();
-    new spell_dru_soul_swap();
-    new spell_script<spell_dru_demonic_circle_teleport>("spell_dru_demonic_circle_teleport");
-    new spell_script<spell_dru_shattering_blow>("spell_dru_shattering_blow");
-    new spell_dru_moonfire();
-    new aura_script<spell_dru_natures_vigil>("spell_dru_natures_vigil");
-    new spell_script<spell_dru_natures_vigil_damage>("spell_dru_natures_vigil_damage");
-    new spell_script<spell_dru_natures_vigil_heal>("spell_dru_natures_vigil_heal");
-    new spell_dru_cenarion_ward();
+    RegisterSpellScript(spell_dru_tooth_and_claw_absorb);
+    RegisterSpellScript(spell_dru_tooth_and_claw_trigger);
+    RegisterSpellScript(spell_dru_swipe_and_maul_bleed);
+    RegisterSpellScript(spell_dru_genesis);
+    RegisterSpellScript(spell_dru_glyph_of_the_treant);
+    RegisterSpellScript(spell_dru_incarnation_chosen_of_elune);
+    RegisterSpellScript(spell_dru_incarnation_skins);
+    RegisterSpellScript(spell_dru_glyph_of_shred);
+    RegisterSpellScript(spell_dru_wild_charge_moonkin);
+    RegisterSpellScript(spell_dru_tigers_fury);
+    RegisterSpellScript(spell_dru_play_death);
+    RegisterSpellScript(spell_dru_life_tap);
+    RegisterSpellScript(spell_dru_soul_swap);
+    RegisterSpellScript(spell_dru_demonic_circle_teleport);
+    RegisterSpellScript(spell_dru_shattering_blow);
+    RegisterSpellScript(spell_dru_moonfire);
+    RegisterSpellScript(spell_dru_natures_vigil);
+    RegisterSpellScript(spell_dru_natures_vigil_damage);
+    RegisterSpellScript(spell_dru_natures_vigil_heal);
+    RegisterSpellScript(spell_dru_cenarion_ward);
     new atrigger_script<sat_druid_solar_beam>("sat_druid_solar_beam");
-    new spell_dru_dash();
-    new spell_script<spell_dru_rip_duration>("spell_dru_rip_duration");
-    new spell_script<spell_dru_savage_defense>("spell_dru_savage_defense");
-    new spell_dru_bear_hug();
-    new spell_dru_ravage();
-    new spell_dru_mark_of_the_wild();
-    new spell_dru_glyph_of_regrowth();
-    new aura_script<spell_dru_cat_form>("spell_dru_cat_form");
-    new spell_dru_skull_bash();
-    new spell_script<spell_dru_faerie_swarm>("spell_dru_faerie_swarm");
-    new aura_script<spell_dru_astral_communion>("spell_dru_astral_communion");
-    new spell_dru_shooting_stars();
-    new spell_script<spell_dru_celestial_alignment>("spell_dru_celestial_alignment");
-    new spell_script<spell_dru_frenzied_regeneration>("spell_dru_frenzied_regeneration");
-    new spell_dru_stampeding_roar_speed();
-    new spell_script<spell_dru_stampeding_roar>("spell_dru_stampeding_roar");
-    new aura_script<spell_dru_innervate>("spell_dru_innervate");
-    new spell_script<spell_dru_glyph_of_innervate>("spell_dru_glyph_of_innervate");
-    new spell_script<spell_dru_teleport_moonglade>("spell_dru_teleport_moonglade");
-    new spell_script<spell_dru_growl>("spell_dru_growl");
-    new spell_script<spell_dru_activate_cat_form>("spell_dru_activate_cat_form");
-    new spell_script<spell_dru_eclipse>("spell_dru_eclipse");
-    new spell_script<spell_dru_eclipse_energize>("spell_dru_eclipse_energize");
-    new spell_script<spell_dru_eclipse_solar>("spell_dru_eclipse_solar");
-    new spell_script<spell_dru_eclipse_lunar>("spell_dru_eclipse_lunar");
-    new spell_script<spell_dru_glyph_of_omens>("spell_dru_glyph_of_omens");
-    new aura_script<spell_dru_eclipse_remove>("spell_dru_eclipse_remove");
-    new aura_script<spell_dru_eclipse_effect>("spell_dru_eclipse_effect");
-    new spell_dru_t10_restoration_4p_bonus();
-    new spell_dru_swift_flight_passive();
-    new aura_script<spell_dru_savage_roar>("spell_dru_savage_roar");
-    new spell_script<spell_dru_savage_roar_duration_check>("spell_dru_savage_roar_duration_check");
-    new spell_dru_survival_instincts();
-    new spell_dru_yseras_gift();
-    new spell_dru_yseras_gift_heal_ally();
-    new aura_script<spell_dru_t15_restoration_4p_bonus>("spell_dru_t15_restoration_4p_bonus");
-    new spell_script<spell_dru_swiftmend>("spell_dru_swiftmend");
-    new aura_script<spell_dru_efflorescence>("spell_dru_efflorescence");
-    new spell_script<spell_dru_efflorescence_heal>("spell_dru_efflorescence_heal");
-    new spell_script<spell_dru_faerie_fire>("spell_dru_faerie_fire");
-    new spell_script<spell_dru_lacerate>("spell_dru_lacerate");
-    new aura_script<spell_dru_primal_fury>("spell_dru_primal_fury");
-    new spell_script<spell_dru_ferocious_bite>("spell_dru_ferocious_bite");
-    new aura_script<spell_dru_harmony>("spell_dru_harmony");
-    new spell_script<spell_dru_tree_of_life>("spell_dru_tree_of_life");
-    new spell_script<spell_dru_wild_growth>("spell_dru_wild_growth");
-    new aura_script<spell_dru_wild_growth_heal>("spell_dru_wild_growth_heal");
-    new spell_script<spell_dru_healing_touch_dream_of_cenarius>("spell_dru_healing_touch_dream_of_cenarius");
-    new spell_script<spell_dru_wrath_dream_of_cenarius>("spell_dru_wrath_dream_of_cenarius");
-    new aura_script<spell_dur_dream_of_cenarius>("spell_dur_dream_of_cenarius");
-    new spell_script<spell_dru_wild_mushroom>("spell_dru_wild_mushroom");
-    new spell_script<spell_dru_wild_mushroom_detonate>("spell_dru_wild_mushroom_detonate");
-    new spell_script<spell_dru_wild_mushroom_bloom>("spell_dru_wild_mushroom_bloom");
-    new spell_script<spell_dru_wild_mushroom_heal>("spell_dru_wild_mushroom_heal");
-    new aura_script<spell_dru_wild_mushroom_overheal>("spell_dru_wild_mushroom_overheal");
-    new creature_script<npc_wild_mushroom>("npc_wild_mushroom");
-    new creature_script<npc_fungal_growth>("npc_fungal_growth");
-    new aura_script<spell_dru_lifebloom>("spell_dru_lifebloom");
-    new spell_script<spell_dru_lifebloom_refresh>("spell_dru_lifebloom_refresh");
-    new spell_script<spell_dru_swipe>("spell_dru_swipe");
+    RegisterSpellScript(spell_dru_dash);
+    RegisterSpellScript(spell_dru_rip_duration);
+    RegisterSpellScript(spell_dru_savage_defense);
+    RegisterSpellScript(spell_dru_bear_hug);
+    RegisterSpellScript(spell_dru_ravage);
+    RegisterSpellScript(spell_dru_mark_of_the_wild);
+    RegisterSpellScript(spell_dru_glyph_of_regrowth);
+    RegisterSpellScript(spell_dru_cat_form);
+    RegisterSpellScript(spell_dru_skull_bash);
+    RegisterSpellScript(spell_dru_faerie_swarm);
+    RegisterSpellScript(spell_dru_astral_communion);
+    RegisterSpellScript(spell_dru_shooting_stars);
+    RegisterSpellScript(spell_dru_celestial_alignment);
+    RegisterSpellScript(spell_dru_frenzied_regeneration);
+    RegisterSpellScript(spell_dru_stampeding_roar_speed);
+    RegisterSpellScript(spell_dru_stampeding_roar);
+    RegisterSpellScript(spell_dru_innervate);
+    RegisterSpellScript(spell_dru_glyph_of_innervate);
+    RegisterSpellScript(spell_dru_teleport_moonglade);
+    RegisterSpellScript(spell_dru_growl);
+    RegisterSpellScript(spell_dru_activate_cat_form);
+    RegisterSpellScript(spell_dru_eclipse);
+    RegisterSpellScript(spell_dru_eclipse_energize);
+    RegisterSpellScript(spell_dru_eclipse_solar);
+    RegisterSpellScript(spell_dru_eclipse_lunar);
+    RegisterSpellScript(spell_dru_glyph_of_omens);
+    RegisterSpellScript(spell_dru_eclipse_remove);
+    RegisterSpellScript(spell_dru_eclipse_effect);
+    RegisterSpellScript(spell_dru_t10_restoration_4p_bonus);
+    RegisterSpellScript(spell_dru_swift_flight_passive);
+    RegisterSpellScript(spell_dru_savage_roar);
+    RegisterSpellScript(spell_dru_savage_roar_duration_check);
+    RegisterSpellScript(spell_dru_survival_instincts);
+    RegisterSpellScript(spell_dru_yseras_gift);
+    RegisterSpellScript(spell_dru_yseras_gift_heal_ally);
+    RegisterSpellScript(spell_dru_t15_restoration_4p_bonus);
+    RegisterSpellScript(spell_dru_swiftmend);
+    RegisterSpellScript(spell_dru_efflorescence);
+    RegisterSpellScript(spell_dru_efflorescence_heal);
+    RegisterSpellScript(spell_dru_faerie_fire);
+    RegisterSpellScript(spell_dru_lacerate);
+    RegisterSpellScript(spell_dru_primal_fury);
+    RegisterSpellScript(spell_dru_ferocious_bite);
+    RegisterSpellScript(spell_dru_harmony);
+    RegisterSpellScript(spell_dru_tree_of_life);
+    RegisterSpellScript(spell_dru_wild_growth);
+    RegisterSpellScript(spell_dru_wild_growth_heal);
+    RegisterSpellScript(spell_dru_healing_touch_dream_of_cenarius);
+    RegisterSpellScript(spell_dru_wrath_dream_of_cenarius);
+    RegisterSpellScript(spell_dur_dream_of_cenarius);
+    RegisterSpellScript(spell_dru_wild_mushroom);
+    RegisterSpellScript(spell_dru_wild_mushroom_detonate);
+    RegisterSpellScript(spell_dru_wild_mushroom_bloom);
+    RegisterSpellScript(spell_dru_wild_mushroom_heal);
+    RegisterSpellScript(spell_dru_wild_mushroom_overheal);
+    RegisterCreatureAI(npc_wild_mushroom);
+    RegisterCreatureAI(npc_fungal_growth);
+    RegisterSpellScript(spell_dru_lifebloom);
+    RegisterSpellScript(spell_dru_lifebloom_refresh);
+    RegisterSpellScript(spell_dru_swipe);
     new atrigger_script<sat_druid_ursols_vortex>("sat_druid_ursols_vortex");
-    new aura_script<spell_dru_heart_of_the_wild>("spell_dru_heart_of_the_wild");
-    new aura_script<spell_dru_heart_of_the_wild_bonus>("spell_dru_heart_of_the_wild_bonus");
-    new spell_script<spell_dru_savage_roar_glyphed>("spell_dru_savage_roar_glyphed");
-    new aura_script<spell_dru_living_seed>("spell_dru_living_seed");
-    new aura_script<spell_dru_living_seed_heal>("spell_dru_living_seed_heal");
-    new aura_script<spell_dru_starfall>("spell_dru_starfall");
-    new spell_script<spell_dru_starfall_damage>("spell_dru_starfall_damage");
-    new spell_script<spell_dru_thrash_bear>("spell_dru_thrash_bear");
-    new aura_script<spell_dru_shooting_stars_trigger>("spell_dru_shooting_stars_trigger");
-    new aura_script<spell_dru_shooting_stars_proc>("spell_dru_shooting_stars_proc");
-    new aura_script<spell_dru_soul_of_the_forest>("spell_dru_soul_of_the_forest");
-    new spell_script<spell_dru_soul_of_the_forest_mangle>("spell_dru_soul_of_the_forest_mangle");
-    new spell_script<spell_dru_soul_of_the_forest_feral>("spell_dru_soul_of_the_forest_feral");
-    new spell_script<spell_dru_shred>("spell_dru_shred");
-    new aura_script<spell_dru_item_pvp_feral_4p>("spell_dru_item_pvp_feral_4p");
-    new aura_script<spell_dru_stampede_effect>("spell_dru_stampede_effect");
-    new aura_script<spell_dru_stampede_timer>("spell_dru_stampede_timer");
-    new aura_script<spell_dru_override_ravage>("spell_dru_override_ravage");
-    new aura_script<spell_dru_leader_of_the_pack>("spell_dru_leader_of_the_pack");
-    new aura_script<spell_dru_bear_form>("spell_dru_bear_form");
-    new spell_script<spell_dru_force_of_nature_balance>("spell_dru_force_of_nature_balance");
-    new spell_script<spell_dru_force_of_nature_restoration>("spell_dru_force_of_nature_restoration");
-    new spell_script<spell_dru_force_of_nature_feral>("spell_dru_force_of_nature_feral");
-    new spell_script<spell_dru_force_of_nature_guradian>("spell_dru_force_of_nature_guradian");
-    new creature_script<npc_force_of_nature_balance>("npc_force_of_nature_balance");
-    new creature_script<npc_force_of_nature_restoration>("npc_force_of_nature_restoration");
-    new aura_script<spell_dru_force_of_nature_rake>("spell_dru_force_of_nature_rake");
-    new spell_script<spell_dru_cat_form_check>("spell_dru_cat_form_check");
-    new aura_script<spell_dru_travel_form>("spell_dru_travel_form");
-    new spell_script<spell_dru_glyph_of_fae_silence>("spell_dru_glyph_of_fae_silence");
-    new aura_script<spell_dru_bear_form_passive>("spell_dru_bear_form_passive");
-    new aura_script<spell_dru_glyph_of_fae_silence_cooldown>("spell_dru_glyph_of_fae_silence_cooldown");
-    new aura_script<spell_dru_t15_guardian_4p_bonus>("spell_dru_t15_guardian_4p_bonus");
-    new aura_script<spell_dru_t16_guardian_2p_bonus>("spell_dru_t16_guardian_2p_bonus");
-    new spell_script<spell_dur_t16_guardian_4p_bonus>("spell_dur_t16_guardian_4p_bonus");
-    new spell_script<spell_dru_t16_feral_2p_bonus>("spell_dru_t16_feral_2p_bonus");
-    new aura_script<spell_dru_t16_feral_4p_bonus>("spell_dru_t16_feral_4p_bonus");
-    new aura_script<spell_dru_feral_rage>("spell_dru_feral_rage");
-    new aura_script<spell_dru_t16_balance_2p_bonus>("spell_dru_t16_balance_2p_bonus");
-    new aura_script<spell_dru_sage_mender>("spell_dru_sage_mender");
-    new aura_script<spell_dru_vengeance>("spell_dru_vengeance");
-    new aura_script<spell_dru_glyph_of_rejuvenation>("spell_dru_glyph_of_rejuvenation");
-    new aura_script<spell_dru_glyph_of_healing_touch>("spell_dru_glyph_of_healing_touch");
-    new aura_script<spell_dru_symbiosis_caster_aura>("spell_dru_symbiosis_caster_aura");
-    new aura_script<spell_dru_symbiosis_target_check>("spell_dru_symbiosis_target_check");
-    new spell_script<spell_dru_symbiosis>("spell_dru_symbiosis");
-    new aura_script<spell_dru_symbiosis_fortifying_brew>("spell_dru_symbiosis_fortifying_brew");
-    new aura_script<spell_dru_killer_instinct>("spell_dru_killer_instinct");
-    new aura_script<spell_dru_sudden_eclipse>("spell_dru_sudden_eclipse");
-    new aura_script<spell_dru_prowl>("spell_dru_prowl");
-    new aura_script<spell_dru_glyph_of_hurricane>("spell_dru_glyph_of_hurricane");
-    new aura_script<spell_dru_shapeshift_move_speed>("spell_dru_shapeshift_move_speed");
-    new aura_script<spell_dru_berserk_bear>("spell_dru_berserk_bear");
-    new aura_script<spell_dru_glyph_of_the_predator>("spell_dru_glyph_of_the_predator");
-    new aura_script<spell_dru_glyph_of_the_chameleon_fix>("spell_dru_glyph_of_the_chameleon_fix");
-    new aura_script<spell_dru_glyph_of_the_chameleon>("spell_dru_glyph_of_the_chameleon");
-    new spell_script<spell_dru_intimidating_roar>("spell_dru_intimidating_roar");
-    new spell_druid_celestial_alignment();
-    new spell_druid_astral_communion();
+    RegisterSpellScript(spell_dru_heart_of_the_wild);
+    RegisterSpellScript(spell_dru_heart_of_the_wild_bonus);
+    RegisterSpellScript(spell_dru_savage_roar_glyphed);
+    RegisterSpellScript(spell_dru_living_seed);
+    RegisterSpellScript(spell_dru_living_seed_heal);
+    RegisterSpellScript(spell_dru_starfall);
+    RegisterSpellScript(spell_dru_starfall_damage);
+    RegisterSpellScript(spell_dru_thrash_bear);
+    RegisterSpellScript(spell_dru_shooting_stars_trigger);
+    RegisterSpellScript(spell_dru_shooting_stars_proc);
+    RegisterSpellScript(spell_dru_soul_of_the_forest);
+    RegisterSpellScript(spell_dru_soul_of_the_forest_mangle);
+    RegisterSpellScript(spell_dru_soul_of_the_forest_feral);
+    RegisterSpellScript(spell_dru_shred);
+    RegisterSpellScript(spell_dru_item_pvp_feral_4p);
+    RegisterSpellScript(spell_dru_stampede_effect);
+    RegisterSpellScript(spell_dru_stampede_timer);
+    RegisterSpellScript(spell_dru_override_ravage);
+    RegisterSpellScript(spell_dru_leader_of_the_pack);
+    RegisterSpellScript(spell_dru_bear_form);
+    RegisterSpellScript(spell_dru_force_of_nature_balance);
+    RegisterSpellScript(spell_dru_force_of_nature_restoration);
+    RegisterSpellScript(spell_dru_force_of_nature_feral);
+    RegisterSpellScript(spell_dru_force_of_nature_guradian);
+    RegisterCreatureAI(npc_force_of_nature_balance);
+    RegisterCreatureAI(npc_force_of_nature_restoration);
+    RegisterSpellScript(spell_dru_force_of_nature_rake);
+    RegisterSpellScript(spell_dru_cat_form_check);
+    RegisterSpellScript(spell_dru_travel_form);
+    RegisterSpellScript(spell_dru_glyph_of_fae_silence);
+    RegisterSpellScript(spell_dru_bear_form_passive);
+    RegisterSpellScript(spell_dru_glyph_of_fae_silence_cooldown);
+    RegisterSpellScript(spell_dru_t15_guardian_4p_bonus);
+    RegisterSpellScript(spell_dru_t16_guardian_2p_bonus);
+    RegisterSpellScript(spell_dur_t16_guardian_4p_bonus);
+    RegisterSpellScript(spell_dru_t16_feral_2p_bonus);
+    RegisterSpellScript(spell_dru_t16_feral_4p_bonus);
+    RegisterSpellScript(spell_dru_feral_rage);
+    RegisterSpellScript(spell_dru_t16_balance_2p_bonus);
+    RegisterSpellScript(spell_dru_sage_mender);
+    RegisterSpellScript(spell_dru_vengeance);
+    RegisterSpellScript(spell_dru_glyph_of_rejuvenation);
+    RegisterSpellScript(spell_dru_glyph_of_healing_touch);
+    RegisterSpellScript(spell_dru_symbiosis_caster_aura);
+    RegisterSpellScript(spell_dru_symbiosis_target_check);
+    RegisterSpellScript(spell_dru_symbiosis);
+    RegisterSpellScript(spell_dru_symbiosis_fortifying_brew);
+    RegisterSpellScript(spell_dru_killer_instinct);
+    RegisterSpellScript(spell_dru_sudden_eclipse);
+    RegisterSpellScript(spell_dru_prowl);
+    RegisterSpellScript(spell_dru_glyph_of_hurricane);
+    RegisterSpellScript(spell_dru_shapeshift_move_speed);
+    RegisterSpellScript(spell_dru_berserk_bear);
+    RegisterSpellScript(spell_dru_glyph_of_the_predator);
+    RegisterSpellScript(spell_dru_glyph_of_the_chameleon_fix);
+    RegisterSpellScript(spell_dru_glyph_of_the_chameleon);
+    RegisterSpellScript(spell_dru_intimidating_roar);
+    RegisterSpellScript(spell_druid_celestial_alignment);
+    RegisterSpellScript(spell_druid_astral_communion);
+    RegisterSpellScript(spell_dru_rake);
+    RegisterSpellScript(spell_dru_might_of_ursoc);
+    RegisterSpellScript(spell_dru_killer_instinct_bear);
+    RegisterSpellScript(spell_dru_killer_instinct_cat);
 }
