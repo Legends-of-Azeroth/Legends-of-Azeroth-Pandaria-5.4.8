@@ -273,55 +273,44 @@ class spell_warl_health_funnel_soulburn : public SpellScript
 };
 
 // Soulburn : Seed of Corruption - Damage - 87385
-class spell_warl_soulburn_seed_of_corruption_damage : public SpellScriptLoader
+class spell_warl_soulburn_seed_of_corruption_damage : public SpellScript
 {
-    public:
-        spell_warl_soulburn_seed_of_corruption_damage() : SpellScriptLoader("spell_warl_soulburn_seed_of_corruption_damage") { }
+    PrepareSpellScript(spell_warl_soulburn_seed_of_corruption_damage);
 
-        class spell_warl_soulburn_seed_of_corruption_damage_SpellScript : public SpellScript
-        {
-            PrepareSpellScript(spell_warl_soulburn_seed_of_corruption_damage_SpellScript);
+    void FilterTargets(std::list<WorldObject*>& targets)
+    {
+        if (GetExplTargetUnit())
+            targets.remove(GetExplTargetUnit());
+    }
 
-            void FilterTargets(std::list<WorldObject*>& targets)
-            {
-                if (GetExplTargetUnit())
-                    targets.remove(GetExplTargetUnit());
-            }
+    void HandleScript()
+    {
+        auto caster = GetCaster();
+        if (!caster)
+            return;
 
-            void HandleScript()
-            {
-                auto caster = GetCaster();
-                if (!caster)
-                    return;
+        // Remove Soul Burn aura
+        if (caster->HasAura(SPELL_WARLOCK_SEED_OF_CORRUPTION_DUMMY))
+            caster->RemoveAurasDueToSpell(SPELL_WARLOCK_SEED_OF_CORRUPTION_DUMMY);
+    }
 
-                // Remove Soul Burn aura
-                if (caster->HasAura(SPELL_WARLOCK_SEED_OF_CORRUPTION_DUMMY))
-                    caster->RemoveAurasDueToSpell(SPELL_WARLOCK_SEED_OF_CORRUPTION_DUMMY);
-            }
+    void HandleAfterCast()
+    {
+        auto caster = GetCaster();
+        if (!caster)
+            return;
 
-            void HandleAfterCast()
-            {
-                auto caster = GetCaster();
-                if (!caster)
-                    return;
+        // Give Soul Shard
+        if (caster->HasAura(SPELL_WARLOCK_SEED_OF_CORRUPTION_DUMMY))
+            caster->SetPower(POWER_SOUL_SHARDS, caster->GetPower(POWER_SOUL_SHARDS) + 100);
+    }
 
-                // Give Soul Shard
-                if (caster->HasAura(SPELL_WARLOCK_SEED_OF_CORRUPTION_DUMMY))
-                    caster->SetPower(POWER_SOUL_SHARDS, caster->GetPower(POWER_SOUL_SHARDS) + 100);
-            }
-
-            void Register() override
-            {
-                OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_warl_soulburn_seed_of_corruption_damage_SpellScript::FilterTargets, EFFECT_0, TARGET_UNIT_DEST_AREA_ENEMY);
-                AfterHit += SpellHitFn(spell_warl_soulburn_seed_of_corruption_damage_SpellScript::HandleScript);
-                OnCast += SpellCastFn(spell_warl_soulburn_seed_of_corruption_damage_SpellScript::HandleAfterCast);
-            }
-        };
-
-        SpellScript* GetSpellScript() const override
-        {
-            return new spell_warl_soulburn_seed_of_corruption_damage_SpellScript();
-        }
+    void Register() override
+    {
+        OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_warl_soulburn_seed_of_corruption_damage::FilterTargets, EFFECT_0, TARGET_UNIT_DEST_AREA_ENEMY);
+        AfterHit += SpellHitFn(spell_warl_soulburn_seed_of_corruption_damage::HandleScript);
+        OnCast += SpellCastFn(spell_warl_soulburn_seed_of_corruption_damage::HandleAfterCast);
+    }
 };
 
 // 114790 - Seed of Corruption (Soulburn)
@@ -444,112 +433,79 @@ class spell_warl_curse_of_exhaustion_soulburn : public SpellScript
 
 // Called by Create Soulwell - 29893
 // Glyph of Soulwell - 58094
-class spell_warl_glyph_of_soulwell : public SpellScriptLoader
+class spell_warl_glyph_of_soulwell : public SpellScript
 {
-    public:
-        spell_warl_glyph_of_soulwell() : SpellScriptLoader("spell_warl_glyph_of_soulwell") { }
+    PrepareSpellScript(spell_warl_glyph_of_soulwell);
 
-        class spell_warl_glyph_of_soulwell_SpellScript : public SpellScript
-        {
-            PrepareSpellScript(spell_warl_glyph_of_soulwell_SpellScript);
+    void HandleAfterCast()
+    {
+        if (!GetCaster())
+            return;
 
-            void HandleAfterCast()
-            {
-                if (!GetCaster())
-                    return;
+        if (!GetExplTargetDest())
+            return;
 
-                if (!GetExplTargetDest())
-                    return;
+        if (!GetCaster()->HasAura(SPELL_WARLOCK_GLYPH_OF_SOULWELL))
+            return;
 
-                if (!GetCaster()->HasAura(SPELL_WARLOCK_GLYPH_OF_SOULWELL))
-                    return;
+        GetCaster()->CastSpell(GetExplTargetDest()->GetPositionX(), GetExplTargetDest()->GetPositionY(), GetExplTargetDest()->GetPositionZ(), SPELL_WARLOCK_GLYPH_OF_SOULWELL_VISUAL, true);
+    }
 
-                GetCaster()->CastSpell(GetExplTargetDest()->GetPositionX(), GetExplTargetDest()->GetPositionY(), GetExplTargetDest()->GetPositionZ(), SPELL_WARLOCK_GLYPH_OF_SOULWELL_VISUAL, true);
-            }
-
-            void Register() override
-            {
-                AfterCast += SpellCastFn(spell_warl_glyph_of_soulwell_SpellScript::HandleAfterCast);
-            }
-        };
-
-        SpellScript* GetSpellScript() const override
-        {
-            return new spell_warl_glyph_of_soulwell_SpellScript();
-        }
+    void Register() override
+    {
+        AfterCast += SpellCastFn(spell_warl_glyph_of_soulwell::HandleAfterCast);
+    }
 };
 
 // Singe Magic
-class spell_warl_singe_magic : public SpellScriptLoader
+class spell_warl_singe_magic : public SpellScript
 {
-    public:
-        spell_warl_singe_magic() : SpellScriptLoader("spell_warl_singe_magic") { }
+    PrepareSpellScript(spell_warl_singe_magic);
 
-        class spell_warl_singe_magic_SpellScript : public SpellScript
-        {
-            PrepareSpellScript(spell_warl_singe_magic_SpellScript);
+    SpellCastResult CheckAutoCast()
+    {
+        if (!GetCaster())
+            return SPELL_FAILED_DONT_REPORT;
 
-            SpellCastResult CheckAutoCast()
-            {
-                if (!GetCaster())
-                    return SPELL_FAILED_DONT_REPORT;
+        Unit* owner = GetCaster()->GetOwner();
+        if (!owner)
+            return SPELL_FAILED_DONT_REPORT;
 
-                Unit* owner = GetCaster()->GetOwner();
-                if (!owner)
-                    return SPELL_FAILED_DONT_REPORT;
+        if (!owner->HasCrowdControlAura(NULL, DISPEL_MAGIC))
+            return SPELL_FAILED_DONT_REPORT;
 
-                if (!owner->HasCrowdControlAura(NULL, DISPEL_MAGIC))
-                    return SPELL_FAILED_DONT_REPORT;
+        return SPELL_CAST_OK;
+    }
 
-                return SPELL_CAST_OK;
-            }
-
-            void Register() override
-            {
-                OnCheckAutoCast += SpellCheckCastFn(spell_warl_singe_magic_SpellScript::CheckAutoCast);
-            }
-        };
-
-        SpellScript* GetSpellScript() const override
-        {
-            return new spell_warl_singe_magic_SpellScript();
-        }
+    void Register() override
+    {
+        OnCheckAutoCast += SpellCheckCastFn(spell_warl_singe_magic::CheckAutoCast);
+    }
 };
 
 // Glyph of Imp Swarm - 56242
-class spell_warl_glyph_of_imp_swarm : public SpellScriptLoader
+class spell_warl_glyph_of_imp_swarm : public AuraScript
 {
-    public:
-        spell_warl_glyph_of_imp_swarm() : SpellScriptLoader("spell_warl_glyph_of_imp_swarm") { }
+    PrepareAuraScript(spell_warl_glyph_of_imp_swarm);
 
-        class spell_warl_glyph_of_imp_swarm_AuraScript : public AuraScript
-        {
-            PrepareAuraScript(spell_warl_glyph_of_imp_swarm_AuraScript);
+    void OnApply(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        if (Player* _player = GetTarget()->ToPlayer())
+            _player->LearnSpell(SPELL_WARLOCK_IMP_SWARM, false);
+    }
 
-            void OnApply(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
-            {
-                if (Player* _player = GetTarget()->ToPlayer())
-                    _player->LearnSpell(SPELL_WARLOCK_IMP_SWARM, false);
-            }
+    void OnRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        if (Player* _player = GetTarget()->ToPlayer())
+            if (_player->HasSpell(SPELL_WARLOCK_IMP_SWARM))
+                _player->RemoveSpell(SPELL_WARLOCK_IMP_SWARM, false, false);
+    }
 
-            void OnRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
-            {
-                if (Player* _player = GetTarget()->ToPlayer())
-                    if (_player->HasSpell(SPELL_WARLOCK_IMP_SWARM))
-                        _player->RemoveSpell(SPELL_WARLOCK_IMP_SWARM, false, false);
-            }
-
-            void Register() override
-            {
-                OnEffectApply += AuraEffectApplyFn(spell_warl_glyph_of_imp_swarm_AuraScript::OnApply, EFFECT_0, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL);
-                OnEffectRemove += AuraEffectRemoveFn(spell_warl_glyph_of_imp_swarm_AuraScript::OnRemove, EFFECT_0, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL);
-            }
-        };
-
-        AuraScript* GetAuraScript() const override
-        {
-            return new spell_warl_glyph_of_imp_swarm_AuraScript();
-        }
+    void Register() override
+    {
+        OnEffectApply += AuraEffectApplyFn(spell_warl_glyph_of_imp_swarm::OnApply, EFFECT_0, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL);
+        OnEffectRemove += AuraEffectRemoveFn(spell_warl_glyph_of_imp_swarm::OnRemove, EFFECT_0, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL);
+    }
 };
 
 // 108482 - Unbound Will
@@ -594,77 +550,55 @@ class spell_warl_unbound_will : public SpellScript
 };
 
 // Kil'Jaeden's Cunning (passive with cooldown) - 119048
-class spell_warl_kil_jaedens_cunning : public SpellScriptLoader
+class spell_warl_kil_jaedens_cunning : public AuraScript
 {
-    public:
-        spell_warl_kil_jaedens_cunning() : SpellScriptLoader("spell_warl_kil_jaedens_cunning") { }
+    PrepareAuraScript(spell_warl_kil_jaedens_cunning);
 
-        class spell_warl_kil_jaedens_cunning_AuraScript : public AuraScript
-        {
-            PrepareAuraScript(spell_warl_kil_jaedens_cunning_AuraScript);
+    void HandleApply(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        if (GetCaster())
+            GetCaster()->RemoveAura(SPELL_WARLOCK_KIL_JAEDENS_CUNNING_PASSIVE);
+    }
 
-            void HandleApply(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
-            {
-                if (GetCaster())
-                    GetCaster()->RemoveAura(SPELL_WARLOCK_KIL_JAEDENS_CUNNING_PASSIVE);
-            }
+    void HandleRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        if (GetCaster())
+            GetCaster()->CastSpell(GetCaster(), SPELL_WARLOCK_KIL_JAEDENS_CUNNING_PASSIVE, true);
+    }
 
-            void HandleRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
-            {
-                if (GetCaster())
-                    GetCaster()->CastSpell(GetCaster(), SPELL_WARLOCK_KIL_JAEDENS_CUNNING_PASSIVE, true);
-            }
-
-            void Register() override
-            {
-                OnEffectApply += AuraEffectApplyFn(spell_warl_kil_jaedens_cunning_AuraScript::HandleApply, EFFECT_0, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL);
-                OnEffectRemove += AuraEffectRemoveFn(spell_warl_kil_jaedens_cunning_AuraScript::HandleRemove, EFFECT_0, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL);
-            }
-        };
-
-        AuraScript* GetAuraScript() const override
-        {
-            return new spell_warl_kil_jaedens_cunning_AuraScript();
-        }
+    void Register() override
+    {
+        OnEffectApply += AuraEffectApplyFn(spell_warl_kil_jaedens_cunning::HandleApply, EFFECT_0, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL);
+        OnEffectRemove += AuraEffectRemoveFn(spell_warl_kil_jaedens_cunning::HandleRemove, EFFECT_0, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL);
+    }
 };
 
 // Voidwalker : Shield of Shadow - 103130
-class spell_warl_shield_of_shadow : public SpellScriptLoader
+class spell_warl_shield_of_shadow : public AuraScript
 {
-    public:
-        spell_warl_shield_of_shadow() : SpellScriptLoader("spell_warl_shield_of_shadow") { }
+    PrepareAuraScript(spell_warl_shield_of_shadow);
 
-        class spell_warl_shield_of_shadow_AuraScript : public AuraScript
+    void OnUpdate(uint32 /*diff*/, AuraEffect* /*aurEff*/)
+    {
+        if (Player* player = GetCaster()->ToPlayer())
         {
-            PrepareAuraScript(spell_warl_shield_of_shadow_AuraScript);
-
-            void OnUpdate(uint32 /*diff*/, AuraEffect* /*aurEff*/)
+            if (Pet* pet = player->GetPet())
             {
-                if (Player* player = GetCaster()->ToPlayer())
+                if (pet->GetEntry() == 1860) // Voidwalker
                 {
-                    if (Pet* pet = player->GetPet())
-                    {
-                        if (pet->GetEntry() == 1860) // Voidwalker
-                        {
-                            if (!pet->HasSpell(SPELL_WARLOCK_SHIELD_OF_SHADOW))
-                                pet->AddSpell(SPELL_WARLOCK_SHIELD_OF_SHADOW);
-                            if (!pet->HasSpell(SPELL_WARLOCK_THREATENING_PRESENCE))
-                                pet->AddSpell(SPELL_WARLOCK_THREATENING_PRESENCE);
-                        }
-                    }
+                    if (!pet->HasSpell(SPELL_WARLOCK_SHIELD_OF_SHADOW))
+                        pet->AddSpell(SPELL_WARLOCK_SHIELD_OF_SHADOW);
+                    if (!pet->HasSpell(SPELL_WARLOCK_THREATENING_PRESENCE))
+                        pet->AddSpell(SPELL_WARLOCK_THREATENING_PRESENCE);
                 }
             }
-
-            void Register() override
-            {
-                OnEffectUpdate += AuraEffectUpdateFn(spell_warl_shield_of_shadow_AuraScript::OnUpdate, EFFECT_0, SPELL_AURA_DUMMY);
-            }
-        };
-
-        AuraScript* GetAuraScript() const override
-        {
-            return new spell_warl_shield_of_shadow_AuraScript();
         }
+    }
+
+    void Register() override
+    {
+        OnEffectUpdate += AuraEffectUpdateFn(spell_warl_shield_of_shadow::OnUpdate, EFFECT_0, SPELL_AURA_DUMMY);
+    }
 };
 
 // 120451 - Flames of Xoroth
@@ -855,89 +789,68 @@ class spell_warl_dark_regeneration : public AuraScript
 };
 
 // Sacrificial Pact - 108416
-class spell_warl_sacrificial_pact : public SpellScriptLoader
+class spell_warl_sacrificial_pact : public AuraScript
 {
-    public:
-        spell_warl_sacrificial_pact() : SpellScriptLoader("spell_warl_sacrificial_pact") { }
+    PrepareAuraScript(spell_warl_sacrificial_pact);
 
-        class spell_warl_sacrificial_pact_AuraScript : public AuraScript
+    void CalculateAmount(AuraEffect const* , float& amount, bool& )
+    {
+        if (Unit* caster = GetCaster())
         {
-            PrepareAuraScript(spell_warl_sacrificial_pact_AuraScript);
-
-            void CalculateAmount(AuraEffect const* , float& amount, bool& )
+            if (!caster->GetGuardianPet())
             {
-                if (Unit* caster = GetCaster())
-                {
-                    if (!caster->GetGuardianPet())
-                    {
-                        int32 sacrifiedHealth = caster->CountPctFromCurHealth(GetSpellInfo()->Effects[EFFECT_1].BasePoints);
-                        caster->ModifyHealth(-sacrifiedHealth);
-                        amount = CalculatePct(sacrifiedHealth, amount);
-                    }
-                    else if (caster->GetGuardianPet())
-                    {
-                        int32 sacrifiedHealth = caster->GetGuardianPet()->CountPctFromCurHealth(GetSpellInfo()->Effects[EFFECT_1].BasePoints);
-                        caster->GetGuardianPet()->ModifyHealth(-sacrifiedHealth);
-                        amount = CalculatePct(sacrifiedHealth, amount);
-                    }
-                }
+                int32 sacrifiedHealth = caster->CountPctFromCurHealth(GetSpellInfo()->Effects[EFFECT_1].BasePoints);
+                caster->ModifyHealth(-sacrifiedHealth);
+                amount = CalculatePct(sacrifiedHealth, amount);
             }
-            void Register() override
+            else if (caster->GetGuardianPet())
             {
-                DoEffectCalcAmount += AuraEffectCalcAmountFn(spell_warl_sacrificial_pact_AuraScript::CalculateAmount, EFFECT_0, SPELL_AURA_SCHOOL_ABSORB);
+                int32 sacrifiedHealth = caster->GetGuardianPet()->CountPctFromCurHealth(GetSpellInfo()->Effects[EFFECT_1].BasePoints);
+                caster->GetGuardianPet()->ModifyHealth(-sacrifiedHealth);
+                amount = CalculatePct(sacrifiedHealth, amount);
             }
-        };
-
-        AuraScript* GetAuraScript() const override
-        {
-            return new spell_warl_sacrificial_pact_AuraScript();
         }
+    }
+
+    void Register() override
+    {
+        DoEffectCalcAmount += AuraEffectCalcAmountFn(spell_warl_sacrificial_pact::CalculateAmount, EFFECT_0, SPELL_AURA_SCHOOL_ABSORB);
+    }
 };
 
 // Twilight Ward - 6229 and Twilight Ward (Metamorphosis) - 104048
-class spell_warl_twilight_ward_s12 : public SpellScriptLoader
+class spell_warl_twilight_ward_s12 : public SpellScript
 {
-    public:
-        spell_warl_twilight_ward_s12() : SpellScriptLoader("spell_warl_twilight_ward_s12") { }
+    PrepareSpellScript(spell_warl_twilight_ward_s12);
 
-        class spell_warl_twilight_ward_s12_SpellScript : public SpellScript
+    void HandleOnHit()
+    {
+        if (Player* _player = GetCaster()->ToPlayer())
         {
-            PrepareSpellScript(spell_warl_twilight_ward_s12_SpellScript);
-
-            void HandleOnHit()
+            if (_player->HasAura(SPELL_WARLOCK_ITEM_S12_TIER_4))
             {
-                if (Player* _player = GetCaster()->ToPlayer())
+                if (GetSpellInfo()->Id == 6229)
                 {
-                    if (_player->HasAura(SPELL_WARLOCK_ITEM_S12_TIER_4))
-                    {
-                        if (GetSpellInfo()->Id == 6229)
-                        {
-                            if (_player->HasAura(GetSpellInfo()->Id))
-                                _player->RemoveAura(GetSpellInfo()->Id);
+                    if (_player->HasAura(GetSpellInfo()->Id))
+                        _player->RemoveAura(GetSpellInfo()->Id);
 
-                            _player->CastSpell(_player, SPELL_WARLOCK_TWILIGHT_WARD_S12, true);
-                        }
-                        else if (GetSpellInfo()->Id == 104048)
-                        {
-                            if (_player->HasAura(GetSpellInfo()->Id))
-                                _player->RemoveAura(GetSpellInfo()->Id);
+                    _player->CastSpell(_player, SPELL_WARLOCK_TWILIGHT_WARD_S12, true);
+                }
+                else if (GetSpellInfo()->Id == 104048)
+                {
+                    if (_player->HasAura(GetSpellInfo()->Id))
+                        _player->RemoveAura(GetSpellInfo()->Id);
 
-                            _player->CastSpell(_player, SPELL_WARLOCK_TWILIGHT_WARD_METAMORPHOSIS_S12, true);
-                        }
-                    }
+                    _player->CastSpell(_player, SPELL_WARLOCK_TWILIGHT_WARD_METAMORPHOSIS_S12, true);
                 }
             }
-
-            void Register() override
-            {
-                OnHit += SpellHitFn(spell_warl_twilight_ward_s12_SpellScript::HandleOnHit);
-            }
-        };
-
-        SpellScript* GetSpellScript() const override
-        {
-            return new spell_warl_twilight_ward_s12_SpellScript();
         }
+    }
+
+    void Register() override
+    {
+        OnHit += SpellHitFn(spell_warl_twilight_ward_s12::HandleOnHit);
+    }
 };
 
 // 111400 - Burning Rush
@@ -1005,57 +918,46 @@ class spell_warl_shadowburn : public AuraScript
 };
 
 // Soul Harvest - 101976
-class spell_warl_soul_harverst : public SpellScriptLoader
+class spell_warl_soul_harverst : public AuraScript
 {
-    public:
-        spell_warl_soul_harverst() : SpellScriptLoader("spell_warl_soul_harverst") { }
+    PrepareAuraScript(spell_warl_soul_harverst);
 
-        class spell_warl_soul_harverst_AuraScript : public AuraScript
+    uint32 update;
+
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        update = 0;
+
+        if (!sSpellMgr->GetSpellInfo(101976))
+            return false;
+        return true;
+    }
+
+    void OnUpdate(uint32 diff)
+    {
+        update += diff;
+
+        if (update >= 1000)
         {
-            PrepareAuraScript(spell_warl_soul_harverst_AuraScript);
-
-            uint32 update;
-
-            bool Validate(SpellInfo const* /*spellInfo*/) override
+            if (Player* _player = GetCaster()->ToPlayer())
             {
-                update = 0;
-
-                if (!sSpellMgr->GetSpellInfo(101976))
-                    return false;
-                return true;
-            }
-
-            void OnUpdate(uint32 diff)
-            {
-                update += diff;
-
-                if (update >= 1000)
+                if (!_player->IsInCombat() && !_player->InArena() && _player->IsAlive())
                 {
-                    if (Player* _player = GetCaster()->ToPlayer())
-                    {
-                        if (!_player->IsInCombat() && !_player->InArena() && _player->IsAlive())
-                        {
-                            _player->SetHealth(_player->GetHealth() + int32(_player->GetMaxHealth() / 50));
+                    _player->SetHealth(_player->GetHealth() + int32(_player->GetMaxHealth() / 50));
 
-                            if (Pet* pet = _player->GetPet())
-                                pet->SetHealth(pet->GetHealth() + int32(pet->GetMaxHealth() / 50));
-                        }
-                    }
-
-                    update = 0;
+                    if (Pet* pet = _player->GetPet())
+                        pet->SetHealth(pet->GetHealth() + int32(pet->GetMaxHealth() / 50));
                 }
             }
 
-            void Register() override
-            {
-                OnAuraUpdate += AuraUpdateFn(spell_warl_soul_harverst_AuraScript::OnUpdate);
-            }
-        };
-
-        AuraScript* GetAuraScript() const override
-        {
-            return new spell_warl_soul_harverst_AuraScript();
+            update = 0;
         }
+    }
+
+    void Register() override
+    {
+        OnAuraUpdate += AuraUpdateFn(spell_warl_soul_harverst::OnUpdate);
+    }
 };
 
 // 1454 - Life Tap
@@ -1127,59 +1029,48 @@ class spell_warl_fear : public SpellScript
 };
 
 // Updated 4.3.4
-class spell_warl_banish : public SpellScriptLoader
+class spell_warl_banish : public SpellScript
 {
-    public:
-        spell_warl_banish() : SpellScriptLoader("spell_warl_banish") { }
+    PrepareSpellScript(spell_warl_banish);
 
-        class spell_warl_banish_SpellScript : public SpellScript
+    bool _removed;
+
+    bool Load() override
+    {
+        _removed = false;
+        return true;
+    }
+
+    void HandleBanish()
+    {
+        // Casting Banish on a banished target will cancel the effect
+        // Check if the target already has Banish, if so, do nothing.
+
+        if (Unit* target = GetHitUnit())
         {
-            PrepareSpellScript(spell_warl_banish_SpellScript);
-
-            bool Load() override
+            flag128 flags(0U, 0x08000000U);
+            if (target->GetAuraEffect(SPELL_AURA_SCHOOL_IMMUNITY, SPELLFAMILY_WARLOCK, flags))
             {
-                _removed = false;
-                return true;
+                // No need to remove old aura since its removed due to not stack by current Banish aura
+                PreventHitDefaultEffect(EFFECT_0);
+                PreventHitDefaultEffect(EFFECT_1);
+                PreventHitDefaultEffect(EFFECT_2);
+                _removed = true;
             }
-
-            void HandleBanish()
-            {
-                // Casting Banish on a banished target will cancel the effect
-                // Check if the target already has Banish, if so, do nothing.
-
-                if (Unit* target = GetHitUnit())
-                {
-                    flag128 flags(0U, 0x08000000U);
-                    if (target->GetAuraEffect(SPELL_AURA_SCHOOL_IMMUNITY, SPELLFAMILY_WARLOCK, flags))
-                    {
-                        // No need to remove old aura since its removed due to not stack by current Banish aura
-                        PreventHitDefaultEffect(EFFECT_0);
-                        PreventHitDefaultEffect(EFFECT_1);
-                        PreventHitDefaultEffect(EFFECT_2);
-                        _removed = true;
-                    }
-                }
-            }
-
-            void RemoveAura()
-            {
-                if (_removed)
-                    PreventHitAura();
-            }
-
-            void Register() override
-            {
-                BeforeHit += SpellHitFn(spell_warl_banish_SpellScript::HandleBanish);
-                AfterHit += SpellHitFn(spell_warl_banish_SpellScript::RemoveAura);
-            }
-
-            bool _removed;
-        };
-
-        SpellScript* GetSpellScript() const override
-        {
-            return new spell_warl_banish_SpellScript();
         }
+    }
+
+    void RemoveAura()
+    {
+        if (_removed)
+            PreventHitAura();
+    }
+
+    void Register() override
+    {
+        BeforeHit += SpellHitFn(spell_warl_banish::HandleBanish);
+        AfterHit += SpellHitFn(spell_warl_banish::RemoveAura);
+    }
 };
 
 enum Soulshatter
@@ -1187,42 +1078,31 @@ enum Soulshatter
     SPELL_SOULSHATTER   = 32835,
 };
 
-class spell_warl_soulshatter : public SpellScriptLoader
+class spell_warl_soulshatter : public SpellScript
 {
-    public:
-        spell_warl_soulshatter() : SpellScriptLoader("spell_warl_soulshatter") { }
+    PrepareSpellScript(spell_warl_soulshatter);
 
-        class spell_warl_soulshatter_SpellScript : public SpellScript
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        if (!sSpellMgr->GetSpellInfo(SPELL_SOULSHATTER))
+            return false;
+        return true;
+    }
+
+    void HandleDummy(SpellEffIndex /*effIndex*/)
+    {
+        Unit* caster = GetCaster();
+        if (Unit* target = GetHitUnit())
         {
-            PrepareSpellScript(spell_warl_soulshatter_SpellScript);
-
-            bool Validate(SpellInfo const* /*spellInfo*/) override
-            {
-                if (!sSpellMgr->GetSpellInfo(SPELL_SOULSHATTER))
-                    return false;
-                return true;
-            }
-
-            void HandleDummy(SpellEffIndex /*effIndex*/)
-            {
-                Unit* caster = GetCaster();
-                if (Unit* target = GetHitUnit())
-                {
-                    if (target->CanHaveThreatList() && target->GetThreatManager().GetThreat(caster) > 0.0f)
-                        caster->CastSpell(target, SPELL_SOULSHATTER, true);
-                }
-            }
-
-            void Register() override
-            {
-                OnEffectHitTarget += SpellEffectFn(spell_warl_soulshatter_SpellScript::HandleDummy, EFFECT_0, SPELL_EFFECT_DUMMY);
-            }
-        };
-
-        SpellScript* GetSpellScript() const override
-        {
-            return new spell_warl_soulshatter_SpellScript();
+            if (target->CanHaveThreatList() && target->GetThreatManager().GetThreat(caster) > 0.0f)
+                caster->CastSpell(target, SPELL_SOULSHATTER, true);
         }
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget += SpellEffectFn(spell_warl_soulshatter::HandleDummy, EFFECT_0, SPELL_EFFECT_DUMMY);
+    }
 };
 
 // 30108 - Unstable Affliction
@@ -1253,31 +1133,20 @@ class spell_warl_unstable_affliction : public AuraScript
     }
 };
 
-class spell_warl_haunt : public SpellScriptLoader
+class spell_warl_haunt : public AuraScript
 {
-    public:
-        spell_warl_haunt() : SpellScriptLoader("spell_warl_haunt") { }
+    PrepareAuraScript(spell_warl_haunt);
 
-        class spell_warl_haunt_AuraScript : public AuraScript
-        {
-            PrepareAuraScript(spell_warl_haunt_AuraScript);
+    void HandleDispel(DispelInfo* dispelInfo)
+    {
+        if (Unit* caster = GetCaster())
+            caster->CastSpell(caster, 145159, true);
+    }
 
-            void HandleDispel(DispelInfo* dispelInfo)
-            {
-                if (Unit* caster = GetCaster())
-                    caster->CastSpell(caster, 145159, true);
-            }
-
-            void Register() override
-            {
-                AfterDispel += AuraDispelFn(spell_warl_haunt_AuraScript::HandleDispel);
-            }
-        };
-
-        AuraScript* GetAuraScript() const override
-        {
-            return new spell_warl_haunt_AuraScript();
-        }
+    void Register() override
+    {
+        AfterDispel += AuraDispelFn(spell_warl_haunt::HandleDispel);
+    }
 };
 
 // 108563 - Backlash
@@ -4900,151 +4769,151 @@ class spell_warl_nightfall : public AuraScript
 
 void AddSC_warlock_spell_scripts()
 {
-    new aura_script<spell_warl_health_funnel>("spell_warl_health_funnel");
-    new spell_script<spell_warl_health_funnel_soulburn>("spell_warl_health_funnel_soulburn");
-    new spell_warl_soulburn_seed_of_corruption_damage();
-    new spell_script<spell_warl_soulburn_seed_of_corruption>("spell_warl_soulburn_seed_of_corruption");
-    new aura_script<spell_warl_soulburn_override>("spell_warl_soulburn_override");
-    new spell_script<spell_soulburn_consumer>("spell_soulburn_consumer");
-    new spell_script<spell_warl_curse_of_exhaustion_soulburn>("spell_warl_curse_of_exhaustion_soulburn");
-    new spell_warl_glyph_of_soulwell();
-    new spell_warl_glyph_of_imp_swarm();
-    new spell_script<spell_warl_unbound_will>("spell_warl_unbound_will");
-    new spell_warl_kil_jaedens_cunning();
-    new spell_warl_shield_of_shadow();
-    new spell_script<spell_warl_flames_of_xoroth>("spell_warl_flames_of_xoroth");
-    new spell_warl_soul_link();
-    new spell_script<spell_warl_decimate>("spell_warl_decimate");
-    new spell_script<spell_warl_chaos_wave>("spell_warl_chaos_wave");
-    new aura_script<spell_warl_dark_bargain_on_absorb>("spell_warl_dark_bargain_on_absorb");
-    new aura_script<spell_warl_dark_regeneration>("spell_warl_dark_regeneration");
-    new spell_warl_sacrificial_pact();
-    new spell_warl_twilight_ward_s12();
-    new aura_script<spell_warl_burning_rush>("spell_warl_burning_rush");
-    new spell_script<spell_warl_conflagrate_aura>("spell_warl_conflagrate_aura");
-    new aura_script<spell_warl_shadowburn>("spell_warl_shadowburn");
-    new aura_script<spell_warl_burning_embers>("spell_warl_burning_embers");
-    new spell_warl_soul_harverst();
-    new spell_script<spell_warl_life_tap>("spell_warl_life_tap");
-    new aura_script<spell_warl_life_tap_heal_absorb>("spell_warl_life_tap_heal_absorb");
-    new spell_script<spell_warl_fear>("spell_warl_fear");
-    new spell_warl_banish();
-    new spell_warl_soulshatter();
-    new aura_script<spell_warl_unstable_affliction>("spell_warl_unstable_affliction");
-    new aura_script<spell_warl_backlash>("spell_warl_backlash");
-    new spell_script<spell_warl_blood_horror>("spell_warl_blood_horror");
-    new aura_script<spell_warl_blood_horror_aura>("spell_warl_blood_horror_aura");
-    new spell_warl_haunt();
-    new spell_warl_singe_magic();
-    new aura_script<spell_warl_glyph_of_shadow_bolt>("spell_warl_glyph_of_shadow_bolt");
-    new aura_script<spell_warl_glyph_of_shadow_bolt_spec_fix>("spell_warl_glyph_of_shadow_bolt_spec_fix");
-    new spell_script<spell_warl_shadow_bolt_glyphed>("spell_warl_shadow_bolt_glyphed");
-    new aura_script<spell_warl_grimoire_of_supremacy>("spell_warl_grimoire_of_supremacy");
-    new aura_script<spell_warl_grimoire_of_service_server_side>("spell_warl_grimoire_of_service_server_side");
-    new aura_script<spell_warl_grimoire_of_sacrifice>("spell_warl_grimoire_of_sacrifice");
-    new aura_script<spell_warl_grimoire_of_sacrifice_health_fix>("spell_warl_grimoire_of_sacrifice_health_fix");
-    new spell_script<spell_warl_grimoire_of_sacrifice_selector>("spell_warl_grimoire_of_sacrifice_selector");
-    new aura_script<spell_warl_wild_imp>("spell_warl_wild_imp");
-    new aura_script<spell_gen_fel_energy>("spell_gen_fel_energy");
-    new creature_script<npc_warlock_guardian>("npc_warlock_guardian");
-    new creature_script<npc_wild_imp>("npc_wild_imp");
-    new creature_script<npc_grimoire_of_service_pet>("npc_grimoire_of_service_pet");
-    new creature_script<npc_doomguard>("npc_doomguard");
-    new creature_script<npc_warl_infernal>("npc_warl_infernal");
-    new spell_script<spell_warl_summon_doomguard>("spell_warl_summon_doomguard");
-    new spell_script<spell_warl_doombolt>("spell_warl_doombolt");
-    new spell_script<spell_warl_demonic_fury_energize>("spell_warl_demonic_fury_energize");
-    new spell_script<spell_warl_demonic_fury_visual_controller>("spell_warl_demonic_fury_visual_controller");
-    new spell_script<spell_warl_hellfire>("spell_warl_hellfire");
-    new aura_script<spell_warl_mastery_master_demonologist>("spell_warl_mastery_master_demonologist");
-    new aura_script<spell_warl_master_demonologist>("spell_warl_master_demonologist");
-    new aura_script<spell_warl_demonic_fury>("spell_warl_demonic_fury");
-    new aura_script<spell_warl_metamorphosis>("spell_warl_metamorphosis");
-    new aura_script<spell_warl_soul_shards>("spell_warl_soul_shards");
-    new spell_script<spell_warl_ember_consumer>("spell_warl_ember_consumer");
-    new spell_script<spell_warl_ember_tap>("spell_warl_ember_tap");
-    new aura_script<spell_warl_glyph_of_ember_tap>("spell_warl_glyph_of_ember_tap");
-    new spell_script<spell_warl_fire_and_brimstone>("spell_warl_fire_and_brimstone");
-    new spell_script<spell_warl_fire_and_brimstone_spell>("spell_warl_fire_and_brimstone_spell");
-    new aura_script<spell_warl_fire_and_brimstone_immolate>("spell_warl_fire_and_brimstone_immolate");
-    new spell_script<spell_warl_always_cirt>("spell_warl_always_cirt");
-    new spell_script<spell_warl_imp_swarm>("spell_warl_imp_swarm");
-    new spell_script<spell_warl_fel_firebolt>("spell_warl_fel_firebolt");
-    new aura_script<spell_warl_shadowflame>("spell_warl_shadowflame");
-    new aura_script<spell_warl_molten_core>("spell_warl_molten_core");
-    new aura_script<spell_warl_seed_of_corruption>("spell_warl_seed_of_corruption");
-    new spell_script<spell_warl_seed_of_corruption_soulburn_explode>("spell_warl_seed_of_corruption_soulburn_explode");
-    new aura_script<spell_warl_malefic_grasp>("spell_warl_malefic_grasp");
-    new aura_script<spell_warl_drain_soul>("spell_warl_drain_soul");
-    new aura_script<spell_warl_agony>("spell_warl_agony");
-    new spell_script<spell_warl_agony_instant_tick>("spell_warl_agony_instant_tick");
-    new spell_script<spell_warl_soul_swap>("spell_warl_soul_swap");
-    new aura_script<spell_warl_soul_swap_aura>("spell_warl_soul_swap_aura");
-    new spell_script<spell_warl_soul_swap_exhale>("spell_warl_soul_swap_exhale");
-    new spell_script<spell_warl_soul_swap_soulburn>("spell_warl_soul_swap_soulburn");
-    new aura_script<spell_warl_dark_apotheosis>("spell_warl_dark_apotheosis");
-    new aura_script<spell_warl_metamorphosis_overrides>("spell_warl_metamorphosis_overrides");
-    new aura_script<spell_warl_demonic_calling>("spell_warl_demonic_calling");
-    new aura_script<spell_warl_glyph_of_demon_hunting>("spell_warl_glyph_of_demon_hunting");
-    new spell_script<spell_warl_demonic_leap>("spell_warl_demonic_leap");
-    new spell_script<spell_warl_demonic_leap_jump>("spell_warl_demonic_leap_jump");
-    new spell_script<spell_warl_healthstone>("spell_warl_healthstone");
-    new aura_script<spell_warl_healthstone_glyphed>("spell_warl_healthstone_glyphed");
-    new aura_script<spell_warl_demonic_circle_summon>("spell_warl_demonic_circle_summon");
-    new aura_script<spell_warl_demonic_circle_teleport>("spell_warl_demonic_circle_teleport");
-    new aura_script<spell_warl_backdraft_proc_driver>("spell_warl_backdraft_proc_driver");
-    new aura_script<spell_warl_backdraft>("spell_warl_backdraft");
-    new spell_script<spell_warl_backdraft_consumer>("spell_warl_backdraft_consumer");
-    new spell_script<spell_warl_soulstone>("spell_warl_soulstone");
-    new spell_script<spell_warl_soulstone_resurrect>("spell_warl_soulstone_resurrect");
-    new aura_script<spell_warl_havoc>("spell_warl_havoc");
-    new spell_script<spell_warl_havoc_target_selector>("spell_warl_havoc_target_selector");
-    new aura_script<spell_warl_rain_of_fire>("spell_warl_rain_of_fire");
-    new aura_script<spell_warl_soul_link>("spell_warl_soul_link");
-    new aura_script<spell_warl_soul_leech>("spell_warl_soul_leech");
-    new aura_script<spell_warl_override_command_demon>("spell_warl_override_command_demon");
-    new spell_script<spell_warl_command_demon>("spell_warl_command_demon");
-    new spell_script<spell_warl_command_demon_cooldown>("spell_warl_command_demon_cooldown");
-    new spell_script<spell_warl_create_healthstone>("spell_warl_create_healthstone");
-    new spell_script<spell_warl_hand_of_guldan>("spell_warl_hand_of_guldan");
-    new spell_script<spell_warl_hand_of_guldan_glyphed>("spell_warl_hand_of_guldan_glyphed");
-    new spell_script<spell_warl_demonic_gateway>("spell_warl_demonic_gateway");
-    new spell_script<spell_warl_demonic_gateway_summon>("spell_warl_demonic_gateway_summon");
-    new aura_script<spell_warl_demonic_gateway_aura>("spell_warl_demonic_gateway_aura");
-    new creature_script<npc_demonic_gateway>("npc_demonic_gateway");
-    new aura_script<spell_warl_drain_life>("spell_warl_drain_life");
-    new aura_script<spell_warl_glyph_of_siphon_life>("spell_warl_glyph_of_siphon_life");
-    new spell_script<spell_warl_glyph_of_siphon_life_heal>("spell_warl_glyph_of_siphon_life_heal");
-    new aura_script<spell_warl_chaos_bolt_dot>("spell_warl_chaos_bolt_dot");
-    new spell_script<spell_warl_pet_auto_cast>("spell_warl_pet_auto_cast");
-    new spell_script<spell_warl_shadow_bulwark>("spell_warl_shadow_bulwark");
-    new spell_script<spell_warl_suffering>("spell_warl_suffering");
-    new spell_script<spell_warl_seduction>("spell_warl_seduction");
-    new spell_script<spell_warl_shadow_shield>("spell_warl_shadow_shield");
-    new aura_script<spell_warl_shadow_shield_aura>("spell_warl_shadow_shield_aura");
-    new spell_script<spell_warl_touch_of_chaos>("spell_warl_touch_of_chaos");
-    new aura_script<spell_warl_howl_of_terror_cooldown>("spell_warl_howl_of_terror_cooldown");
-    new spell_script<spell_warl_legion_strike>("spell_warl_legion_strike");
-    new spell_script<spell_warl_devour_magic>("spell_warl_devour_magic");
-    new spell_script<spell_warl_devour_magic_heal>("spell_warl_devour_magic_heal");
-    new aura_script<spell_warl_glyph_of_demon_training>("spell_warl_glyph_of_demon_training");
-    new spell_script<spell_warl_glyph_of_demon_training_seduction>("spell_warl_glyph_of_demon_training_seduction");
-    new spell_script<spell_warl_glyph_of_demon_trainig_firebolt>("spell_warl_glyph_of_demon_trainig_firebolt");
-    new spell_script<spell_warl_glyph_of_carrion_swarm>("spell_warl_glyph_of_carrion_swarm");
-    new spell_script<spell_warl_unending_breath_soulburn>("spell_warl_unending_breath_soulburn");
-    new spell_script<spell_warl_soul_shards_visual_test>("spell_warl_soul_shards_visual_test");
-    new spell_script<spell_warl_ember_test>("spell_warl_ember_test");
-    new spell_script<spell_warl_glyph_of_felguard>("spell_warl_glyph_of_felguard");
-    new spell_script<spell_warl_glyph_of_felguard_loading>("spell_warl_glyph_of_felguard_loading");
-    new aura_script<spell_warl_glyph_of_verdant_spheres>("spell_warl_glyph_of_verdant_spheres");
-    new aura_script<spell_warl_glyph_of_soul_consumption>("spell_warl_glyph_of_soul_consumption");
-    new aura_script<spell_warl_archimondes_darkness>("spell_warl_archimondes_darkness");
-    new aura_script<spell_warl_t16_2p_bonus>("spell_warl_t16_2p_bonus");
-    new aura_script<spell_warl_t16_4p_bonus>("spell_warl_t16_4p_bonus");
-    new aura_script<spell_warl_haunt_t16>("spell_warl_haunt_t16");
-    new aura_script<spell_warl_fury_ward_fix>("spell_warl_fury_ward_fix");
-    new aura_script<spell_warl_twilight_ward_fix>("spell_warl_twilight_ward_fix");
-    new aura_script<spell_warl_meteor_slam>("spell_warl_meteor_slam");
-    new aura_script<spell_warl_corruption>("spell_warl_corruption");
-    new aura_script<spell_warl_nightfall>("spell_warl_nightfall");
+    RegisterSpellScript(spell_warl_health_funnel);
+    RegisterSpellScript(spell_warl_health_funnel_soulburn);
+    RegisterSpellScript(spell_warl_soulburn_seed_of_corruption_damage);
+    RegisterSpellScript(spell_warl_soulburn_seed_of_corruption);
+    RegisterSpellScript(spell_warl_soulburn_override);
+    RegisterSpellScript(spell_soulburn_consumer);
+    RegisterSpellScript(spell_warl_curse_of_exhaustion_soulburn);
+    RegisterSpellScript(spell_warl_glyph_of_soulwell);
+    RegisterSpellScript(spell_warl_glyph_of_imp_swarm);
+    RegisterSpellScript(spell_warl_unbound_will);
+    RegisterSpellScript(spell_warl_kil_jaedens_cunning);
+    RegisterSpellScript(spell_warl_shield_of_shadow);
+    RegisterSpellScript(spell_warl_flames_of_xoroth);
+    RegisterSpellScript(spell_warl_soul_link);
+    RegisterSpellScript(spell_warl_decimate);
+    RegisterSpellScript(spell_warl_chaos_wave);
+    RegisterSpellScript(spell_warl_dark_bargain_on_absorb);
+    RegisterSpellScript(spell_warl_dark_regeneration);
+    RegisterSpellScript(spell_warl_sacrificial_pact);
+    RegisterSpellScript(spell_warl_twilight_ward_s12);
+    RegisterSpellScript(spell_warl_burning_rush);
+    RegisterSpellScript(spell_warl_conflagrate_aura);
+    RegisterSpellScript(spell_warl_shadowburn);
+    RegisterSpellScript(spell_warl_burning_embers);
+    RegisterSpellScript(spell_warl_soul_harverst);
+    RegisterSpellScript(spell_warl_life_tap);
+    RegisterSpellScript(spell_warl_life_tap_heal_absorb);
+    RegisterSpellScript(spell_warl_fear);
+    RegisterSpellScript(spell_warl_banish);
+    RegisterSpellScript(spell_warl_soulshatter);
+    RegisterSpellScript(spell_warl_unstable_affliction);
+    RegisterSpellScript(spell_warl_backlash);
+    RegisterSpellScript(spell_warl_blood_horror);
+    RegisterSpellScript(spell_warl_blood_horror_aura);
+    RegisterSpellScript(spell_warl_haunt);
+    RegisterSpellScript(spell_warl_singe_magic);
+    RegisterSpellScript(spell_warl_glyph_of_shadow_bolt);
+    RegisterSpellScript(spell_warl_glyph_of_shadow_bolt_spec_fix);
+    RegisterSpellScript(spell_warl_shadow_bolt_glyphed);
+    RegisterSpellScript(spell_warl_grimoire_of_supremacy);
+    RegisterSpellScript(spell_warl_grimoire_of_service_server_side);
+    RegisterSpellScript(spell_warl_grimoire_of_sacrifice);
+    RegisterSpellScript(spell_warl_grimoire_of_sacrifice_health_fix);
+    RegisterSpellScript(spell_warl_grimoire_of_sacrifice_selector);
+    RegisterSpellScript(spell_warl_wild_imp);
+    RegisterSpellScript(spell_gen_fel_energy);
+    RegisterCreatureAI(npc_warlock_guardian);
+    RegisterCreatureAI(npc_wild_imp);
+    RegisterCreatureAI(npc_grimoire_of_service_pet);
+    RegisterCreatureAI(npc_doomguard);
+    RegisterCreatureAI(npc_warl_infernal);
+    RegisterSpellScript(spell_warl_summon_doomguard);
+    RegisterSpellScript(spell_warl_doombolt);
+    RegisterSpellScript(spell_warl_demonic_fury_energize);
+    RegisterSpellScript(spell_warl_demonic_fury_visual_controller);
+    RegisterSpellScript(spell_warl_hellfire);
+    RegisterSpellScript(spell_warl_mastery_master_demonologist);
+    RegisterSpellScript(spell_warl_master_demonologist);
+    RegisterSpellScript(spell_warl_demonic_fury);
+    RegisterSpellScript(spell_warl_metamorphosis);
+    RegisterSpellScript(spell_warl_soul_shards);
+    RegisterSpellScript(spell_warl_ember_consumer);
+    RegisterSpellScript(spell_warl_ember_tap);
+    RegisterSpellScript(spell_warl_glyph_of_ember_tap);
+    RegisterSpellScript(spell_warl_fire_and_brimstone);
+    RegisterSpellScript(spell_warl_fire_and_brimstone_spell);
+    RegisterSpellScript(spell_warl_fire_and_brimstone_immolate);
+    RegisterSpellScript(spell_warl_always_cirt);
+    RegisterSpellScript(spell_warl_imp_swarm);
+    RegisterSpellScript(spell_warl_fel_firebolt);
+    RegisterSpellScript(spell_warl_shadowflame);
+    RegisterSpellScript(spell_warl_molten_core);
+    RegisterSpellScript(spell_warl_seed_of_corruption);
+    RegisterSpellScript(spell_warl_seed_of_corruption_soulburn_explode);
+    RegisterSpellScript(spell_warl_malefic_grasp);
+    RegisterSpellScript(spell_warl_drain_soul);
+    RegisterSpellScript(spell_warl_agony);
+    RegisterSpellScript(spell_warl_agony_instant_tick);
+    RegisterSpellScript(spell_warl_soul_swap);
+    RegisterSpellScript(spell_warl_soul_swap_aura);
+    RegisterSpellScript(spell_warl_soul_swap_exhale);
+    RegisterSpellScript(spell_warl_soul_swap_soulburn);
+    RegisterSpellScript(spell_warl_dark_apotheosis);
+    RegisterSpellScript(spell_warl_metamorphosis_overrides);
+    RegisterSpellScript(spell_warl_demonic_calling);
+    RegisterSpellScript(spell_warl_glyph_of_demon_hunting);
+    RegisterSpellScript(spell_warl_demonic_leap);
+    RegisterSpellScript(spell_warl_demonic_leap_jump);
+    RegisterSpellScript(spell_warl_healthstone);
+    RegisterSpellScript(spell_warl_healthstone_glyphed);
+    RegisterSpellScript(spell_warl_demonic_circle_summon);
+    RegisterSpellScript(spell_warl_demonic_circle_teleport);
+    RegisterSpellScript(spell_warl_backdraft_proc_driver);
+    RegisterSpellScript(spell_warl_backdraft);
+    RegisterSpellScript(spell_warl_backdraft_consumer);
+    RegisterSpellScript(spell_warl_soulstone);
+    RegisterSpellScript(spell_warl_soulstone_resurrect);
+    RegisterSpellScript(spell_warl_havoc);
+    RegisterSpellScript(spell_warl_havoc_target_selector);
+    RegisterSpellScript(spell_warl_rain_of_fire);
+    RegisterSpellScript(spell_warl_soul_link);
+    RegisterSpellScript(spell_warl_soul_leech);
+    RegisterSpellScript(spell_warl_override_command_demon);
+    RegisterSpellScript(spell_warl_command_demon);
+    RegisterSpellScript(spell_warl_command_demon_cooldown);
+    RegisterSpellScript(spell_warl_create_healthstone);
+    RegisterSpellScript(spell_warl_hand_of_guldan);
+    RegisterSpellScript(spell_warl_hand_of_guldan_glyphed);
+    RegisterSpellScript(spell_warl_demonic_gateway);
+    RegisterSpellScript(spell_warl_demonic_gateway_summon);
+    RegisterSpellScript(spell_warl_demonic_gateway_aura);
+    RegisterCreatureAI(npc_demonic_gateway);
+    RegisterSpellScript(spell_warl_drain_life);
+    RegisterSpellScript(spell_warl_glyph_of_siphon_life);
+    RegisterSpellScript(spell_warl_glyph_of_siphon_life_heal);
+    RegisterSpellScript(spell_warl_chaos_bolt_dot);
+    RegisterSpellScript(spell_warl_pet_auto_cast);
+    RegisterSpellScript(spell_warl_shadow_bulwark);
+    RegisterSpellScript(spell_warl_suffering);
+    RegisterSpellScript(spell_warl_seduction);
+    RegisterSpellScript(spell_warl_shadow_shield);
+    RegisterSpellScript(spell_warl_shadow_shield_aura);
+    RegisterSpellScript(spell_warl_touch_of_chaos);
+    RegisterSpellScript(spell_warl_howl_of_terror_cooldown);
+    RegisterSpellScript(spell_warl_legion_strike);
+    RegisterSpellScript(spell_warl_devour_magic);
+    RegisterSpellScript(spell_warl_devour_magic_heal);
+    RegisterSpellScript(spell_warl_glyph_of_demon_training);
+    RegisterSpellScript(spell_warl_glyph_of_demon_training_seduction);
+    RegisterSpellScript(spell_warl_glyph_of_demon_trainig_firebolt);
+    RegisterSpellScript(spell_warl_glyph_of_carrion_swarm);
+    RegisterSpellScript(spell_warl_unending_breath_soulburn);
+    RegisterSpellScript(spell_warl_soul_shards_visual_test);
+    RegisterSpellScript(spell_warl_ember_test);
+    RegisterSpellScript(spell_warl_glyph_of_felguard);
+    RegisterSpellScript(spell_warl_glyph_of_felguard_loading);
+    RegisterSpellScript(spell_warl_glyph_of_verdant_spheres);
+    RegisterSpellScript(spell_warl_glyph_of_soul_consumption);
+    RegisterSpellScript(spell_warl_archimondes_darkness);
+    RegisterSpellScript(spell_warl_t16_2p_bonus);
+    RegisterSpellScript(spell_warl_t16_4p_bonus);
+    RegisterSpellScript(spell_warl_haunt_t16);
+    RegisterSpellScript(spell_warl_fury_ward_fix);
+    RegisterSpellScript(spell_warl_twilight_ward_fix);
+    RegisterSpellScript(spell_warl_meteor_slam);
+    RegisterSpellScript(spell_warl_corruption);
+    RegisterSpellScript(spell_warl_nightfall);
 }
