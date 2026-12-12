@@ -1,6 +1,3 @@
--- Mage: bind the ported/fixed spell scripts to their spells (idempotent).
--- These scripts are registered in AddSC_mage_spell_scripts(); this ensures they
--- are attached to the correct spells even if the base world.sql lacks the rows.
 
 -- 118 + Polymorph variants -> spell_mage_polymorph (glyph of polymorph DoT removal + glyph models)
 DELETE FROM `spell_script_names` WHERE `spell_id` IN (118, 12979, 12980, 12981, 12982, 12983, 12984) AND `ScriptName` = 'spell_mage_polymorph';
