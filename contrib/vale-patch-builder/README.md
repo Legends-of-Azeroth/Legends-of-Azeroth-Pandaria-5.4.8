@@ -10,7 +10,7 @@ writes two update archives plus patched `Map.dbc` / `Phase.dbc` files for the
 server.
 
 The server-side database changes are in
-`sql/updates/world/2026_12_11_01_world.sql`. The runtime phase toggle needs the
+`sql/updates/master/custom/vale_phase.sql`. The runtime phase toggle needs the
 core changes in the same pull request (`Player::ApplyValePhase`, the Chromie
 gossip script and its registration).
 
@@ -107,7 +107,7 @@ copy is made first.
 1. Copy `server-dbc/Map.dbc` and `server-dbc/Phase.dbc` into the server's
    `data/dbc` folder, or re-run the tool with
    `--server-dbc <server>/data/dbc`.
-2. Apply `sql/updates/world/2026_12_11_01_world.sql` to the world database.
+2. Apply `sql/updates/master/custom/vale_phase.sql` to the world database.
 3. Rebuild/restart `worldserver`.
 
 The SQL adds the hidden marker quest, Chromie's toggle gossip, the phase

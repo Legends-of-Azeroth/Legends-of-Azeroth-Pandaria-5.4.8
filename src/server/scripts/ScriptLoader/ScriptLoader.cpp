@@ -2153,7 +2153,9 @@ void AddSC_custom_reward();
 void AddSC_boost_profession();
 void AddSC_custom_items();
 void AddSC_solocraft_system();
+#ifdef VALE_PHASE
 void AddSC_npc_vale_chromie();
+#endif
 
 void AddCustomScripts()
 {
@@ -2165,7 +2167,9 @@ void AddCustomScripts()
 //AddSC_boost_profession();
 //AddSC_custom_items();
 	AddSC_solocraft_system();
+#ifdef VALE_PHASE
 	AddSC_npc_vale_chromie();
+#endif
 
 #endif
     AddSC_Anticheat();
