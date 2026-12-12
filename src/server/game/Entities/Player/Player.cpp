@@ -7975,6 +7975,121 @@ void Player::UpdateArea(uint32 newArea)
         SetGroupUpdateFlag(GROUP_UPDATE_FLAG_AREA | GROUP_UPDATE_FLAG_PHASE);
 }
 
+// Vale of Eternal Blossoms restoration support.
+// The marker quest is never offered to players; it is only used as a persistent
+// per-character flag.  The phase itself is kept on the player permanently and
+// is changed only by the Chromie gossip script (or another script), so leaving
+// the zone can never reset it.
+void Player::ApplyValePhase(bool update)
+{
+    uint32 const markerQuest = 900001;
+    bool const destroyed = m_RewardedQuests.find(markerQuest) != m_RewardedQuests.end();
+
+    bool changed = SetPhased(3402, false, !destroyed);
+    changed = SetPhased(3403, false, destroyed) || changed;
+
+    if (!changed)
+        return;
+
+    RebuildTerrainSwaps();
+
+    if (update && IsInWorld())
+    {
+        GetSession()->SendSetPhaseShift(GetPhases(), GetTerrainSwaps(), GetWorldMapSwaps());
+        UpdateObjectVisibility();
+        UpdateValeMusic(true);
+    }
+}
+
+void Player::SetValeDestroyed(bool destroyed)
+{
+    uint32 const markerQuest = 900001;
+
+    if (destroyed)
+    {
+        m_RewardedQuests.insert(markerQuest);
+        m_RewardedQuestsSave[markerQuest] = true;
+    }
+    else
+    {
+        m_RewardedQuests.erase(markerQuest);
+        m_RewardedQuestsSave[markerQuest] = false;
+    }
+
+    PhaseUpdateData phaseUpdateData;
+    phaseUpdateData.AddQuestUpdate(markerQuest);
+    phaseMgr.NotifyConditionChanged(phaseUpdateData);
+
+    // Persist the marker immediately. Without this a crash before logout would
+    // lose the toggle, and the player would log back into the other Vale state.
+    CharacterDatabaseTransaction trans = CharacterDatabaseTransaction(nullptr);
+    _SaveQuestStatus(trans);
+
+    // Apply the phase list directly; it is intentionally not driven by
+    // `phase_area`, which would drop it whenever the player left the zone.
+    ApplyValePhase(true);
+
+    // Re-evaluate the 5.4 sha-outbreak area phase against the new marker state.
+    UpdateAreaAndZonePhase();
+}
+
+void Player::UpdateValeMusic(bool force)
+{
+    if (GetMapId() != 870 || GetZoneId() != 5840)
+    {
+        _valeMusicArea = 0;
+        _valeMusicSound = 0;
+        _valeMusicOriginal = false;
+        return;
+    }
+
+    bool const original = HasPhaseList(3402);
+    uint32 const area = GetAreaId();
+
+    time_t const now = sWorld->GetGameTime();
+    struct tm localTime;
+#ifdef _WIN32
+    localtime_s(&localTime, &now);
+#else
+    localtime_r(&now, &localTime);
+#endif
+    bool const day = localTime.tm_hour >= 6 && localTime.tm_hour < 18;
+
+    uint32 soundId;
+    if (original)
+    {
+        // Pre-5.4 Vale always uses the original "general walk" music, even in
+        // the subzones that 5.4 re-scored with the corrupted tracks.
+        soundId = day ? 29205 : 30638;
+    }
+    else
+    {
+        // 5.4 Vale: only Whitepetal Lake and the Golden Pagoda use corrupted
+        // music; the rest of the zone keeps the general track.
+        switch (area)
+        {
+            case 6036: // The Golden Pagoda (corrupted - worst)
+                soundId = day ? 39683 : 39684;
+                break;
+            case 6034: // Whitepetal Lake (corrupted - moderate)
+                soundId = day ? 39685 : 39686;
+                break;
+            default:
+                soundId = day ? 29205 : 30638;
+                break;
+        }
+    }
+
+    if (!force && area == _valeMusicArea && soundId == _valeMusicSound && original == _valeMusicOriginal)
+        return;
+
+    PlayDirectMusic(soundId, this);
+
+    _valeMusicArea = area;
+    _valeMusicSound = soundId;
+    _valeMusicOriginal = original;
+}
+
 void Player::UpdateZone(uint32 newZone, uint32 newArea)
 {
     phaseMgr.AddUpdateFlag(PHASE_UPDATE_FLAG_ZONE_UPDATE);
@@ -8014,6 +8129,10 @@ void Player::UpdateZone(uint32 newZone, uint32 newArea)
         GetMap()->GetOrGenerateZoneDefaultWeather(newZone);
 
     GetMap()->SendZoneDynamicInfo(newZone, this);
+
+    // The zone dynamic music is sent above; immediately re-apply the
+    // phase-specific Vale music so the correct track wins.
+    UpdateValeMusic(true);
 
     sScriptMgr->OnPlayerUpdateZone(this, newZone, newArea);
 
@@ -19384,6 +19503,11 @@ bool Player::LoadFromDB(ObjectGuid guid, CharacterDatabaseQueryHolder const& hol
 
     _LoadDeserterInfo(holder.GetPreparedResult(PLAYER_LOGIN_QUERY_LOAD_DESERTER_INFO));
     _LoadBattlegroundStats(holder.GetPreparedResult(PLAYER_LOGIN_QUERY_LOAD_BATTLGEROUND_STATS));
+
+    // Restore the character's Vale phase from the hidden marker quest. This is
+    // applied here (before the player is added to the map) so the first
+    // SMSG_PHASE_SHIFT_CHANGE already contains the correct phase/terrain swap.
+    ApplyValePhase(false);
 
     return true;
 }
