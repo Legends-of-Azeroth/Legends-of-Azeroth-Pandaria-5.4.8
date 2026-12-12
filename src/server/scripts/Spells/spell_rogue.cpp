@@ -158,41 +158,30 @@ enum RogueSpells
 
 // Called by Expose Armor - 8647
 // Glyph of Expose Armor - 56803
-class spell_rog_glyph_of_expose_armor : public SpellScriptLoader
+class spell_rog_glyph_of_expose_armor : public SpellScript
 {
-    public:
-        spell_rog_glyph_of_expose_armor() : SpellScriptLoader("spell_rog_glyph_of_expose_armor") { }
+    PrepareSpellScript(spell_rog_glyph_of_expose_armor);
 
-        class spell_rog_glyph_of_expose_armor_SpellScript : public SpellScript
+    void HandleOnHit()
+    {
+        if (Player* _player = GetCaster()->ToPlayer())
         {
-            PrepareSpellScript(spell_rog_glyph_of_expose_armor_SpellScript);
-
-            void HandleOnHit()
+            if (Unit* target = GetHitUnit())
             {
-                if (Player* _player = GetCaster()->ToPlayer())
+                if (_player->HasAura(ROGUE_SPELL_GLYPH_OF_EXPOSE_ARMOR))
                 {
-                    if (Unit* target = GetHitUnit())
-                    {
-                        if (_player->HasAura(ROGUE_SPELL_GLYPH_OF_EXPOSE_ARMOR))
-                        {
-                            _player->CastSpell(target, SPELL_ROG_WEAKENED_ARMOR, true);
-                            _player->CastSpell(target, SPELL_ROG_WEAKENED_ARMOR, true);
-                            _player->CastSpell(target, SPELL_ROG_WEAKENED_ARMOR, true);
-                        }
-                    }
+                    _player->CastSpell(target, SPELL_ROG_WEAKENED_ARMOR, true);
+                    _player->CastSpell(target, SPELL_ROG_WEAKENED_ARMOR, true);
+                    _player->CastSpell(target, SPELL_ROG_WEAKENED_ARMOR, true);
                 }
             }
-
-            void Register() override
-            {
-                OnHit += SpellHitFn(spell_rog_glyph_of_expose_armor_SpellScript::HandleOnHit);
-            }
-        };
-
-        SpellScript* GetSpellScript() const override
-        {
-            return new spell_rog_glyph_of_expose_armor_SpellScript();
         }
+    }
+
+    void Register() override
+    {
+        OnHit += SpellHitFn(spell_rog_glyph_of_expose_armor::HandleOnHit);
+    }
 };
 
 // 113613 - Growl (Symbiosis)
@@ -215,58 +204,47 @@ class spell_rog_growl : public SpellScript
 };
 
 // Combat Readiness - 74001
-class spell_rog_combat_readiness : public SpellScriptLoader
+class spell_rog_combat_readiness : public AuraScript
 {
-public:
-    spell_rog_combat_readiness() : SpellScriptLoader("spell_rog_combat_readiness") { }
+    PrepareAuraScript(spell_rog_combat_readiness);
 
-    class spell_rog_combat_readiness_AuraScript : public AuraScript
+    bool Load()
     {
-        PrepareAuraScript(spell_rog_combat_readiness_AuraScript);
-
-        bool Load()
-        {
-            tickCount = 0;
-            return true;
-        }
-
-        bool CheckProc(ProcEventInfo& eventInfo)
-        {
-            return !(eventInfo.GetHitMask() & PROC_EX_ABSORB);
-        }
-
-        void CalcPeriodic(AuraEffect const* /*effect*/, bool& isPeriodic, int32& amplitude)
-        {
-            isPeriodic = true;
-            amplitude = 1000;
-        }
-
-        void OnPeriodicTick(AuraEffect const* /*aurEff*/)
-        {
-            if (++tickCount >= 10)
-                Remove(AURA_REMOVE_BY_EXPIRE);
-        }
-
-        void ResetTimerCheck(AuraEffect const* aurEff, ProcEventInfo& eventInfo)
-        {
-            tickCount = 0;
-        }
-
-        void Register()
-        {
-            DoCheckProc += AuraCheckProcFn(spell_rog_combat_readiness_AuraScript::CheckProc);
-            DoEffectCalcPeriodic += AuraEffectCalcPeriodicFn(spell_rog_combat_readiness_AuraScript::CalcPeriodic, EFFECT_0, SPELL_AURA_PROC_TRIGGER_SPELL);
-            OnEffectPeriodic += AuraEffectPeriodicFn(spell_rog_combat_readiness_AuraScript::OnPeriodicTick, EFFECT_0, SPELL_AURA_PROC_TRIGGER_SPELL);
-            OnEffectProc += AuraEffectProcFn(spell_rog_combat_readiness_AuraScript::ResetTimerCheck, EFFECT_0, SPELL_AURA_PROC_TRIGGER_SPELL);
-        }
-
-        uint8 tickCount;
-    };
-
-    AuraScript* GetAuraScript() const
-    {
-        return new spell_rog_combat_readiness_AuraScript();
+        tickCount = 0;
+        return true;
     }
+
+    bool CheckProc(ProcEventInfo& eventInfo)
+    {
+        return !(eventInfo.GetHitMask() & PROC_EX_ABSORB);
+    }
+
+    void CalcPeriodic(AuraEffect const* /*effect*/, bool& isPeriodic, int32& amplitude)
+    {
+        isPeriodic = true;
+        amplitude = 1000;
+    }
+
+    void OnPeriodicTick(AuraEffect const* /*aurEff*/)
+    {
+        if (++tickCount >= 10)
+            Remove(AURA_REMOVE_BY_EXPIRE);
+    }
+
+    void ResetTimerCheck(AuraEffect const* aurEff, ProcEventInfo& eventInfo)
+    {
+        tickCount = 0;
+    }
+
+    void Register()
+    {
+        DoCheckProc += AuraCheckProcFn(spell_rog_combat_readiness::CheckProc);
+        DoEffectCalcPeriodic += AuraEffectCalcPeriodicFn(spell_rog_combat_readiness::CalcPeriodic, EFFECT_0, SPELL_AURA_PROC_TRIGGER_SPELL);
+        OnEffectPeriodic += AuraEffectPeriodicFn(spell_rog_combat_readiness::OnPeriodicTick, EFFECT_0, SPELL_AURA_PROC_TRIGGER_SPELL);
+        OnEffectProc += AuraEffectProcFn(spell_rog_combat_readiness::ResetTimerCheck, EFFECT_0, SPELL_AURA_PROC_TRIGGER_SPELL);
+    }
+
+    uint8 tickCount;
 };
 
 // 408 - Kidney Shot, 1833 - Cheap Shot
@@ -331,50 +309,39 @@ class spell_rog_shroud_of_concealment : public SpellScript
 // Called by Wound Poison - 8680, Deadly Poison - 2818, Mind-Numbing Poison - 5760, Crippling Poison - 3409
 // Paralytic Poison - 113952, Leeching Poison - 112961 and Deadly Poison : Instant damage - 113780
 // Master Poisoner - 58410
-class spell_rog_master_poisoner : public SpellScriptLoader
+class spell_rog_master_poisoner : public SpellScript
 {
-    public:
-        spell_rog_master_poisoner() : SpellScriptLoader("spell_rog_master_poisoner") { }
+    PrepareSpellScript(spell_rog_master_poisoner);
 
-        class spell_rog_master_poisoner_SpellScript : public SpellScript
+    void HandleOnHit()
+    {
+        if (Player* _player = GetCaster()->ToPlayer())
         {
-            PrepareSpellScript(spell_rog_master_poisoner_SpellScript);
-
-            void HandleOnHit()
+            if (Unit* target = GetHitUnit())
             {
-                if (Player* _player = GetCaster()->ToPlayer())
+                if (_player->HasAura(ROGUE_SPELL_MASTER_POISONER_AURA))
+                    _player->CastSpell(target, ROGUE_SPELL_MASTER_POISONER_DEBUFF, true);
+
+                switch (GetSpellInfo()->Id)
                 {
-                    if (Unit* target = GetHitUnit())
-                    {
-                        if (_player->HasAura(ROGUE_SPELL_MASTER_POISONER_AURA))
-                            _player->CastSpell(target, ROGUE_SPELL_MASTER_POISONER_DEBUFF, true);
-
-                        switch (GetSpellInfo()->Id)
-                        {
-                            case 5760:  // Mind-Numbling Poison
-                            case 112961:// Leeching Poison
-                            case 113952:// Paralytic Poison
-                                break;
-                            default:
-                                return;
-                        }
-
-                        if (_player->HasAura(ROGUE_SPELL_DEADLY_BREW))
-                            _player->CastSpell(target, ROGUE_SPELL_CRIPPLING_POISON_DEBUFF, true);
-                    }
+                    case 5760:  // Mind-Numbling Poison
+                    case 112961:// Leeching Poison
+                    case 113952:// Paralytic Poison
+                        break;
+                    default:
+                        return;
                 }
-            }
 
-            void Register() override
-            {
-                OnHit += SpellHitFn(spell_rog_master_poisoner_SpellScript::HandleOnHit);
+                if (_player->HasAura(ROGUE_SPELL_DEADLY_BREW))
+                    _player->CastSpell(target, ROGUE_SPELL_CRIPPLING_POISON_DEBUFF, true);
             }
-        };
-
-        SpellScript* GetSpellScript() const override
-        {
-            return new spell_rog_master_poisoner_SpellScript();
         }
+    }
+
+    void Register() override
+    {
+        OnHit += SpellHitFn(spell_rog_master_poisoner::HandleOnHit);
+    }
 };
 
 // 5171 - Slice and Dice
@@ -411,33 +378,22 @@ class spell_rog_slice_and_dice : public SpellScript
 
 // Called by Deadly Poison - 2818
 // Deadly Poison : Instant damage - 113780
-class spell_rog_deadly_poison_instant_damage : public SpellScriptLoader
+class spell_rog_deadly_poison_instant_damage : public SpellScript
 {
-    public:
-        spell_rog_deadly_poison_instant_damage() : SpellScriptLoader("spell_rog_deadly_poison_instant_damage") { }
+    PrepareSpellScript(spell_rog_deadly_poison_instant_damage);
 
-        class spell_rog_deadly_poison_instant_damage_SpellScript : public SpellScript
-        {
-            PrepareSpellScript(spell_rog_deadly_poison_instant_damage_SpellScript);
+    void HandleOnCast()
+    {
+        if (Player* _player = GetCaster()->ToPlayer())
+            if (Unit* target = GetExplTargetUnit())
+                if (target->HasAura(ROGUE_SPELL_DEADLY_POISON_DOT, _player->GetGUID()))
+                    _player->CastSpell(target, ROGUE_SPELL_DEADLY_POISON_INSTANT_DAMAGE, true);
+    }
 
-            void HandleOnCast()
-            {
-                if (Player* _player = GetCaster()->ToPlayer())
-                    if (Unit* target = GetExplTargetUnit())
-                        if (target->HasAura(ROGUE_SPELL_DEADLY_POISON_DOT, _player->GetGUID()))
-                            _player->CastSpell(target, ROGUE_SPELL_DEADLY_POISON_INSTANT_DAMAGE, true);
-            }
-
-            void Register() override
-            {
-                OnCast += SpellCastFn(spell_rog_deadly_poison_instant_damage_SpellScript::HandleOnCast);
-            }
-        };
-
-        SpellScript* GetSpellScript() const override
-        {
-            return new spell_rog_deadly_poison_instant_damage_SpellScript();
-        }
+    void Register() override
+    {
+        OnCast += SpellCastFn(spell_rog_deadly_poison_instant_damage::HandleOnCast);
+    }
 };
 
 // 108215 - Paralytic Poison
@@ -472,259 +428,215 @@ class spell_rog_paralytic_poison : public AuraScript
 };
 
 // Shiv - 5938
-class spell_rog_shiv : public SpellScriptLoader
+class spell_rog_shiv : public SpellScript
 {
-    public:
-        spell_rog_shiv() : SpellScriptLoader("spell_rog_shiv") { }
+    PrepareSpellScript(spell_rog_shiv);
 
-        class spell_rog_shiv_SpellScript : public SpellScript
+    void HandleOnHit()
+    {
+        if (Player* _player = GetCaster()->ToPlayer())
         {
-            PrepareSpellScript(spell_rog_shiv_SpellScript);
-
-            void HandleOnHit()
+            if (Unit* target = GetHitUnit())
             {
-                if (Player* _player = GetCaster()->ToPlayer())
-                {
-                    if (Unit* target = GetHitUnit())
-                    {
-                        if (_player->HasAura(ROGUE_SPELL_MIND_NUMBLING_POISON))
-                            _player->CastSpell(target, ROGUE_SPELL_MIND_PARALYSIS, true);
-                        else if (_player->HasAura(ROGUE_SPELL_CRIPPLING_POISON))
-                            _player->CastSpell(target, ROGUE_SPELL_DEBILITATING_POISON, true);
-                        else if (_player->HasAura(ROGUE_SPELL_LEECHING_POISON))
-                            _player->CastSpell(_player, ROGUE_SPELL_LEECH_VITALITY, true);
-                        else if (_player->HasAura(ROGUE_SPELL_PARALYTIC_POISON))
-                            _player->CastSpell(target, ROGUE_SPELL_PARTIAL_PARALYSIS, true);
-                    }
-                }
+                if (_player->HasAura(ROGUE_SPELL_MIND_NUMBLING_POISON))
+                    _player->CastSpell(target, ROGUE_SPELL_MIND_PARALYSIS, true);
+                else if (_player->HasAura(ROGUE_SPELL_CRIPPLING_POISON))
+                    _player->CastSpell(target, ROGUE_SPELL_DEBILITATING_POISON, true);
+                else if (_player->HasAura(ROGUE_SPELL_LEECHING_POISON))
+                    _player->CastSpell(_player, ROGUE_SPELL_LEECH_VITALITY, true);
+                else if (_player->HasAura(ROGUE_SPELL_PARALYTIC_POISON))
+                    _player->CastSpell(target, ROGUE_SPELL_PARTIAL_PARALYSIS, true);
             }
-
-            void Register() override
-            {
-                OnHit += SpellHitFn(spell_rog_shiv_SpellScript::HandleOnHit);
-            }
-        };
-
-        SpellScript* GetSpellScript() const override
-        {
-            return new spell_rog_shiv_SpellScript();
         }
+    }
+
+    void Register() override
+    {
+        OnHit += SpellHitFn(spell_rog_shiv::HandleOnHit);
+    }
 };
 
 // All Poisons
 // Deadly Poison - 2823, Wound Poison - 8679, Mind-numbing Poison - 5761, Leeching Poison - 108211, Paralytic Poison - 108215 or Crippling Poison - 3408
-class spell_rog_poisons : public SpellScriptLoader
+class spell_rog_poisons : public SpellScript
 {
-    public:
-        spell_rog_poisons() : SpellScriptLoader("spell_rog_poisons") { }
+    PrepareSpellScript(spell_rog_poisons);
 
-        class spell_rog_poisons_SpellScript : public SpellScript
+    void HandleOnHit()
+    {
+        if (Player* _player = GetCaster()->ToPlayer())
         {
-            PrepareSpellScript(spell_rog_poisons_SpellScript);
-
-            void HandleOnHit()
+            switch (GetSpellInfo()->Id)
             {
-                if (Player* _player = GetCaster()->ToPlayer())
+                case SPELL_ROGUE_WOUND_POISON:
                 {
-                    switch (GetSpellInfo()->Id)
-                    {
-                        case SPELL_ROGUE_WOUND_POISON:
-                        {
-                            if (_player->HasAura(SPELL_ROGUE_DEADLY_POISON))
-                                _player->RemoveAura(SPELL_ROGUE_DEADLY_POISON);
-                            break;
-                        }
-                        case ROGUE_SPELL_MIND_NUMBLING_POISON:
-                        {
-                            if (_player->HasAura(ROGUE_SPELL_CRIPPLING_POISON))
-                                _player->RemoveAura(ROGUE_SPELL_CRIPPLING_POISON);
-                            if (_player->HasAura(ROGUE_SPELL_LEECHING_POISON))
-                                _player->RemoveAura(ROGUE_SPELL_LEECHING_POISON);
-                            if (_player->HasAura(ROGUE_SPELL_PARALYTIC_POISON))
-                                _player->RemoveAura(ROGUE_SPELL_PARALYTIC_POISON);
-                            break;
-                        }
-                        case ROGUE_SPELL_CRIPPLING_POISON:
-                        {
-                            if (_player->HasAura(ROGUE_SPELL_MIND_NUMBLING_POISON))
-                                _player->RemoveAura(ROGUE_SPELL_MIND_NUMBLING_POISON);
-                            if (_player->HasAura(ROGUE_SPELL_LEECHING_POISON))
-                                _player->RemoveAura(ROGUE_SPELL_LEECHING_POISON);
-                            if (_player->HasAura(ROGUE_SPELL_PARALYTIC_POISON))
-                                _player->RemoveAura(ROGUE_SPELL_PARALYTIC_POISON);
-                            break;
-                        }
-                        case ROGUE_SPELL_LEECHING_POISON:
-                        {
-                            if (_player->HasAura(ROGUE_SPELL_MIND_NUMBLING_POISON))
-                                _player->RemoveAura(ROGUE_SPELL_MIND_NUMBLING_POISON);
-                            if (_player->HasAura(ROGUE_SPELL_CRIPPLING_POISON))
-                                _player->RemoveAura(ROGUE_SPELL_CRIPPLING_POISON);
-                            if (_player->HasAura(ROGUE_SPELL_PARALYTIC_POISON))
-                                _player->RemoveAura(ROGUE_SPELL_PARALYTIC_POISON);
-                            break;
-                        }
-                        case ROGUE_SPELL_PARALYTIC_POISON:
-                        {
-                            if (_player->HasAura(ROGUE_SPELL_MIND_NUMBLING_POISON))
-                                _player->RemoveAura(ROGUE_SPELL_MIND_NUMBLING_POISON);
-                            if (_player->HasAura(ROGUE_SPELL_CRIPPLING_POISON))
-                                _player->RemoveAura(ROGUE_SPELL_CRIPPLING_POISON);
-                            if (_player->HasAura(ROGUE_SPELL_LEECHING_POISON))
-                                _player->RemoveAura(ROGUE_SPELL_LEECHING_POISON);
-                            break;
-                        }
-                        case SPELL_ROGUE_DEADLY_POISON:
-                        {
-                            if (_player->HasAura(SPELL_ROGUE_WOUND_POISON))
-                                _player->RemoveAura(SPELL_ROGUE_WOUND_POISON);
-                            break;
-                        }
-                        default:
-                            break;
-                    }
+                    if (_player->HasAura(SPELL_ROGUE_DEADLY_POISON))
+                        _player->RemoveAura(SPELL_ROGUE_DEADLY_POISON);
+                    break;
                 }
+                case ROGUE_SPELL_MIND_NUMBLING_POISON:
+                {
+                    if (_player->HasAura(ROGUE_SPELL_CRIPPLING_POISON))
+                        _player->RemoveAura(ROGUE_SPELL_CRIPPLING_POISON);
+                    if (_player->HasAura(ROGUE_SPELL_LEECHING_POISON))
+                        _player->RemoveAura(ROGUE_SPELL_LEECHING_POISON);
+                    if (_player->HasAura(ROGUE_SPELL_PARALYTIC_POISON))
+                        _player->RemoveAura(ROGUE_SPELL_PARALYTIC_POISON);
+                    break;
+                }
+                case ROGUE_SPELL_CRIPPLING_POISON:
+                {
+                    if (_player->HasAura(ROGUE_SPELL_MIND_NUMBLING_POISON))
+                        _player->RemoveAura(ROGUE_SPELL_MIND_NUMBLING_POISON);
+                    if (_player->HasAura(ROGUE_SPELL_LEECHING_POISON))
+                        _player->RemoveAura(ROGUE_SPELL_LEECHING_POISON);
+                    if (_player->HasAura(ROGUE_SPELL_PARALYTIC_POISON))
+                        _player->RemoveAura(ROGUE_SPELL_PARALYTIC_POISON);
+                    break;
+                }
+                case ROGUE_SPELL_LEECHING_POISON:
+                {
+                    if (_player->HasAura(ROGUE_SPELL_MIND_NUMBLING_POISON))
+                        _player->RemoveAura(ROGUE_SPELL_MIND_NUMBLING_POISON);
+                    if (_player->HasAura(ROGUE_SPELL_CRIPPLING_POISON))
+                        _player->RemoveAura(ROGUE_SPELL_CRIPPLING_POISON);
+                    if (_player->HasAura(ROGUE_SPELL_PARALYTIC_POISON))
+                        _player->RemoveAura(ROGUE_SPELL_PARALYTIC_POISON);
+                    break;
+                }
+                case ROGUE_SPELL_PARALYTIC_POISON:
+                {
+                    if (_player->HasAura(ROGUE_SPELL_MIND_NUMBLING_POISON))
+                        _player->RemoveAura(ROGUE_SPELL_MIND_NUMBLING_POISON);
+                    if (_player->HasAura(ROGUE_SPELL_CRIPPLING_POISON))
+                        _player->RemoveAura(ROGUE_SPELL_CRIPPLING_POISON);
+                    if (_player->HasAura(ROGUE_SPELL_LEECHING_POISON))
+                        _player->RemoveAura(ROGUE_SPELL_LEECHING_POISON);
+                    break;
+                }
+                case SPELL_ROGUE_DEADLY_POISON:
+                {
+                    if (_player->HasAura(SPELL_ROGUE_WOUND_POISON))
+                        _player->RemoveAura(SPELL_ROGUE_WOUND_POISON);
+                    break;
+                }
+                default:
+                    break;
             }
-
-            void Register() override
-            {
-                OnHit += SpellHitFn(spell_rog_poisons_SpellScript::HandleOnHit);
-            }
-        };
-
-        SpellScript* GetSpellScript() const override
-        {
-            return new spell_rog_poisons_SpellScript();
         }
+    }
+
+    void Register() override
+    {
+        OnHit += SpellHitFn(spell_rog_poisons::HandleOnHit);
+    }
 };
 
-class spell_rog_deadly_poison : public SpellScriptLoader
+class spell_rog_deadly_poison : public SpellScript
 {
-    public:
-        spell_rog_deadly_poison() : SpellScriptLoader("spell_rog_deadly_poison") { }
+    PrepareSpellScript(spell_rog_deadly_poison);
 
-        class spell_rog_deadly_poison_SpellScript : public SpellScript
+    bool Load() override
+    {
+        _stackAmount = 0;
+        // at this point CastItem must already be initialized
+        return GetCaster()->GetTypeId() == TYPEID_PLAYER && GetCastItem();
+    }
+
+    void HandleBeforeHit()
+    {
+        if (Unit* target = GetHitUnit())
         {
-            PrepareSpellScript(spell_rog_deadly_poison_SpellScript);
-
-            bool Load() override
-            {
-                _stackAmount = 0;
-                // at this point CastItem must already be initialized
-                return GetCaster()->GetTypeId() == TYPEID_PLAYER && GetCastItem();
-            }
-
-            void HandleBeforeHit()
-            {
-                if (Unit* target = GetHitUnit())
-                {
-                    // Deadly Poison
-                    flag128 flags(0x10000U, 0x80000U);
-                    if (AuraEffect const* aurEff = target->GetAuraEffect(SPELL_AURA_PERIODIC_DAMAGE, SPELLFAMILY_ROGUE, flags, GetCaster()->GetGUID()))
-                        _stackAmount = aurEff->GetBase()->GetStackAmount();
-                }
-            }
-
-            void HandleAfterHit()
-            {
-                if (_stackAmount < 5)
-                    return;
-
-                Player* player = GetCaster()->ToPlayer();
-
-                if (Unit* target = GetHitUnit())
-                {
-
-                    Item* item = player->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_MAINHAND);
-
-                    if (item == GetCastItem())
-                        item = player->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_OFFHAND);
-
-                    if (!item)
-                        return;
-
-                    // item combat enchantments
-                    for (uint8 slot = 0; slot < MAX_ENCHANTMENT_SLOT; ++slot)
-                    {
-                        if (slot > PRISMATIC_ENCHANTMENT_SLOT || slot < PROP_ENCHANTMENT_SLOT_0)    // not holding enchantment id
-                            continue;
-
-                        SpellItemEnchantmentEntry const* enchant = sSpellItemEnchantmentStore.LookupEntry(item->GetEnchantmentId(EnchantmentSlot(slot)));
-                        if (!enchant)
-                            continue;
-
-                        for (uint8 s = 0; s < MAX_ITEM_ENCHANTMENT_EFFECTS; ++s)
-                        {
-                            if (enchant->Type[s] != ITEM_ENCHANTMENT_TYPE_COMBAT_SPELL)
-                                continue;
-
-                            SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(enchant->SpellID[s]);
-                            if (!spellInfo)
-                            {
-                                TC_LOG_ERROR("spells", "Player::CastItemCombatSpell Enchant {}, player (Name: {}, GUID: {}) cast unknown spell {}",
-                                             enchant->ID, player->GetName().c_str(), player->GetGUID().GetCounter(), enchant->SpellID[s]);
-                                continue;
-                            }
-
-                            // Proc only rogue poisons
-                            if (spellInfo->SpellFamilyName != SPELLFAMILY_ROGUE || spellInfo->Dispel != DISPEL_POISON)
-                                continue;
-
-                            // Do not reproc deadly
-                            if (spellInfo->SpellFamilyFlags.IsEqual(0x10000, 0x80000, 0))
-                                continue;
-
-                            if (spellInfo->IsPositive())
-                                player->CastSpell(player, enchant->SpellID[s], true, item);
-                            else
-                                player->CastSpell(target, enchant->SpellID[s], true, item);
-                        }
-                    }
-                }
-            }
-
-            void Register() override
-            {
-                BeforeHit += SpellHitFn(spell_rog_deadly_poison_SpellScript::HandleBeforeHit);
-                AfterHit += SpellHitFn(spell_rog_deadly_poison_SpellScript::HandleAfterHit);
-            }
-
-            uint8 _stackAmount;
-        };
-
-        SpellScript* GetSpellScript() const override
-        {
-            return new spell_rog_deadly_poison_SpellScript();
+            // Deadly Poison
+            flag128 flags(0x10000U, 0x80000U);
+            if (AuraEffect const* aurEff = target->GetAuraEffect(SPELL_AURA_PERIODIC_DAMAGE, SPELLFAMILY_ROGUE, flags, GetCaster()->GetGUID()))
+                _stackAmount = aurEff->GetBase()->GetStackAmount();
         }
+    }
+
+    void HandleAfterHit()
+    {
+        if (_stackAmount < 5)
+            return;
+
+        Player* player = GetCaster()->ToPlayer();
+
+        if (Unit* target = GetHitUnit())
+        {
+
+            Item* item = player->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_MAINHAND);
+
+            if (item == GetCastItem())
+                item = player->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_OFFHAND);
+
+            if (!item)
+                return;
+
+            // item combat enchantments
+            for (uint8 slot = 0; slot < MAX_ENCHANTMENT_SLOT; ++slot)
+            {
+                if (slot > PRISMATIC_ENCHANTMENT_SLOT || slot < PROP_ENCHANTMENT_SLOT_0)    // not holding enchantment id
+                    continue;
+
+                SpellItemEnchantmentEntry const* enchant = sSpellItemEnchantmentStore.LookupEntry(item->GetEnchantmentId(EnchantmentSlot(slot)));
+                if (!enchant)
+                    continue;
+
+                for (uint8 s = 0; s < MAX_ITEM_ENCHANTMENT_EFFECTS; ++s)
+                {
+                    if (enchant->Type[s] != ITEM_ENCHANTMENT_TYPE_COMBAT_SPELL)
+                        continue;
+
+                    SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(enchant->SpellID[s]);
+                    if (!spellInfo)
+                    {
+                        TC_LOG_ERROR("spells", "Player::CastItemCombatSpell Enchant {}, player (Name: {}, GUID: {}) cast unknown spell {}",
+                                     enchant->ID, player->GetName().c_str(), player->GetGUID().GetCounter(), enchant->SpellID[s]);
+                        continue;
+                    }
+
+                    // Proc only rogue poisons
+                    if (spellInfo->SpellFamilyName != SPELLFAMILY_ROGUE || spellInfo->Dispel != DISPEL_POISON)
+                        continue;
+
+                    // Do not reproc deadly
+                    if (spellInfo->SpellFamilyFlags.IsEqual(0x10000, 0x80000, 0))
+                        continue;
+
+                    if (spellInfo->IsPositive())
+                        player->CastSpell(player, enchant->SpellID[s], true, item);
+                    else
+                        player->CastSpell(target, enchant->SpellID[s], true, item);
+                }
+            }
+        }
+    }
+
+    void Register() override
+    {
+        BeforeHit += SpellHitFn(spell_rog_deadly_poison::HandleBeforeHit);
+        AfterHit += SpellHitFn(spell_rog_deadly_poison::HandleAfterHit);
+    }
+
+    uint8 _stackAmount;
 };
 
 // Marked for Death - 137619
-class spell_rog_marked_for_death : public SpellScriptLoader
+class spell_rog_marked_for_death : public AuraScript
 {
-    public:
-        spell_rog_marked_for_death() : SpellScriptLoader("spell_rog_marked_for_death") { }
+    PrepareAuraScript(spell_rog_marked_for_death);
 
-        class spell_rog_marked_for_death_AuraScript : public AuraScript
-        {
-            PrepareAuraScript(spell_rog_marked_for_death_AuraScript );
+    void HandleRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        if (GetCaster() && GetTarget() && GetCaster()->GetTypeId() == TYPEID_PLAYER)
+            if (GetTargetApplication()->GetRemoveMode() == AURA_REMOVE_BY_DEATH)
+                GetCaster()->ToPlayer()->RemoveSpellCooldown(GetId(), true);
+    }
 
-            void HandleRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
-            {
-                if (GetCaster() && GetTarget() && GetCaster()->GetTypeId() == TYPEID_PLAYER)
-                    if (GetTargetApplication()->GetRemoveMode() == AURA_REMOVE_BY_DEATH)
-                        GetCaster()->ToPlayer()->RemoveSpellCooldown(GetId(), true);
-            }
-
-            void Register() override
-            {
-                OnEffectRemove += AuraEffectRemoveFn(spell_rog_marked_for_death_AuraScript ::HandleRemove, EFFECT_1, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL);
-            }
-        };
-
-        AuraScript* GetAuraScript() const override
-        {
-            return new spell_rog_marked_for_death_AuraScript();
-        }
+    void Register() override
+    {
+        OnEffectRemove += AuraEffectRemoveFn(spell_rog_marked_for_death::HandleRemove, EFFECT_1, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL);
+    }
 };
 
 // 76577 - Smoke Bomb
@@ -2776,82 +2688,82 @@ class spell_rog_master_of_subtlety : public AuraScript
 
 void AddSC_rogue_spell_scripts()
 {
-    new spell_rog_glyph_of_expose_armor();
-    new spell_script<spell_rog_growl>("spell_rog_growl");
-    new spell_rog_combat_readiness();
-    new aura_script<spell_rog_nerve_strike>("spell_rog_nerve_strike");
-    new aura_script<spell_rog_nerve_strike_effect>("spell_rog_nerve_strike_effect");
-    new spell_script<spell_rog_shroud_of_concealment>("spell_rog_shroud_of_concealment");
-    new spell_rog_master_poisoner();
-    new spell_script<spell_rog_slice_and_dice>("spell_rog_slice_and_dice");
-    new spell_rog_deadly_poison_instant_damage();
-    new aura_script<spell_rog_paralytic_poison>("spell_rog_paralytic_poison");
-    new spell_rog_shiv();
-    new spell_rog_poisons();
-    new spell_rog_deadly_poison();
-    new spell_rog_marked_for_death();
-    new aura_script<spell_rog_smoke_bomb>("spell_rog_smoke_bomb");
-    new spell_script<spell_rog_glyph_of_decoy>("spell_rog_glyph_of_decoy");
-    new aura_script<spell_rog_killing_spree>("spell_rog_killing_spree");
-    new spell_script<spell_rog_killing_spree_target_selector>("spell_rog_killing_spree_target_selector");
-    new spell_script<spell_rog_killing_spree_teleport>("spell_rog_killing_spree_teleport");
-    new spell_script<spell_rog_ambush>("spell_rog_ambush");
-    new aura_script<spell_rog_main_gauch>("spell_rog_main_gauch");
-    new aura_script<spell_rog_combat_potency>("spell_rog_combat_potency");
-    new aura_script<spell_rog_sanguinary_vein>("spell_rog_sanguinary_vein");
-    new spell_script<spell_rog_sinister_strike>("spell_rog_sinister_strike");
-    new aura_script<spell_rog_kidney_shot>("spell_rog_kidney_shot");
-    new spell_script<spell_rog_crimson_tempest>("spell_rog_crimson_tempest");
-    new aura_script<spell_rog_blade_flurry>("spell_rog_blade_flurry");
-    new spell_script<spell_rog_blade_flurry_damage>("spell_rog_blade_flurry_damage");
-    new aura_script<spell_rog_poison_proc>("spell_rog_poison_proc");
-    new aura_script<spell_rog_cheat_death>("spell_rog_cheat_death");
-    new spell_script<spell_rog_shuriken_toss>("spell_rog_shuriken_toss");
-    new aura_script<spell_rog_shuriken_toss_aura>("spell_rog_shuriken_toss_aura");
-    new aura_script<spell_rog_seal_fate>("spell_rog_seal_fate");
-    new spell_script<spell_rog_mutilate>("spell_rog_mutilate");
-    new aura_script<spell_rog_anticipation>("spell_rog_anticipation");
-    new aura_script<spell_rog_honor_among_thieves>("spell_rog_honor_among_thieves");
-    new aura_script<spell_rog_cut_to_the_chase>("spell_rog_cut_to_the_chase");
-    new spell_script<spell_rog_hemorrhage>("spell_rog_hemorrhage");
-    new spell_script<spell_rog_fan_of_knives>("spell_rog_fan_of_knives");
-    new spell_script<spell_rog_vanish_initial>("spell_rog_vanish_initial");
-    new spell_script<spell_rog_vanish_trigger>("spell_rog_vanish_trigger");
-    new aura_script<spell_rog_stealth>("spell_rog_stealth");
-    new aura_script<spell_rog_stealth_subterfuge>("spell_rog_stealth_subterfuge");
-    new aura_script<spell_rog_vanish>("spell_rog_vanish");
-    new aura_script<spell_rog_venomous_wounds>("spell_rog_venomous_wounds");
-    new aura_script<spell_rog_rupture>("spell_rog_rupture");
-    new aura_script<spell_rog_bandits_guile>("spell_rog_bandits_guile");
-    new aura_script<spell_rog_restless_blades>("spell_rog_restless_blades");
-    new spell_script<spell_rog_relentless_strikes>("spell_rog_relentless_strikes");
-    new spell_script<spell_rog_subterfuge_cast_trigger>("spell_rog_subterfuge_cast_trigger");
-    new spell_script<spell_rog_blind>("spell_rog_blind");
-    new spell_script<spell_rog_deadly_throw>("spell_rog_deadly_throw");
-    new spell_script<spell_rog_redirect>("spell_rog_redirect");
-    new aura_script<spell_rog_tricks_of_the_trade>("spell_rog_tricks_of_the_trade");
-    new aura_script<spell_rog_tricks_of_the_trade_dummy>("spell_rog_tricks_of_the_trade_dummy");
-    new aura_script<spell_rog_leeching_poison>("spell_rog_leeching_poison");
-    new aura_script<spell_rog_recuperate>("spell_rog_recuperate");
-    new aura_script<spell_rog_shadow_blades>("spell_rog_shadow_blades");
-    new aura_script<spell_rog_vendetta>("spell_rog_vendetta");
-    new aura_script<spell_rog_assasination_respec>("spell_rog_assasination_respec");
-    new spell_script<spell_rog_envemon>("spell_rog_envemon");
-    new spell_script<spell_rog_preparation>("spell_rog_preparation");
-    new aura_script<spell_rog_glyph_of_deadly_momentum>("spell_rog_glyph_of_deadly_momentum");
-    new spell_script<spell_rog_t15_2p_bonus>("spell_rog_t15_2p_bonus");
-    new aura_script<spell_rog_t16_2p_bonus>("spell_rog_t16_2p_bonus");
-    new aura_script<spell_rog_silent_blades>("spell_rog_silent_blades");
-    new aura_script<spell_rog_t16_4p_bonus>("spell_rog_t16_4p_bonus");
-    new spell_script<spell_rog_t16_4p_bonus_killing_spree>("spell_rog_t16_4p_bonus_killing_spree");
-    new spell_script<spell_rog_glyph_of_gouge>("spell_rog_glyph_of_gouge");
-    new aura_script<spell_rog_dirty_tricks>("spell_rog_dirty_tricks");
-    new spell_script<spell_rog_glyph_of_recovery_fix>("spell_rog_glyph_of_recovery_fix");
-    new spell_script<spell_rog_glyph_of_disguise>("spell_rog_glyph_of_disguise");
-    new spell_script<spell_rog_cloak_and_dagger>("spell_rog_cloak_and_dagger");
-    new spell_script<spell_rog_glyph_of_kick>("spell_rog_glyph_of_kick");
-    new spell_script<spell_rog_distract>("spell_rog_distract");
-    new spell_script<spell_rog_duration_check>("spell_rog_duration_check");
-    new spell_script<spell_rog_shadowstep>("spell_rog_shadowstep");
-    new aura_script<spell_rog_master_of_subtlety>("spell_rog_master_of_subtlety");
+    RegisterSpellScript(spell_rog_glyph_of_expose_armor);
+    RegisterSpellScript(spell_rog_growl);
+    RegisterSpellScript(spell_rog_combat_readiness);
+    RegisterSpellScript(spell_rog_nerve_strike);
+    RegisterSpellScript(spell_rog_nerve_strike_effect);
+    RegisterSpellScript(spell_rog_shroud_of_concealment);
+    RegisterSpellScript(spell_rog_master_poisoner);
+    RegisterSpellScript(spell_rog_slice_and_dice);
+    RegisterSpellScript(spell_rog_deadly_poison_instant_damage);
+    RegisterSpellScript(spell_rog_paralytic_poison);
+    RegisterSpellScript(spell_rog_shiv);
+    RegisterSpellScript(spell_rog_poisons);
+    RegisterSpellScript(spell_rog_deadly_poison);
+    RegisterSpellScript(spell_rog_marked_for_death);
+    RegisterSpellScript(spell_rog_smoke_bomb);
+    RegisterSpellScript(spell_rog_glyph_of_decoy);
+    RegisterSpellScript(spell_rog_killing_spree);
+    RegisterSpellScript(spell_rog_killing_spree_target_selector);
+    RegisterSpellScript(spell_rog_killing_spree_teleport);
+    RegisterSpellScript(spell_rog_ambush);
+    RegisterSpellScript(spell_rog_main_gauch);
+    RegisterSpellScript(spell_rog_combat_potency);
+    RegisterSpellScript(spell_rog_sanguinary_vein);
+    RegisterSpellScript(spell_rog_sinister_strike);
+    RegisterSpellScript(spell_rog_kidney_shot);
+    RegisterSpellScript(spell_rog_crimson_tempest);
+    RegisterSpellScript(spell_rog_blade_flurry);
+    RegisterSpellScript(spell_rog_blade_flurry_damage);
+    RegisterSpellScript(spell_rog_poison_proc);
+    RegisterSpellScript(spell_rog_cheat_death);
+    RegisterSpellScript(spell_rog_shuriken_toss);
+    RegisterSpellScript(spell_rog_shuriken_toss_aura);
+    RegisterSpellScript(spell_rog_seal_fate);
+    RegisterSpellScript(spell_rog_mutilate);
+    RegisterSpellScript(spell_rog_anticipation);
+    RegisterSpellScript(spell_rog_honor_among_thieves);
+    RegisterSpellScript(spell_rog_cut_to_the_chase);
+    RegisterSpellScript(spell_rog_hemorrhage);
+    RegisterSpellScript(spell_rog_fan_of_knives);
+    RegisterSpellScript(spell_rog_vanish_initial);
+    RegisterSpellScript(spell_rog_vanish_trigger);
+    RegisterSpellScript(spell_rog_stealth);
+    RegisterSpellScript(spell_rog_stealth_subterfuge);
+    RegisterSpellScript(spell_rog_vanish);
+    RegisterSpellScript(spell_rog_venomous_wounds);
+    RegisterSpellScript(spell_rog_rupture);
+    RegisterSpellScript(spell_rog_bandits_guile);
+    RegisterSpellScript(spell_rog_restless_blades);
+    RegisterSpellScript(spell_rog_relentless_strikes);
+    RegisterSpellScript(spell_rog_subterfuge_cast_trigger);
+    RegisterSpellScript(spell_rog_blind);
+    RegisterSpellScript(spell_rog_deadly_throw);
+    RegisterSpellScript(spell_rog_redirect);
+    RegisterSpellScript(spell_rog_tricks_of_the_trade);
+    RegisterSpellScript(spell_rog_tricks_of_the_trade_dummy);
+    RegisterSpellScript(spell_rog_leeching_poison);
+    RegisterSpellScript(spell_rog_recuperate);
+    RegisterSpellScript(spell_rog_shadow_blades);
+    RegisterSpellScript(spell_rog_vendetta);
+    RegisterSpellScript(spell_rog_assasination_respec);
+    RegisterSpellScript(spell_rog_envemon);
+    RegisterSpellScript(spell_rog_preparation);
+    RegisterSpellScript(spell_rog_glyph_of_deadly_momentum);
+    RegisterSpellScript(spell_rog_t15_2p_bonus);
+    RegisterSpellScript(spell_rog_t16_2p_bonus);
+    RegisterSpellScript(spell_rog_silent_blades);
+    RegisterSpellScript(spell_rog_t16_4p_bonus);
+    RegisterSpellScript(spell_rog_t16_4p_bonus_killing_spree);
+    RegisterSpellScript(spell_rog_glyph_of_gouge);
+    RegisterSpellScript(spell_rog_dirty_tricks);
+    RegisterSpellScript(spell_rog_glyph_of_recovery_fix);
+    RegisterSpellScript(spell_rog_glyph_of_disguise);
+    RegisterSpellScript(spell_rog_cloak_and_dagger);
+    RegisterSpellScript(spell_rog_glyph_of_kick);
+    RegisterSpellScript(spell_rog_distract);
+    RegisterSpellScript(spell_rog_duration_check);
+    RegisterSpellScript(spell_rog_shadowstep);
+    RegisterSpellScript(spell_rog_master_of_subtlety);
 }
