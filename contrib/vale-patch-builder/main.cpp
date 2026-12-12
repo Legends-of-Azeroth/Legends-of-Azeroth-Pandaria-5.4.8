@@ -12,7 +12,7 @@
 // It also patches Map.dbc / Phase.dbc for the server.
 //
 // Build: see build.py. The server-side database changes live in
-// sql/updates/world/2026_12_11_01_world.sql.
+// sql/updates/master/custom/vale_phase.sql.
 
 #ifdef _WIN32
 #  define NOMINMAX
@@ -1357,7 +1357,7 @@ static int run(const Options& opt)
                  "\n"
                  "Server side: copy server-dbc\\Map.dbc and Phase.dbc into the server's\n"
                  "data\\dbc folder (or re-run with --server-dbc <server\\data\\dbc>), then\n"
-                 "apply sql/updates/world/2026_12_11_01_world.sql to the world database\n"
+                  "apply sql/updates/master/custom/vale_phase.sql to the world database\n"
                  "and restart worldserver.\n"
                  "\n"
                  "To restore the 5.4 terrain, delete the two generated MPQ files.\n";

@@ -10,6 +10,9 @@
 # implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 
 file(GLOB_RECURSE scripts_Custom Custom/*.cpp Custom/*.h)
+if (NOT VALE_PHASE)
+  list(FILTER scripts_Custom EXCLUDE REGEX "npc_vale_chromie\\.cpp$")
+endif()
 source_group(Custom FILES ${scripts_Custom})
 
 set(scripts_STAT_SRCS
