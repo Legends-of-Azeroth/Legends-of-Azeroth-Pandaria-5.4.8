@@ -171,107 +171,74 @@ enum HunterSpells
 };
 
 // Glyph of Aspect of the Beast - 125042
-class spell_hun_glyph_of_aspect_of_the_beast : public SpellScriptLoader
+class spell_hun_glyph_of_aspect_of_the_beast : public AuraScript
 {
-    public:
-        spell_hun_glyph_of_aspect_of_the_beast() : SpellScriptLoader("spell_hun_glyph_of_aspect_of_the_beast") { }
+    PrepareAuraScript(spell_hun_glyph_of_aspect_of_the_beast);
 
-        class spell_hun_glyph_of_aspect_of_the_beast_AuraScript : public AuraScript
-        {
-            PrepareAuraScript(spell_hun_glyph_of_aspect_of_the_beast_AuraScript);
+    void OnApply(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        if (Player* _player = GetTarget()->ToPlayer())
+            _player->LearnSpell(HUNTER_SPELL_ASPECT_OF_THE_BEAST, false);
+    }
 
-            void OnApply(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
-            {
-                if (Player* _player = GetTarget()->ToPlayer())
-                    _player->LearnSpell(HUNTER_SPELL_ASPECT_OF_THE_BEAST, false);
-            }
+    void OnRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        if (Player* _player = GetTarget()->ToPlayer())
+            if (_player->HasSpell(HUNTER_SPELL_ASPECT_OF_THE_BEAST))
+                _player->RemoveSpell(HUNTER_SPELL_ASPECT_OF_THE_BEAST, false, false);
+    }
 
-            void OnRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
-            {
-                if (Player* _player = GetTarget()->ToPlayer())
-                    if (_player->HasSpell(HUNTER_SPELL_ASPECT_OF_THE_BEAST))
-                        _player->RemoveSpell(HUNTER_SPELL_ASPECT_OF_THE_BEAST, false, false);
-            }
-
-            void Register() override
-            {
-                OnEffectApply += AuraEffectApplyFn(spell_hun_glyph_of_aspect_of_the_beast_AuraScript::OnApply, EFFECT_0, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL);
-                OnEffectRemove += AuraEffectRemoveFn(spell_hun_glyph_of_aspect_of_the_beast_AuraScript::OnRemove, EFFECT_0, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL);
-            }
-        };
-
-        AuraScript* GetAuraScript() const override
-        {
-            return new spell_hun_glyph_of_aspect_of_the_beast_AuraScript();
-        }
+    void Register() override
+    {
+        OnEffectApply += AuraEffectApplyFn(spell_hun_glyph_of_aspect_of_the_beast::OnApply, EFFECT_0, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL);
+        OnEffectRemove += AuraEffectRemoveFn(spell_hun_glyph_of_aspect_of_the_beast::OnRemove, EFFECT_0, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL);
+    }
 };
 
 // Tracking - 118424
-class spell_hun_tracking : public SpellScriptLoader
+class spell_hun_tracking : public AuraScript
 {
-    public:
-        spell_hun_tracking() : SpellScriptLoader("spell_hun_tracking") { }
+    PrepareAuraScript(spell_hun_tracking);
 
-        class spell_hun_tracking_AuraScript : public AuraScript
+    void OnApply(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        if (!GetCaster())
+            return;
+
+        if (Player* _player = GetCaster()->ToPlayer())
         {
-            PrepareAuraScript(spell_hun_tracking_AuraScript);
-
-            void OnApply(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
-            {
-                if (!GetCaster())
-                    return;
-
-                if (Player* _player = GetCaster()->ToPlayer())
-                {
-                    _player->LearnSpell(HUNTER_SPELL_TRACK_BEASTS,      false);
-                    _player->LearnSpell(HUNTER_SPELL_TRACK_DEMONS,      false);
-                    _player->LearnSpell(HUNTER_SPELL_TRACK_DRAGONKIN,   false);
-                    _player->LearnSpell(HUNTER_SPELL_TRACK_ELEMENTALS,  false);
-                    _player->LearnSpell(HUNTER_SPELL_TRACK_GIANTS,      false);
-                    _player->LearnSpell(HUNTER_SPELL_TRACK_HUMANOIDS,   false);
-                    _player->LearnSpell(HUNTER_SPELL_TRACK_UNDEAD,      false);
-                    _player->LearnSpell(HUNTER_SPELL_TRACK_HIDDEN,      false);
-                }
-            }
-
-            void Register() override
-            {
-                AfterEffectApply += AuraEffectApplyFn(spell_hun_tracking_AuraScript::OnApply, EFFECT_0, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL);
-            }
-        };
-
-        AuraScript* GetAuraScript() const override
-        {
-            return new spell_hun_tracking_AuraScript();
+            _player->LearnSpell(HUNTER_SPELL_TRACK_BEASTS,      false);
+            _player->LearnSpell(HUNTER_SPELL_TRACK_DEMONS,      false);
+            _player->LearnSpell(HUNTER_SPELL_TRACK_DRAGONKIN,   false);
+            _player->LearnSpell(HUNTER_SPELL_TRACK_ELEMENTALS,  false);
+            _player->LearnSpell(HUNTER_SPELL_TRACK_GIANTS,      false);
+            _player->LearnSpell(HUNTER_SPELL_TRACK_HUMANOIDS,   false);
+            _player->LearnSpell(HUNTER_SPELL_TRACK_UNDEAD,      false);
+            _player->LearnSpell(HUNTER_SPELL_TRACK_HIDDEN,      false);
         }
+    }
+
+    void Register() override
+    {
+        AfterEffectApply += AuraEffectApplyFn(spell_hun_tracking::OnApply, EFFECT_0, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL);
+    }
 };
 
 // Dash - 113073
-class spell_hun_dash : public SpellScriptLoader
+class spell_hun_dash : public SpellScript
 {
-    public:
-        spell_hun_dash() : SpellScriptLoader("spell_hun_dash") { }
+    PrepareSpellScript(spell_hun_dash);
 
-        class spell_hun_dash_SpellScript : public SpellScript
-        {
-            PrepareSpellScript(spell_hun_dash_SpellScript);
+    void HandleOnHit()
+    {
+        if (Player* _player = GetCaster()->ToPlayer())
+            _player->RemoveMovementImpairingAuras();
+    }
 
-            void HandleOnHit()
-            {
-                if (Player* _player = GetCaster()->ToPlayer())
-                    _player->RemoveMovementImpairingAuras();
-            }
-
-            void Register() override
-            {
-                OnHit += SpellHitFn(spell_hun_dash_SpellScript::HandleOnHit);
-            }
-        };
-
-        SpellScript* GetSpellScript() const override
-        {
-            return new spell_hun_dash_SpellScript();
-        }
+    void Register() override
+    {
+        OnHit += SpellHitFn(spell_hun_dash::HandleOnHit);
+    }
 };
 
 // 121818 - Stampede
@@ -432,147 +399,115 @@ class spell_hunt_dire_beast_focus_driver : public AuraScript
 };
 
 // Focus Fire - 82692
-class spell_hun_focus_fire : public SpellScriptLoader
+class spell_hun_focus_fire_AuraScript : public AuraScript
 {
-    public:
-        spell_hun_focus_fire() : SpellScriptLoader("spell_hun_focus_fire") { }
+    PrepareAuraScript(spell_hun_focus_fire_AuraScript)
 
-        class spell_hun_focus_fire_SpellScript : public SpellScript
-        {
-            PrepareSpellScript(spell_hun_focus_fire_SpellScript);
+    bool Load() override
+    {
+        Unit const* const caster = GetCaster();
+        if (!caster || caster->GetTypeId() != TYPEID_PLAYER)
+            return false;
 
-            SpellCastResult CheckFrenzy()
-            {
-                Unit* const caster = GetCaster();
-                if (!caster || caster->GetTypeId() != TYPEID_PLAYER)
-                    return SPELL_FAILED_DONT_REPORT;
+        Pet const* const pet = caster->ToPlayer()->GetPet();
+        if (!pet || !pet->HasAura(HUNTER_SPELL_FRENZY_STACKS))
+            return false;
 
-                Pet* const pet = caster->ToPlayer()->GetPet();
-                if (!pet)
-                    return SPELL_FAILED_NO_PET;
+        return true;
+    }
 
-                if (!pet->HasAura(HUNTER_SPELL_FRENZY_STACKS))
-                    return SPELL_FAILED_CANT_DO_THAT_RIGHT_NOW;
+    void CalculateAmount(AuraEffect const*, float& amount, bool&)
+    {
+        // Pointers are checked in CheckCast() and Load()
+        Pet const* const pet = GetCaster()->ToPlayer()->GetPet();
 
-                return SPELL_CAST_OK;
-            }
+        // Pet will have this aura otherwise spell is not casted at all
+        Aura const* const aur = pet->GetAura(HUNTER_SPELL_FRENZY_STACKS);
+        amount *= aur->GetStackAmount();
+    }
 
-            void Register() override
-            {
-                OnCheckCast += SpellCheckCastFn(spell_hun_focus_fire_SpellScript::CheckFrenzy);
-            }
-        };
+    void OnApply(AuraEffect const* aurEff, AuraEffectHandleModes /*mode*/)
+    {
+        // Pointers are checked in CheckCast() and Load()
+        Unit* const caster = GetCaster();
+        Pet* const pet = caster->ToPlayer()->GetPet();
 
-        class spell_hun_focus_fire_AuraScript : public AuraScript
-        {
-            PrepareAuraScript(spell_hun_focus_fire_AuraScript)
+        Aura const* const aura = pet->GetAura(HUNTER_SPELL_FRENZY_STACKS);
 
-            bool Load() override
-            {
-                Unit const* const caster = GetCaster();
-                if (!caster || caster->GetTypeId() != TYPEID_PLAYER)
-                    return false;
+        int32 const amount = aurEff->GetAmount() * aura->GetStackAmount();
+        caster->CastCustomSpell(pet, HUNTER_SPELL_FRENZY_ENERGIZE, &amount, NULL, NULL, true);
+        pet->RemoveAurasDueToSpell(HUNTER_SPELL_FRENZY_STACKS, pet->GetGUID());
+        caster->RemoveAurasDueToSpell(HUNTER_SPELL_FRENZY_STACKS);
+    }
 
-                Pet const* const pet = caster->ToPlayer()->GetPet();
-                if (!pet || !pet->HasAura(HUNTER_SPELL_FRENZY_STACKS))
-                    return false;
+    void Register() override
+    {
+        DoEffectCalcAmount += AuraEffectCalcAmountFn(spell_hun_focus_fire_AuraScript::CalculateAmount, EFFECT_0, SPELL_AURA_MOD_RANGED_HASTE);
+        AfterEffectApply += AuraEffectApplyFn(spell_hun_focus_fire_AuraScript::OnApply, EFFECT_1, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL_OR_REAPPLY_MASK);
+    }
+};
 
-                return true;
-            }
+class spell_hun_focus_fire_SpellScript : public SpellScript
+{
+    PrepareSpellScript(spell_hun_focus_fire_SpellScript);
 
-            void CalculateAmount(AuraEffect const*, float& amount, bool&)
-            {
-                // Pointers are checked in CheckCast() and Load()
-                Pet const* const pet = GetCaster()->ToPlayer()->GetPet();
+    SpellCastResult CheckFrenzy()
+    {
+        Unit* const caster = GetCaster();
+        if (!caster || caster->GetTypeId() != TYPEID_PLAYER)
+            return SPELL_FAILED_DONT_REPORT;
 
-                // Pet will have this aura otherwise spell is not casted at all
-                Aura const* const aur = pet->GetAura(HUNTER_SPELL_FRENZY_STACKS);
-                amount *= aur->GetStackAmount();
-            }
+        Pet* const pet = caster->ToPlayer()->GetPet();
+        if (!pet)
+            return SPELL_FAILED_NO_PET;
 
-            void OnApply(AuraEffect const* aurEff, AuraEffectHandleModes /*mode*/)
-            {
-                // Pointers are checked in CheckCast() and Load()
-                Unit* const caster = GetCaster();
-                Pet* const pet = caster->ToPlayer()->GetPet();
+        if (!pet->HasAura(HUNTER_SPELL_FRENZY_STACKS))
+            return SPELL_FAILED_CANT_DO_THAT_RIGHT_NOW;
 
-                Aura const* const aura = pet->GetAura(HUNTER_SPELL_FRENZY_STACKS);
+        return SPELL_CAST_OK;
+    }
 
-                int32 const amount = aurEff->GetAmount() * aura->GetStackAmount();
-                caster->CastCustomSpell(pet, HUNTER_SPELL_FRENZY_ENERGIZE, &amount, NULL, NULL, true);
-                pet->RemoveAurasDueToSpell(HUNTER_SPELL_FRENZY_STACKS, pet->GetGUID());
-                caster->RemoveAurasDueToSpell(HUNTER_SPELL_FRENZY_STACKS);
-            }
-
-            void Register() override
-            {
-                DoEffectCalcAmount += AuraEffectCalcAmountFn(spell_hun_focus_fire_AuraScript::CalculateAmount, EFFECT_0, SPELL_AURA_MOD_RANGED_HASTE);
-                AfterEffectApply += AuraEffectApplyFn(spell_hun_focus_fire_AuraScript::OnApply, EFFECT_1, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL_OR_REAPPLY_MASK);
-            }
-        };
-
-        AuraScript* GetAuraScript() const override
-        {
-            return new spell_hun_focus_fire_AuraScript();
-        }
-
-        SpellScript* GetSpellScript() const override
-        {
-            return new spell_hun_focus_fire_SpellScript();
-        }
+    void Register() override
+    {
+        OnCheckCast += SpellCheckCastFn(spell_hun_focus_fire_SpellScript::CheckFrenzy);
+    }
 };
 
 // Frenzy - 19615
-class spell_hun_frenzy : public SpellScriptLoader
+class spell_hun_frenzy_AuraScript : public AuraScript
 {
-    public:
-        spell_hun_frenzy() : SpellScriptLoader("spell_hun_frenzy") { }
+    PrepareAuraScript(spell_hun_frenzy_AuraScript);
 
-        class spell_hun_frenzy_SpellScript : public SpellScript
-        {
-            PrepareSpellScript(spell_hun_frenzy_SpellScript);
+    void HandleRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        if (GetTarget()->GetOwner())
+            if (GetTarget()->GetOwner()->HasAura(HUNTER_SPELL_FOCUS_FIRE_READY))
+                GetTarget()->GetOwner()->RemoveAura(HUNTER_SPELL_FOCUS_FIRE_READY);
+    }
 
-            void HandleOnHit()
-            {
-                if (Unit* caster = GetCaster())
-                    if (caster->GetOwner())
-                        if (Aura *frenzy = caster->GetAura(HUNTER_SPELL_FRENZY_STACKS))
-                            if (frenzy->GetStackAmount() >= 5)
-                                caster->GetOwner()->CastSpell(caster->GetOwner(), HUNTER_SPELL_FOCUS_FIRE_READY, true);
-            }
+    void Register() override
+    {
+        OnEffectRemove += AuraEffectApplyFn(spell_hun_frenzy_AuraScript::HandleRemove, EFFECT_0, SPELL_AURA_MOD_MELEE_HASTE_3, AURA_EFFECT_HANDLE_REAL);
+    }
+};
 
-            void Register() override
-            {
-               OnHit += SpellHitFn(spell_hun_frenzy_SpellScript::HandleOnHit);
-            }
-        };
+class spell_hun_frenzy_SpellScript : public SpellScript
+{
+    PrepareSpellScript(spell_hun_frenzy_SpellScript);
 
-        SpellScript* GetSpellScript() const override
-        {
-            return new spell_hun_frenzy_SpellScript();
-        }
+    void HandleOnHit()
+    {
+        if (Unit* caster = GetCaster())
+            if (caster->GetOwner())
+                if (Aura *frenzy = caster->GetAura(HUNTER_SPELL_FRENZY_STACKS))
+                    if (frenzy->GetStackAmount() >= 5)
+                        caster->GetOwner()->CastSpell(caster->GetOwner(), HUNTER_SPELL_FOCUS_FIRE_READY, true);
+    }
 
-        class spell_hun_frenzy_AuraScript : public AuraScript
-        {
-            PrepareAuraScript(spell_hun_frenzy_AuraScript);
-
-            void HandleRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
-            {
-                if (GetTarget()->GetOwner())
-                    if (GetTarget()->GetOwner()->HasAura(HUNTER_SPELL_FOCUS_FIRE_READY))
-                        GetTarget()->GetOwner()->RemoveAura(HUNTER_SPELL_FOCUS_FIRE_READY);
-            }
-
-            void Register() override
-            {
-                OnEffectRemove += AuraEffectApplyFn(spell_hun_frenzy_AuraScript::HandleRemove, EFFECT_0, SPELL_AURA_MOD_MELEE_HASTE_3, AURA_EFFECT_HANDLE_REAL);
-            }
-        };
-
-        AuraScript* GetAuraScript() const override
-        {
-            return new spell_hun_frenzy_AuraScript();
-        }
+    void Register() override
+    {
+       OnHit += SpellHitFn(spell_hun_frenzy_SpellScript::HandleOnHit);
+    }
 };
 
 // 118455 - Beast Cleave
@@ -732,41 +667,30 @@ class spell_hunt_improved_serpent_sting : public AuraScript
 };
 
 // Chimera Shot - 53209
-class spell_hun_chimera_shot : public SpellScriptLoader
+class spell_hun_chimera_shot : public SpellScript
 {
-    public:
-        spell_hun_chimera_shot() : SpellScriptLoader("spell_hun_chimera_shot") { }
+    PrepareSpellScript(spell_hun_chimera_shot);
 
-        class spell_hun_chimera_shot_SpellScript : public SpellScript
+    void HandleOnHit()
+    {
+        if (Player* _player = GetCaster()->ToPlayer())
         {
-            PrepareSpellScript(spell_hun_chimera_shot_SpellScript);
-
-            void HandleOnHit()
+            if (Unit* target = GetHitUnit())
             {
-                if (Player* _player = GetCaster()->ToPlayer())
-                {
-                    if (Unit* target = GetHitUnit())
-                    {
-                        AuraEffect const* serpentSting = target->GetAuraEffect(SPELL_HUNT_SERPENT_STING, EFFECT_0, _player->GetGUID());
+                AuraEffect const* serpentSting = target->GetAuraEffect(SPELL_HUNT_SERPENT_STING, EFFECT_0, _player->GetGUID());
 
-                        if (serpentSting)
-                            serpentSting->GetBase()->RefreshDuration();
+                if (serpentSting)
+                    serpentSting->GetBase()->RefreshDuration();
 
-                        _player->CastSpell(_player, HUNTER_SPELL_CHIMERA_SHOT_HEAL, true);
-                    }
-                }
+                _player->CastSpell(_player, HUNTER_SPELL_CHIMERA_SHOT_HEAL, true);
             }
-
-            void Register() override
-            {
-                OnHit += SpellHitFn(spell_hun_chimera_shot_SpellScript::HandleOnHit);
-            }
-        };
-
-        SpellScript* GetSpellScript() const override
-        {
-            return new spell_hun_chimera_shot_SpellScript();
         }
+    }
+
+    void Register() override
+    {
+        OnHit += SpellHitFn(spell_hun_chimera_shot::HandleOnHit);
+    }
 };
 
 // 53478 - Last Stand
@@ -840,39 +764,28 @@ class spell_hunt_masters_call: public SpellScript
 };
 
 // Scatter Shot - 37506
-class spell_hun_scatter_shot : public SpellScriptLoader
+class spell_hun_scatter_shot : public SpellScript
 {
-    public:
-        spell_hun_scatter_shot() : SpellScriptLoader("spell_hun_scatter_shot") { }
+    PrepareSpellScript(spell_hun_scatter_shot);
 
-        class spell_hun_scatter_shot_SpellScript : public SpellScript
-        {
-            PrepareSpellScript(spell_hun_scatter_shot_SpellScript);
+    bool Load() override
+    {
+        return GetCaster()->GetTypeId() == TYPEID_PLAYER;
+    }
 
-            bool Load() override
-            {
-                return GetCaster()->GetTypeId() == TYPEID_PLAYER;
-            }
+    void HandleDummy(SpellEffIndex /*effIndex*/)
+    {
+        Player* caster = GetCaster()->ToPlayer();
+        // break Auto Shot and autohit
+        caster->InterruptSpell(CURRENT_AUTOREPEAT_SPELL);
+        caster->AttackStop();
+        caster->SendAttackSwingCancelAttack();
+    }
 
-            void HandleDummy(SpellEffIndex /*effIndex*/)
-            {
-                Player* caster = GetCaster()->ToPlayer();
-                // break Auto Shot and autohit
-                caster->InterruptSpell(CURRENT_AUTOREPEAT_SPELL);
-                caster->AttackStop();
-                caster->SendAttackSwingCancelAttack();
-            }
-
-            void Register() override
-            {
-                OnEffectHitTarget += SpellEffectFn(spell_hun_scatter_shot_SpellScript::HandleDummy, EFFECT_0, SPELL_EFFECT_DUMMY);
-            }
-        };
-
-        SpellScript* GetSpellScript() const override
-        {
-            return new spell_hun_scatter_shot_SpellScript();
-        }
+    void Register() override
+    {
+        OnEffectHitTarget += SpellEffectFn(spell_hun_scatter_shot::HandleDummy, EFFECT_0, SPELL_EFFECT_DUMMY);
+    }
 };
 
 // 53302, 53303, 53304 Sniper Training
@@ -882,227 +795,183 @@ enum eSniperTrainingSpells
     SPELL_SNIPER_TRAINING_BUFF_R1   = 64418,
 };
 
-class spell_hun_sniper_training : public SpellScriptLoader
+class spell_hun_sniper_training : public AuraScript
 {
-    public:
-        spell_hun_sniper_training() : SpellScriptLoader("spell_hun_sniper_training") { }
+    PrepareAuraScript(spell_hun_sniper_training);
 
-        class spell_hun_sniper_training_AuraScript : public AuraScript
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        if (!sSpellMgr->GetSpellInfo(SPELL_SNIPER_TRAINING_R1) || !sSpellMgr->GetSpellInfo(SPELL_SNIPER_TRAINING_BUFF_R1))
+            return false;
+        return true;
+    }
+
+    void HandlePeriodic(AuraEffect const* aurEff)
+    {
+        PreventDefaultAction();
+        if (aurEff->GetAmount() <= 0)
         {
-            PrepareAuraScript(spell_hun_sniper_training_AuraScript);
-
-            bool Validate(SpellInfo const* /*spellInfo*/) override
-            {
-                if (!sSpellMgr->GetSpellInfo(SPELL_SNIPER_TRAINING_R1) || !sSpellMgr->GetSpellInfo(SPELL_SNIPER_TRAINING_BUFF_R1))
-                    return false;
-                return true;
-            }
-
-            void HandlePeriodic(AuraEffect const* aurEff)
-            {
-                PreventDefaultAction();
-                if (aurEff->GetAmount() <= 0)
+            Unit* caster = GetCaster();
+            uint32 spellId = SPELL_SNIPER_TRAINING_BUFF_R1 + GetId() - SPELL_SNIPER_TRAINING_R1;
+            if (Unit* target = GetTarget())
+                if (!target->HasAura(spellId))
                 {
-                    Unit* caster = GetCaster();
-                    uint32 spellId = SPELL_SNIPER_TRAINING_BUFF_R1 + GetId() - SPELL_SNIPER_TRAINING_R1;
-                    if (Unit* target = GetTarget())
-                        if (!target->HasAura(spellId))
-                        {
-                            SpellInfo const* triggeredSpellInfo = sSpellMgr->GetSpellInfo(spellId);
-                            Unit* triggerCaster = triggeredSpellInfo->NeedsToBeTriggeredByCaster(GetSpellInfo()) ? caster : target;
-                            triggerCaster->CastSpell(target, triggeredSpellInfo, true, 0, aurEff);
-                        }
+                    SpellInfo const* triggeredSpellInfo = sSpellMgr->GetSpellInfo(spellId);
+                    Unit* triggerCaster = triggeredSpellInfo->NeedsToBeTriggeredByCaster(GetSpellInfo()) ? caster : target;
+                    triggerCaster->CastSpell(target, triggeredSpellInfo, true, 0, aurEff);
                 }
-            }
-
-            void HandleUpdatePeriodic(AuraEffect *aurEff)
-            {
-                if (Player* playerTarget = GetUnitOwner()->ToPlayer())
-                {
-                    int32 baseAmount = aurEff->GetBaseAmount();
-                    int32 amount = playerTarget->isMoving() ?
-                    playerTarget->CalculateSpellDamage(playerTarget, GetSpellInfo(), aurEff->GetEffIndex(), &baseAmount) :
-                    aurEff->GetAmount() - 1;
-                    aurEff->SetAmount(amount);
-                }
-            }
-
-            void Register() override
-            {
-                OnEffectPeriodic += AuraEffectPeriodicFn(spell_hun_sniper_training_AuraScript::HandlePeriodic, EFFECT_0, SPELL_AURA_PERIODIC_TRIGGER_SPELL);
-                OnEffectUpdatePeriodic += AuraEffectUpdatePeriodicFn(spell_hun_sniper_training_AuraScript::HandleUpdatePeriodic, EFFECT_0, SPELL_AURA_PERIODIC_TRIGGER_SPELL);
-            }
-        };
-
-        AuraScript* GetAuraScript() const override
-        {
-            return new spell_hun_sniper_training_AuraScript();
         }
+    }
+
+    void HandleUpdatePeriodic(AuraEffect *aurEff)
+    {
+        if (Player* playerTarget = GetUnitOwner()->ToPlayer())
+        {
+            int32 baseAmount = aurEff->GetBaseAmount();
+            int32 amount = playerTarget->isMoving() ?
+            playerTarget->CalculateSpellDamage(playerTarget, GetSpellInfo(), aurEff->GetEffIndex(), &baseAmount) :
+            aurEff->GetAmount() - 1;
+            aurEff->SetAmount(amount);
+        }
+    }
+
+    void Register() override
+    {
+        OnEffectPeriodic += AuraEffectPeriodicFn(spell_hun_sniper_training::HandlePeriodic, EFFECT_0, SPELL_AURA_PERIODIC_TRIGGER_SPELL);
+        OnEffectUpdatePeriodic += AuraEffectUpdatePeriodicFn(spell_hun_sniper_training::HandleUpdatePeriodic, EFFECT_0, SPELL_AURA_PERIODIC_TRIGGER_SPELL);
+    }
 };
 
-class spell_hun_pet_carrion_feeder : public SpellScriptLoader
+class spell_hun_pet_carrion_feeder : public SpellScript
 {
-    public:
-        spell_hun_pet_carrion_feeder() : SpellScriptLoader("spell_hun_pet_carrion_feeder") { }
+    PrepareSpellScript(spell_hun_pet_carrion_feeder);
 
-        class spell_hun_pet_carrion_feeder_SpellScript : public SpellScript
-        {
-            PrepareSpellScript(spell_hun_pet_carrion_feeder_SpellScript);
+    bool Load() override
+    {
+        if (!GetCaster()->IsPet())
+            return false;
+        return true;
+    }
 
-            bool Load() override
-            {
-                if (!GetCaster()->IsPet())
-                    return false;
-                return true;
-            }
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        if (!sSpellMgr->GetSpellInfo(HUNTER_PET_SPELL_CARRION_FEEDER_TRIGGERED))
+            return false;
+        return true;
+    }
 
-            bool Validate(SpellInfo const* /*spellInfo*/) override
-            {
-                if (!sSpellMgr->GetSpellInfo(HUNTER_PET_SPELL_CARRION_FEEDER_TRIGGERED))
-                    return false;
-                return true;
-            }
+    SpellCastResult CheckIfCorpseNear()
+    {
+        Unit* caster = GetCaster();
+        float max_range = GetSpellInfo()->GetMaxRange(false);
+        WorldObject* result = NULL;
+        // search for nearby enemy corpse in range
+        Trinity::AnyDeadUnitSpellTargetInRangeCheck check(caster, max_range, GetSpellInfo(), TARGET_CHECK_ENEMY);
+        Trinity::WorldObjectSearcher<Trinity::AnyDeadUnitSpellTargetInRangeCheck> searcher(caster, result, check);
+        caster->GetMap()->VisitFirstFound(caster->m_positionX, caster->m_positionY, max_range, searcher);
+        if (!result)
+            return SPELL_FAILED_NO_EDIBLE_CORPSES;
+        return SPELL_CAST_OK;
+    }
 
-            SpellCastResult CheckIfCorpseNear()
-            {
-                Unit* caster = GetCaster();
-                float max_range = GetSpellInfo()->GetMaxRange(false);
-                WorldObject* result = NULL;
-                // search for nearby enemy corpse in range
-                Trinity::AnyDeadUnitSpellTargetInRangeCheck check(caster, max_range, GetSpellInfo(), TARGET_CHECK_ENEMY);
-                Trinity::WorldObjectSearcher<Trinity::AnyDeadUnitSpellTargetInRangeCheck> searcher(caster, result, check);
-                caster->GetMap()->VisitFirstFound(caster->m_positionX, caster->m_positionY, max_range, searcher);
-                if (!result)
-                    return SPELL_FAILED_NO_EDIBLE_CORPSES;
-                return SPELL_CAST_OK;
-            }
+    void HandleDummy(SpellEffIndex /*effIndex*/)
+    {
+        Unit* caster = GetCaster();
+        caster->CastSpell(caster, HUNTER_PET_SPELL_CARRION_FEEDER_TRIGGERED, false);
+    }
 
-            void HandleDummy(SpellEffIndex /*effIndex*/)
-            {
-                Unit* caster = GetCaster();
-                caster->CastSpell(caster, HUNTER_PET_SPELL_CARRION_FEEDER_TRIGGERED, false);
-            }
-
-            void Register() override
-            {
-                // add dummy effect spell handler to pet's Last Stand
-                OnEffectHit += SpellEffectFn(spell_hun_pet_carrion_feeder_SpellScript::HandleDummy, EFFECT_0, SPELL_EFFECT_DUMMY);
-                OnCheckCast += SpellCheckCastFn(spell_hun_pet_carrion_feeder_SpellScript::CheckIfCorpseNear);
-            }
-        };
-
-        SpellScript* GetSpellScript() const override
-        {
-            return new spell_hun_pet_carrion_feeder_SpellScript();
-        }
+    void Register() override
+    {
+        // add dummy effect spell handler to pet's Last Stand
+        OnEffectHit += SpellEffectFn(spell_hun_pet_carrion_feeder::HandleDummy, EFFECT_0, SPELL_EFFECT_DUMMY);
+        OnCheckCast += SpellCheckCastFn(spell_hun_pet_carrion_feeder::CheckIfCorpseNear);
+    }
 };
 
 // 1515 - Tame Beast
-class spell_hun_tame_beast : public SpellScriptLoader
+class spell_hun_tame_beast : public SpellScript
 {
-    public:
-        spell_hun_tame_beast() : SpellScriptLoader("spell_hun_tame_beast") { }
+    PrepareSpellScript(spell_hun_tame_beast)
 
-        class spell_hun_tame_beast_SpellScript : public SpellScript
+    void SendPetTameError(Player* player, PetTameError error)
+    {
+        WorldPacket data(SMSG_PET_TAME_FAILURE, 1);
+        data << uint8(error);
+        player->SendDirectMessage(&data);
+    }
+
+    SpellCastResult CheckCast()
+    {
+        Player* caster = GetCaster()->ToPlayer();
+        if (!caster || caster->GetClass() != CLASS_HUNTER)
+            return SPELL_FAILED_DONT_REPORT;
+
+        if (!GetExplTargetUnit())
+            return SPELL_FAILED_BAD_IMPLICIT_TARGETS;
+
+        Creature* target = GetExplTargetUnit()->ToCreature();
+        if (!target)
+            return SPELL_FAILED_BAD_IMPLICIT_TARGETS;
+
+        if (caster->GetSlotForNewPet() == -1)
         {
-            PrepareSpellScript(spell_hun_tame_beast_SpellScript)
-
-            void SendPetTameError(Player* player, PetTameError error)
-            {
-                WorldPacket data(SMSG_PET_TAME_FAILURE, 1);
-                data << uint8(error);
-                player->SendDirectMessage(&data);
-            }
-
-            SpellCastResult CheckCast()
-            {
-                Player* caster = GetCaster()->ToPlayer();
-                if (!caster || caster->GetClass() != CLASS_HUNTER)
-                    return SPELL_FAILED_DONT_REPORT;
-
-                if (!GetExplTargetUnit())
-                    return SPELL_FAILED_BAD_IMPLICIT_TARGETS;
-
-                Creature* target = GetExplTargetUnit()->ToCreature();
-                if (!target)
-                    return SPELL_FAILED_BAD_IMPLICIT_TARGETS;
-
-                if (caster->GetSlotForNewPet() == -1)
-                {
-                    SendPetTameError(caster, PET_TAME_ERROR_TOO_MANY_PETS);
-                    return SPELL_FAILED_DONT_REPORT;
-                }
-
-                if (target->GetLevel() > caster->GetLevel())
-                {
-                    SendPetTameError(caster, PET_TAME_ERROR_TOO_HIGH_LEVEL);
-                    return SPELL_FAILED_DONT_REPORT;
-                }
-
-                if (!target->GetCreatureTemplate()->IsTameable(caster->CanTameExoticPets()))
-                {
-                    if (target->GetCreatureTemplate()->IsExotic())
-                        SendPetTameError(caster, PET_TAME_ERROR_CANT_CONTROL_EXOTIC);
-                    else
-                        SendPetTameError(caster, PET_TAME_ERROR_NOT_TAMEABLE);
-                    return SPELL_FAILED_DONT_REPORT;
-                }
-
-                if (caster->GetPetGUID())
-                {
-                    SendPetTameError(caster, PET_TAME_ERROR_ANOTHER_SUMMON_ACTIVE);
-                    return SPELL_FAILED_DONT_REPORT;
-                }
-
-                if (caster->GetCharmGUID())
-                {
-                    SendPetTameError(caster, PET_TAME_ERROR_ANOTHER_SUMMON_ACTIVE);
-                    return SPELL_FAILED_DONT_REPORT;
-                }
-
-                return SPELL_CAST_OK;
-            }
-
-            void Register() override
-            {
-                OnCheckCast += SpellCheckCastFn(spell_hun_tame_beast_SpellScript::CheckCast);
-            }
-        };
-
-        SpellScript* GetSpellScript() const override
-        {
-            return new spell_hun_tame_beast_SpellScript();
+            SendPetTameError(caster, PET_TAME_ERROR_TOO_MANY_PETS);
+            return SPELL_FAILED_DONT_REPORT;
         }
+
+        if (target->GetLevel() > caster->GetLevel())
+        {
+            SendPetTameError(caster, PET_TAME_ERROR_TOO_HIGH_LEVEL);
+            return SPELL_FAILED_DONT_REPORT;
+        }
+
+        if (!target->GetCreatureTemplate()->IsTameable(caster->CanTameExoticPets()))
+        {
+            if (target->GetCreatureTemplate()->IsExotic())
+                SendPetTameError(caster, PET_TAME_ERROR_CANT_CONTROL_EXOTIC);
+            else
+                SendPetTameError(caster, PET_TAME_ERROR_NOT_TAMEABLE);
+            return SPELL_FAILED_DONT_REPORT;
+        }
+
+        if (caster->GetPetGUID())
+        {
+            SendPetTameError(caster, PET_TAME_ERROR_ANOTHER_SUMMON_ACTIVE);
+            return SPELL_FAILED_DONT_REPORT;
+        }
+
+        if (caster->GetCharmGUID())
+        {
+            SendPetTameError(caster, PET_TAME_ERROR_ANOTHER_SUMMON_ACTIVE);
+            return SPELL_FAILED_DONT_REPORT;
+        }
+
+        return SPELL_CAST_OK;
+    }
+
+    void Register() override
+    {
+        OnCheckCast += SpellCheckCastFn(spell_hun_tame_beast::CheckCast);
+    }
 };
 
 // Dust Cloud - 50285
-class spell_hun_pet_dust_cloud : public SpellScriptLoader
+class spell_hun_pet_dust_cloud : public SpellScript
 {
-    public:
-        spell_hun_pet_dust_cloud() : SpellScriptLoader("spell_hun_pet_dust_cloud") { }
+    PrepareSpellScript(spell_hun_pet_dust_cloud);
 
-        class spell_hun_pet_dust_cloud_SpellScript : public SpellScript
-        {
-            PrepareSpellScript(spell_hun_pet_dust_cloud_SpellScript);
+    void HandleEffect(SpellEffIndex /*effIndex*/)
+    {
+        auto caster = GetCaster();
+        if (Unit* target = GetHitUnit())
+            for (uint32 i = 0; i < 3; ++i)
+                caster->CastSpell(target, HUNTER_SPELL_WEAKENED_ARMOR, true);
+    }
 
-            void HandleEffect(SpellEffIndex /*effIndex*/)
-            {
-                auto caster = GetCaster();
-                if (Unit* target = GetHitUnit())
-                    for (uint32 i = 0; i < 3; ++i)
-                        caster->CastSpell(target, HUNTER_SPELL_WEAKENED_ARMOR, true);
-            }
-
-            void Register() override
-            {
-                OnEffectHitTarget += SpellEffectFn(spell_hun_pet_dust_cloud_SpellScript::HandleEffect, EFFECT_0, SPELL_EFFECT_DUMMY);
-            }
-        };
-
-        SpellScript* GetSpellScript() const override
-        {
-            return new spell_hun_pet_dust_cloud_SpellScript();
-        }
+    void Register() override
+    {
+        OnEffectHitTarget += SpellEffectFn(spell_hun_pet_dust_cloud::HandleEffect, EFFECT_0, SPELL_EFFECT_DUMMY);
+    }
 };
 
 // Explosive Trap - 13812
@@ -3350,105 +3219,105 @@ class spell_hunt_glyph_of_lesser_proportions : public AuraScript
 
 void AddSC_hunter_spell_scripts()
 {
-    new spell_hun_glyph_of_aspect_of_the_beast();
-    new spell_hun_tracking();
-    new spell_hun_dash();
-    new spell_script<spell_hunt_stampede>("spell_hunt_stampede");
-    new spell_script<spell_hunt_dire_beast>("spell_hunt_dire_beast");
-    new aura_script<spell_hunt_dire_beast_focus_driver>("spell_hunt_dire_beast_focus_driver");
-    new spell_hun_focus_fire();
-    new spell_hun_frenzy();
-    new aura_script<spell_hunt_beast_cleave_proc>("spell_hunt_beast_cleave_proc");
-    new spell_script<spell_hunt_beast_cleave_damage>("spell_hunt_beast_cleave_damage");
-    new spell_script<spell_hunt_binding_shot_missile>("spell_hunt_binding_shot_missile");
-    new aura_script<spell_hunt_binding_shot>("spell_hunt_binding_shot");
-    new aura_script<spell_hunt_binding_shot_zone>("spell_hunt_binding_shot_zone");
-    new aura_script<spell_hunt_improved_serpent_sting>("spell_hunt_improved_serpent_sting");
-    new spell_hun_chimera_shot();
-    new spell_script<spell_hunt_last_stand_pet>("spell_hunt_last_stand_pet");
-    new spell_script<spell_hunt_masters_call>("spell_hunt_masters_call");
-    new spell_hun_scatter_shot();
-    new spell_hun_sniper_training();
-    new spell_hun_pet_carrion_feeder();
-    new spell_hun_tame_beast();
-    new spell_hun_pet_dust_cloud();
-    new spell_script<spell_hunt_explosive_trap>("spell_hunt_explosive_trap");
-    new spell_script<spell_hunt_ice_trap>("spell_hunt_ice_trap");
+    RegisterSpellScript(spell_hun_glyph_of_aspect_of_the_beast);
+    RegisterSpellScript(spell_hun_tracking);
+    RegisterSpellScript(spell_hun_dash);
+    RegisterSpellScript(spell_hunt_stampede);
+    RegisterSpellScript(spell_hunt_dire_beast);
+    RegisterSpellScript(spell_hunt_dire_beast_focus_driver);
+    RegisterSpellAndAuraScriptPairWithArgs(spell_hun_focus_fire_AuraScript, spell_hun_focus_fire_SpellScript, "spell_hun_focus_fire");
+    RegisterSpellAndAuraScriptPairWithArgs(spell_hun_frenzy_AuraScript, spell_hun_frenzy_SpellScript, "spell_hun_frenzy");
+    RegisterSpellScript(spell_hunt_beast_cleave_proc);
+    RegisterSpellScript(spell_hunt_beast_cleave_damage);
+    RegisterSpellScript(spell_hunt_binding_shot_missile);
+    RegisterSpellScript(spell_hunt_binding_shot);
+    RegisterSpellScript(spell_hunt_binding_shot_zone);
+    RegisterSpellScript(spell_hunt_improved_serpent_sting);
+    RegisterSpellScript(spell_hun_chimera_shot);
+    RegisterSpellScript(spell_hunt_last_stand_pet);
+    RegisterSpellScript(spell_hunt_masters_call);
+    RegisterSpellScript(spell_hun_scatter_shot);
+    RegisterSpellScript(spell_hun_sniper_training);
+    RegisterSpellScript(spell_hun_pet_carrion_feeder);
+    RegisterSpellScript(spell_hun_tame_beast);
+    RegisterSpellScript(spell_hun_pet_dust_cloud);
+    RegisterSpellScript(spell_hunt_explosive_trap);
+    RegisterSpellScript(spell_hunt_ice_trap);
     new atrigger_script<sat_hunt_ice_trap>("sat_hunt_ice_trap");
     new atrigger_script<sat_hunt_ice_trap_black_ice>("sat_hunt_ice_trap_black_ice");
-    new aura_script<spell_hunt_entrapment>("spell_hunt_entrapment");
-    new aura_script<spell_hunt_wild_quiver>("spell_hunt_wild_quiver");
-    new aura_script<spell_hunt_glaive_toss>("spell_hunt_glaive_toss");
-    new spell_script<spell_hunt_glaive_toss_damage>("spell_hunt_glaive_toss_damage");
-    new spell_script<spell_hunt_glaive_toss_missile>("spell_hunt_glaive_toss_missile");
-    new spell_script<spell_hunt_steady_cobra_shot>("spell_hunt_steady_cobra_shot");
-    new aura_script<spell_hunt_cobra_strikes>("spell_hunt_cobra_strikes");
-    new spell_script<spell_hunt_cobra_strikes_stacks>("spell_hunt_cobra_strikes_stacks");
-    new aura_script<spell_hunt_lock_and_load>("spell_hunt_lock_and_load");
-    new spell_script<spell_hunt_lock_and_load_cooldown>("spell_hunt_lock_and_load_cooldown");
-    new spell_script<spell_hunt_kill_command>("spell_hunt_kill_command");
-    new spell_script<spell_hunt_kill_command_damage>("spell_hunt_kill_command_damage");
-    new spell_script<spell_hunt_hunters_mark_trigger>("spell_hunt_hunters_mark_trigger");
-    new aura_script<spell_hunt_camouflage_driver>("spell_hunt_camouflage_driver");
-    new aura_script<spell_hunt_camouflage>("spell_hunt_camouflage");
-    new aura_script<spell_hunt_camouflage_invisibility_driver>("spell_hunt_camouflage_invisibility_driver");
-    new spell_script<spell_hunt_cobra_shot>("spell_hunt_cobra_shot");
-    new spell_script<spell_hunt_chimera_shot_heal>("spell_hunt_chimera_shot_heal");
-    new aura_script<spell_hunt_master_marksman>("spell_hunt_master_marksman");
-    new aura_script<spell_hunt_ready_set_aim>("spell_hunt_ready_set_aim");
-    new aura_script<spell_hunt_fire>("spell_hunt_fire");
-    new spell_script<spell_hunt_fervor>("spell_hunt_fervor");
-    new spell_script<spell_hunt_multishot>("spell_hunt_multishot");
-    new aura_script<spell_hunt_steady_focus>("spell_hunt_steady_focus");
-    new aura_script<spell_hunt_aspect_of_the_iron_hawk>("spell_hunt_aspect_of_the_iron_hawk");
-    new aura_script<spell_hunt_misdirection>("spell_hunt_misdirection");
-    new aura_script<spell_hunt_misdirection_proc>("spell_hunt_misdirection_proc");
-    new spell_script<spell_hunt_pet_basic_attack>("spell_hunt_pet_basic_attack");
-    new aura_script<spell_hunt_spirit_bond>("spell_hunt_spirit_bond");
-    new spell_script<spell_hunt_spirit_bond_heal>("spell_hunt_spirit_bond_heal");
-    new aura_script<spell_hunt_lynx_rush>("spell_hunt_lynx_rush");
-    new spell_script<spell_hunt_lynx_rush_selector>("spell_hunt_lynx_rush_selector");
-    new aura_script<spell_hunt_lynx_rush_dot>("spell_hunt_lynx_rush_dot");
-    new spell_script<spell_hunt_powershot>("spell_hunt_powershot");
-    new aura_script<spell_hunt_bestial_wrath>("spell_hunt_bestial_wrath");
-    new spell_script<spell_hunt_beast_within>("spell_hunt_beast_within");
-    new aura_script<spell_hunt_mastery_master_of_the_beasts>("spell_hunt_mastery_master_of_the_beasts");
-    new aura_script<spell_hunt_invigoration>("spell_hunt_invigoration");
-    new aura_script<spell_hunt_thrill_of_the_hunt>("spell_hunt_thrill_of_the_hunt");
-    new spell_script<spell_hunt_barrage>("spell_hunt_barrage");
-    new spell_script<spell_hunt_heart_of_the_phoenix >("spell_hunt_heart_of_the_phoenix");
-    new spell_script<spell_hunt_blink_strikes>("spell_hunt_blink_strikes");
-    new spell_script<spell_hunt_a_murder_of_crows>("spell_hunt_a_murder_of_crows");
-    new aura_script<spell_hunt_a_murder_of_crows_dot>("spell_hunt_a_murder_of_crows_dot");
-    new aura_script<spell_hunt_piercing_shots>("spell_hunt_piercing_shots");
-    new spell_script<spell_hunt_spirit_mend>("spell_hunt_spirit_mend");
-    new aura_script<spell_hunt_spirit_mend_hot>("spell_hunt_spirit_mend_hot");
-    new spell_script<spell_spirit_beast_blessing>("spell_spirit_beast_blessing");
+    RegisterSpellScript(spell_hunt_entrapment);
+    RegisterSpellScript(spell_hunt_wild_quiver);
+    RegisterSpellScript(spell_hunt_glaive_toss);
+    RegisterSpellScript(spell_hunt_glaive_toss_damage);
+    RegisterSpellScript(spell_hunt_glaive_toss_missile);
+    RegisterSpellScript(spell_hunt_steady_cobra_shot);
+    RegisterSpellScript(spell_hunt_cobra_strikes);
+    RegisterSpellScript(spell_hunt_cobra_strikes_stacks);
+    RegisterSpellScript(spell_hunt_lock_and_load);
+    RegisterSpellScript(spell_hunt_lock_and_load_cooldown);
+    RegisterSpellScript(spell_hunt_kill_command);
+    RegisterSpellScript(spell_hunt_kill_command_damage);
+    RegisterSpellScript(spell_hunt_hunters_mark_trigger);
+    RegisterSpellScript(spell_hunt_camouflage_driver);
+    RegisterSpellScript(spell_hunt_camouflage);
+    RegisterSpellScript(spell_hunt_camouflage_invisibility_driver);
+    RegisterSpellScript(spell_hunt_cobra_shot);
+    RegisterSpellScript(spell_hunt_chimera_shot_heal);
+    RegisterSpellScript(spell_hunt_master_marksman);
+    RegisterSpellScript(spell_hunt_ready_set_aim);
+    RegisterSpellScript(spell_hunt_fire);
+    RegisterSpellScript(spell_hunt_fervor);
+    RegisterSpellScript(spell_hunt_multishot);
+    RegisterSpellScript(spell_hunt_steady_focus);
+    RegisterSpellScript(spell_hunt_aspect_of_the_iron_hawk);
+    RegisterSpellScript(spell_hunt_misdirection);
+    RegisterSpellScript(spell_hunt_misdirection_proc);
+    RegisterSpellScript(spell_hunt_pet_basic_attack);
+    RegisterSpellScript(spell_hunt_spirit_bond);
+    RegisterSpellScript(spell_hunt_spirit_bond_heal);
+    RegisterSpellScript(spell_hunt_lynx_rush);
+    RegisterSpellScript(spell_hunt_lynx_rush_selector);
+    RegisterSpellScript(spell_hunt_lynx_rush_dot);
+    RegisterSpellScript(spell_hunt_powershot);
+    RegisterSpellScript(spell_hunt_bestial_wrath);
+    RegisterSpellScript(spell_hunt_beast_within);
+    RegisterSpellScript(spell_hunt_mastery_master_of_the_beasts);
+    RegisterSpellScript(spell_hunt_invigoration);
+    RegisterSpellScript(spell_hunt_thrill_of_the_hunt);
+    RegisterSpellScript(spell_hunt_barrage);
+    RegisterSpellScript(spell_hunt_heart_of_the_phoenix);
+    RegisterSpellScript(spell_hunt_blink_strikes);
+    RegisterSpellScript(spell_hunt_a_murder_of_crows);
+    RegisterSpellScript(spell_hunt_a_murder_of_crows_dot);
+    RegisterSpellScript(spell_hunt_piercing_shots);
+    RegisterSpellScript(spell_hunt_spirit_mend);
+    RegisterSpellScript(spell_hunt_spirit_mend_hot);
+    RegisterSpellScript(spell_spirit_beast_blessing);
     new atrigger_script<sat_hunt_flare>("sat_hunt_flare");
-    new aura_script<spell_hunt_glyph_of_mend_pet>("spell_hunt_glyph_of_mend_pet");
-    new aura_script<spell_hunt_aspect_of_the_cheetah>("spell_hunt_aspect_of_the_cheetah");
-    new spell_script<spell_hunt_posthaste>("spell_hunt_posthaste");
-    new spell_script<spell_hunt_narrow_escape>("spell_hunt_narrow_escape");
-    new spell_script<spell_hunt_narrow_escape_selector>("spell_hunt_narrow_escape_selector");
-    new spell_script<spell_hunt_froststorm_breath>("spell_hunt_froststorm_breath");
-    new spell_script<spell_hunt_thunderstomp>("spell_hunt_thunderstomp");
-    new spell_script<spell_hunt_burrow_attack>("spell_hunt_burrow_attack");
-    new spell_script<spell_glyph_of_the_aspects>("spell_glyph_of_the_aspects");
-    new spell_script<spell_hunt_dissmiss_pet>("spell_hunt_dissmiss_pet");
-    new spell_script<spell_hunt_fireworks>("spell_hunt_fireworks");
-    new spell_script<spell_hunt_fetch>("spell_hunt_fetch");
-    new spell_script<spell_hunt_fetch_loot>("spell_hunt_fetch_loot");
-    new spell_script<spell_hunt_glyph_of_distracting_shot>("spell_hunt_glyph_of_distracting_shot");
-    new spell_script<spell_hunt_mastery_roar_target_fix>("spell_hunt_mastery_roar_target_fix");
-    new aura_script<spell_hunt_glyph_of_distracting_shot_taunt>("spell_hunt_glyph_of_distracting_shot_taunt");
-    new aura_script<spell_hunt_deterrence>("spell_hunt_deterrence");
-    new aura_script<spell_hunt_glyph_of_deterrence>("spell_hunt_glyph_of_deterrence");
-    new creature_script<npc_pet_hunter_snake>("npc_pet_hunter_snake");
-    new creature_script<npc_hunter_thunderhawk>("npc_hunter_thunderhawk");
-    new aura_script<spell_hunt_crowd_control_dot_hack>("spell_hunt_crowd_control_dot_hack");
-    new aura_script<spell_hunt_t16_2p_bonus>("spell_hunt_t16_2p_bonus");
-    new aura_script<spell_hunt_t16_4p_bonus>("spell_hunt_t16_4p_bonus");
-    new aura_script<spell_hunt_t16_4p_bonus_survival>("spell_hunt_t16_4p_bonus_survival");
-    new aura_script<spell_hunt_remove_brutal_kinship>("spell_hunt_remove_brutal_kinship");
-    new aura_script<spell_hunt_glyph_of_lesser_proportions>("spell_hunt_glyph_of_lesser_proportions");
+    RegisterSpellScript(spell_hunt_glyph_of_mend_pet);
+    RegisterSpellScript(spell_hunt_aspect_of_the_cheetah);
+    RegisterSpellScript(spell_hunt_posthaste);
+    RegisterSpellScript(spell_hunt_narrow_escape);
+    RegisterSpellScript(spell_hunt_narrow_escape_selector);
+    RegisterSpellScript(spell_hunt_froststorm_breath);
+    RegisterSpellScript(spell_hunt_thunderstomp);
+    RegisterSpellScript(spell_hunt_burrow_attack);
+    RegisterSpellScript(spell_glyph_of_the_aspects);
+    RegisterSpellScript(spell_hunt_dissmiss_pet);
+    RegisterSpellScript(spell_hunt_fireworks);
+    RegisterSpellScript(spell_hunt_fetch);
+    RegisterSpellScript(spell_hunt_fetch_loot);
+    RegisterSpellScript(spell_hunt_glyph_of_distracting_shot);
+    RegisterSpellScript(spell_hunt_mastery_roar_target_fix);
+    RegisterSpellScript(spell_hunt_glyph_of_distracting_shot_taunt);
+    RegisterSpellScript(spell_hunt_deterrence);
+    RegisterSpellScript(spell_hunt_glyph_of_deterrence);
+    RegisterCreatureAI(npc_pet_hunter_snake);
+    RegisterCreatureAI(npc_hunter_thunderhawk);
+    RegisterSpellScript(spell_hunt_crowd_control_dot_hack);
+    RegisterSpellScript(spell_hunt_t16_2p_bonus);
+    RegisterSpellScript(spell_hunt_t16_4p_bonus);
+    RegisterSpellScript(spell_hunt_t16_4p_bonus_survival);
+    RegisterSpellScript(spell_hunt_remove_brutal_kinship);
+    RegisterSpellScript(spell_hunt_glyph_of_lesser_proportions);
 }
