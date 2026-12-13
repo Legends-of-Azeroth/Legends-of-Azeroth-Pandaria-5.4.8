@@ -3507,6 +3507,278 @@ class spell_dread_waster_sonic_emission : public SpellScript
     }
 };
 
+// Kypari Zar (31022): the tower's original dummy spell has no server handler.
+namespace KypariZar
+{
+    enum : uint32
+    {
+        Quest = 31022,
+        Korven = 63328,
+        Towerguard = 63294,
+        TowerCredit = 63286,
+        DefenseCredit = 63287
+    };
+}
+
+struct npc_korven_kypari_zarAI : public ScriptedAI
+{
+    npc_korven_kypari_zarAI(Creature* creature) : ScriptedAI(creature), summons(me) { }
+
+    SummonList summons;
+    std::set<ObjectGuid> attackers;
+    ObjectGuid playerGUID;
+    uint32 timer = 5000;
+    uint32 lifetime = 180000;
+    uint8 wave = 0;
+    bool finished = false;
+
+    void IsSummonedBy(Unit* summoner) override
+    {
+        Player* player = summoner->ToPlayer();
+        if (!player || player->GetQuestStatus(KypariZar::Quest) != QUEST_STATUS_INCOMPLETE)
+        {
+            Finish(false);
+            return;
+        }
+
+        playerGUID = player->GetGUID();
+        me->SetFaction(player->GetFaction());
+        me->SetReactState(REACT_PASSIVE);
+        me->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_DISABLE_MOVE);
+        me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_IMMUNE_TO_NPC | UNIT_FLAG_IMMUNE_TO_PC);
+        me->SetUInt32Value(UNIT_FIELD_NPC_FLAGS, 0);
+        me->AI()->Talk(0, player);
+        player->KilledMonsterCredit(KypariZar::TowerCredit);
+    }
+
+    void Finish(bool success)
+    {
+        if (finished)
+            return;
+
+        finished = true;
+        attackers.clear();
+        summons.DespawnAll();
+        if (success)
+            if (Player* player = ObjectAccessor::GetPlayer(*me, playerGUID))
+            {
+                player->KilledMonsterCredit(KypariZar::DefenseCredit);
+                me->AI()->Talk(1, player);
+            }
+        me->DespawnOrUnsummon(success ? 5000 : 0);
+    }
+
+    void JustDied(Unit* /*killer*/) override { Finish(false); }
+
+    void EnterEvadeMode(EvadeReason /*why*/) override
+    {
+        // This stationary defense controller must keep updating between
+        // waves, not enter a home-movement state with movement disabled.
+        me->GetThreatManager().RemoveMeFromThreatLists();
+        me->GetThreatManager().ClearAllThreat();
+        me->CombatStop(true);
+        me->ClearUnitState(UNIT_STATE_EVADE);
+    }
+
+    void JustSummoned(Creature* summon) override
+    {
+        summons.Summon(summon);
+        attackers.insert(summon->GetGUID());
+    }
+
+    void SummonedCreatureDies(Creature* summon, Unit* /*killer*/) override
+    {
+        if (attackers.erase(summon->GetGUID()) && attackers.empty())
+            timer = 5000;
+    }
+
+    void SummonedCreatureDespawn(Creature* summon) override
+    {
+        summons.Despawn(summon);
+        // Corpse removal can arrive without the separate death callback.
+        // Only a confirmed dead attacker may advance the wave.
+        if (!summon->IsAlive())
+            SummonedCreatureDies(summon, nullptr);
+        else if (attackers.count(summon->GetGUID()))
+            Finish(false);
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (finished || playerGUID.IsEmpty())
+            return;
+
+        Player* player = ObjectAccessor::GetPlayer(*me, playerGUID);
+        if (!player || !player->IsAlive() || !me->IsWithinDistInMap(player, 80.0f) ||
+            player->GetQuestStatus(KypariZar::Quest) != QUEST_STATUS_INCOMPLETE || lifetime <= diff)
+        {
+            Finish(false);
+            return;
+        }
+        lifetime -= diff;
+
+        // Reconcile live summons as well as callbacks: a missed death
+        // notification must not leave a cleared wave waiting forever.
+        bool const hadAttackers = !attackers.empty();
+        for (auto itr = attackers.begin(); itr != attackers.end();)
+        {
+            Creature* attacker = ObjectAccessor::GetCreature(*me, *itr);
+            if (!attacker)
+            {
+                // Disappearance alone is not proof of a kill.
+                Finish(false);
+                return;
+            }
+            if (!attacker->IsAlive())
+                itr = attackers.erase(itr);
+            else
+                ++itr;
+        }
+        if (hadAttackers && attackers.empty())
+        {
+            timer = 5000;
+            return;
+        }
+
+        if (!attackers.empty())
+            return;
+        if (timer > diff)
+        {
+            timer -= diff;
+            return;
+        }
+
+        if (wave == 3)
+        {
+            Finish(true);
+            return;
+        }
+
+        ++wave;
+        for (uint8 i = 0; i < wave + 2; ++i)
+        {
+            Position pos = me->GetFirstCollisionPosition(12.0f, float(i) * 2.0f);
+            Creature* attacker = me->SummonCreature(KypariZar::Towerguard, pos,
+                TEMPSUMMON_TIMED_OR_DEAD_DESPAWN, 120000ms, 0, playerGUID);
+            if (!attacker)
+            {
+                Finish(false);
+                return;
+            }
+            attacker->AI()->AttackStart(me);
+        }
+    }
+};
+
+struct go_kypari_zar_sonar_towerAI : public GameObjectAI
+{
+    go_kypari_zar_sonar_towerAI(GameObject* go) : GameObjectAI(go) { }
+
+    bool OnGossipHello(Player* player, bool /*isUse*/) override
+    {
+        if (!player->IsAlive() || player->GetQuestStatus(KypariZar::Quest) != QUEST_STATUS_INCOMPLETE)
+            return true;
+
+        std::list<Creature*> korvens;
+        GetCreatureListWithEntryInGrid(korvens, me, KypariZar::Korven, 100.0f);
+        for (Creature* korven : korvens)
+            if (TempSummon* summon = korven->ToTempSummon())
+                if (summon->IsAlive() && summon->GetSummonerGUID() == player->GetGUID())
+                    return true;
+
+        // Keep the private defense NPC clear of the static Korven by the tower.
+        Position pos = me->GetFirstCollisionPosition(8.0f, float(M_PI));
+        player->SummonCreature(KypariZar::Korven, pos, TEMPSUMMON_MANUAL_DESPAWN, 0ms, 0, player->GetGUID());
+        // Consume the click ourselves; the default goober path locks the shared tower
+        // and casts the unimplemented dummy spell instead of starting the defense.
+        return true;
+    }
+};
+
+// Evie Stormstout (31077): listen to Chen at the Sunset Brewgarden.
+struct npc_chen_evie_eulogy : public ScriptedAI
+{
+    npc_chen_evie_eulogy(Creature* creature) : ScriptedAI(creature) { }
+
+    struct Listener
+    {
+        uint32 timer = 1000;
+        uint8 line = 0;
+    };
+    std::map<ObjectGuid, Listener> listeners;
+
+    void Reset() override { listeners.clear(); }
+
+    void MoveInLineOfSight(Unit* who) override
+    {
+        Player* player = who->ToPlayer();
+        if (!player || !player->IsAlive() ||
+            player->GetQuestStatus(31077) != QUEST_STATUS_INCOMPLETE ||
+            !me->IsWithinDistInMap(player, 10.0f) || !me->IsWithinLOSInMap(player))
+            return;
+
+        if (listeners.emplace(player->GetGUID(), Listener()).second)
+            player->KilledMonsterCredit(65408);
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        for (auto itr = listeners.begin(); itr != listeners.end();)
+        {
+            Player* player = ObjectAccessor::GetPlayer(*me, itr->first);
+            if (!player || !player->IsAlive() ||
+                player->GetQuestStatus(31077) != QUEST_STATUS_INCOMPLETE ||
+                !me->IsWithinDistInMap(player, 20.0f))
+            {
+                itr = listeners.erase(itr);
+                continue;
+            }
+
+            Listener& listener = itr->second;
+            if (listener.timer > diff)
+                listener.timer -= diff;
+            else if (listener.line < 5)
+            {
+                // Existing localized broadcast texts; keep each player's timing private.
+                me->Whisper(62392 + listener.line, player);
+                ++listener.line;
+                listener.timer = 5000;
+            }
+            else
+            {
+                player->KilledMonsterCredit(62964);
+                itr = listeners.erase(itr);
+                continue;
+            }
+            ++itr;
+        }
+    }
+};
+
+// Han Stormstout (31078): explicitly inspect Han to discover his fate.
+struct npc_han_stormstout_questAI : public ScriptedAI
+{
+    npc_han_stormstout_questAI(Creature* creature) : ScriptedAI(creature) { }
+
+    bool OnGossipHello(Player* player) override
+    {
+        if (player->IsAlive() && player->GetQuestStatus(31078) == QUEST_STATUS_INCOMPLETE)
+            AddGossipItemFor(player, GOSSIP_ICON_CHAT, "Inspect Han Stormstout.", GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF);
+        SendGossipMenuFor(player, DEFAULT_GOSSIP_MESSAGE, me->GetGUID());
+        return true;
+    }
+
+    bool OnGossipSelect(Player* player, uint32 /*menuId*/, uint32 action) override
+    {
+        if (action == GOSSIP_ACTION_INFO_DEF &&
+            player->IsAlive() && player->GetQuestStatus(31078) == QUEST_STATUS_INCOMPLETE &&
+            me->IsWithinDistInMap(player, INTERACTION_DISTANCE) && me->IsWithinLOSInMap(player))
+            player->KilledMonsterCredit(62776);
+        CloseGossipMenuFor(player);
+        return true;
+    }
+};
+
 void AddSC_dread_wastes()
 {
     // Rare Mobs
@@ -3544,6 +3816,10 @@ void AddSC_dread_wastes()
     new spell_zet_uk_sha_eruption();
     new spell_zet_uk_sha_eruption_periodic_summon();
     // Quest scripts
+    RegisterCreatureAI(npc_korven_kypari_zarAI);
+    RegisterCreatureAI(npc_chen_evie_eulogy);
+    RegisterCreatureAI(npc_han_stormstout_questAI);
+    RegisterGameObjectAI(go_kypari_zar_sonar_towerAI);
     new AreaTrigger_at_q_wood_and_shade();
     new go_full_crab_pot();
     new spell_item_living_amber();
