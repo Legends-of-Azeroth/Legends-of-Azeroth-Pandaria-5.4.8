@@ -8884,10 +8884,6 @@ void Player::_ApplyWeaponDependentAuraMods(Item* item, WeaponAttackType attackTy
     if (AuraEffect* driver = GetAuraEffect(108562, EFFECT_0))
         driver->RecalculateAmount();
 
-    // Glyph of Bladed Judgment
-    if (AuraEffect* driver = GetAuraEffect(203782, EFFECT_0))
-        driver->RecalculateAmount();
-
     // We CAN'T do it right now, it causes bugs.
     m_Events.Schedule(1, [=]
     {

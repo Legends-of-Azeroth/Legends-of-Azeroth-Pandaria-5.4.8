@@ -4265,6 +4265,63 @@ class spell_dru_sudden_eclipse : public AuraScript
     }
 };
 
+// 79577 - Eclipse Mastery Driver Passive
+class spell_dru_eclipse_mastery_driver : public AuraScript
+{
+    PrepareAuraScript(spell_dru_eclipse_mastery_driver);
+
+    void HandleProc(AuraEffect const* auraEffect, ProcEventInfo& eventInfo)
+    {
+        Unit* druid = auraEffect->GetBase()->GetOwner()->ToUnit();
+        SpellInfo const* procSpell = eventInfo.GetSpellInfo();
+
+        Powers powerRequired = Powers(auraEffect->GetMiscValue());
+        int32 powerAmountRequired = auraEffect->GetAmount();
+        if (druid->GetPower(powerRequired) != powerAmountRequired)
+            return;
+
+        uint32 triggerSpellId = auraEffect->GetSpellInfo()->Effects[auraEffect->GetEffIndex()].TriggerSpell;
+        if (druid->HasAura(triggerSpellId))
+            return;
+
+        switch (auraEffect->GetEffIndex())
+        {
+            case EFFECT_0:
+            {
+                // Do not proc if proc spell isnt starfire and starsurge
+                if (procSpell->Id != SPELL_DRUID_STARFIRE && procSpell->Id != SPELL_DRUID_STARSURGE)
+                    return;
+
+                if (druid->HasAura(SPELL_DRUID_ECLIPSE_MARKER_SOLAR))
+                {
+                    druid->RemoveAurasDueToSpell(SPELL_DRUID_ECLIPSE_MARKER_SOLAR);
+                    druid->CastSpell(druid, SPELL_DRUID_ECLIPSE_MARKER_LUNAR, true);
+                }
+                break;
+            }
+            case EFFECT_1:
+            {
+                // Do not proc if proc spell isnt wrath and starsurge
+                if (procSpell->Id != SPELL_DRUID_WRATH && procSpell->Id != SPELL_DRUID_STARSURGE)
+                    return;
+
+                if (druid->HasAura(SPELL_DRUID_ECLIPSE_MARKER_LUNAR))
+                {
+                    druid->RemoveAurasDueToSpell(SPELL_DRUID_ECLIPSE_MARKER_LUNAR);
+                    druid->CastSpell(druid, SPELL_DRUID_ECLIPSE_MARKER_SOLAR, true);
+                }
+                break;
+            }
+        }
+    }
+
+    void Register() override
+    {
+        OnEffectProc += AuraEffectProcFn(spell_dru_eclipse_mastery_driver::HandleProc, EFFECT_0, SPELL_AURA_PROC_ON_POWER_AMOUNT);
+        OnEffectProc += AuraEffectProcFn(spell_dru_eclipse_mastery_driver::HandleProc, EFFECT_1, SPELL_AURA_PROC_ON_POWER_AMOUNT);
+    }
+};
+
 // 5215 - Prowl
 class spell_dru_prowl : public AuraScript
 {
@@ -4786,6 +4843,7 @@ void AddSC_druid_spell_scripts()
     RegisterSpellScript(spell_dru_symbiosis_fortifying_brew);
     RegisterSpellScript(spell_dru_killer_instinct);
     RegisterSpellScript(spell_dru_sudden_eclipse);
+    RegisterSpellScript(spell_dru_eclipse_mastery_driver);
     RegisterSpellScript(spell_dru_prowl);
     RegisterSpellScript(spell_dru_glyph_of_hurricane);
     RegisterSpellScript(spell_dru_shapeshift_move_speed);
