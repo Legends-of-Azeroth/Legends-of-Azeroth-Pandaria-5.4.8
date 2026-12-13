@@ -151,6 +151,7 @@ enum PaladinSpells
     SPELL_PALADIN_SWORD_OF_LIGHT_DAMAGE_BONUS    = 20113,
     SPELL_PALADIN_PURSUIT_OF_JUSTICE             = 114695,
     SPELL_PALADIN_GLYPH_OF_FOCUSED_WRATH         = 115738,
+    SPELL_PALADIN_GLYPH_OF_BLADED_JUDGEMENT      = 115934,
     SPELL_PALADIN_GLYPH_OF_BLADED_JUDGEMENT_SWORD= 127755,
     SPELL_PALADIN_GLYPH_OF_BLADED_JUDGEMENT_AXE  = 127756,
     SPELL_PALADIN_GLYPH_OF_THE_MOUNTED_KING      = 57958,
@@ -2471,7 +2472,9 @@ class spell_pal_hand_of_sacrifice : public AuraScript
     }
 };
 
-// 203782 - Custom spell
+// 115934 - Glyph of Bladed Judgment (taught by glyph 989)
+// The glyph aura itself is the anchor; the weapon model override is applied
+// server-side based on the equipped weapon.
 class spell_pal_glyph_of_bladed_judgement : public AuraScript
 {
     PrepareAuraScript(spell_pal_glyph_of_bladed_judgement);
@@ -2492,9 +2495,16 @@ class spell_pal_glyph_of_bladed_judgement : public AuraScript
         }
     }
 
+    void HandleRemove(AuraEffect const*, AuraEffectHandleModes)
+    {
+        GetUnitOwner()->RemoveAurasDueToSpell(SPELL_PALADIN_GLYPH_OF_BLADED_JUDGEMENT_SWORD);
+        GetUnitOwner()->RemoveAurasDueToSpell(SPELL_PALADIN_GLYPH_OF_BLADED_JUDGEMENT_AXE);
+    }
+
     void Register() override
     {
         DoEffectCalcAmount += AuraEffectCalcAmountFn(spell_pal_glyph_of_bladed_judgement::CalculateAmount, EFFECT_0, SPELL_AURA_DUMMY);
+        OnEffectRemove += AuraEffectRemoveFn(spell_pal_glyph_of_bladed_judgement::HandleRemove, EFFECT_0, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL);
     }
 };
 

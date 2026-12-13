@@ -174,10 +174,8 @@ enum WarlockSpells
     SPELL_WARLOCK_VERDANT_SHPERES_2_3_4             = 123730,
     SPELL_WARLOCK_VERDANT_SHPERES_4                 = 123731,
     SPELL_WARLOCK_GLYPH_OF_VERDANT_SPHERES          = 56241,
-    SPELL_WARLOCK_SHARDS_VISUAL_TEST                = 117197,
     SPELL_WARLOCK_SEARING_EMBERS_1                  = 116855,
     SPELL_WARLOCK_SEARING_EMBERS_2                  = 116920,
-    SPELL_WARLOCK_EMBER_TEST                        = 116860,
     SPELL_WARLOCK_GLYPH_OF_EMBER_TAP                = 63304,
     SPELL_WARLOCK_THE_CODEX_OF_XERRATH              = 101508,
     SPELL_WARLOCK_CURSE_OF_EXHAUSTION               = 18223,
@@ -1911,38 +1909,6 @@ class spell_warl_demonic_fury_energize : public SpellScript
     void Register() override
     {
         OnEffectHit += SpellEffectFn(spell_warl_demonic_fury_energize::HandleEffect, EFFECT_0, SPELL_EFFECT_DUMMY);
-    }
-};
-
-// 122736 - Nonexistent spell
-class spell_warl_demonic_fury_visual_controller : public SpellScript
-{
-    PrepareSpellScript(spell_warl_demonic_fury_visual_controller);
-
-    void HandleCast()
-    {
-        // Demonic Fury visuals
-        int32 val = GetCaster()->GetPower(POWER_DEMONIC_FURY);
-        if (val >= 980)
-        {
-            if (!GetCaster()->HasAura(SPELL_WARLOCK_MAXIMUM_FURY))
-                GetCaster()->CastSpell(GetCaster(), SPELL_WARLOCK_MAXIMUM_FURY, true);
-        }
-        else if (val >= 500)
-        {
-            if (!GetCaster()->HasAura(SPELL_WARLOCK_MASTER_DEMONOLOGIST_VISUAL))
-                GetCaster()->CastSpell(GetCaster(), SPELL_WARLOCK_MASTER_DEMONOLOGIST_VISUAL, true);
-        }
-        else
-        {
-            GetCaster()->RemoveAurasDueToSpell(SPELL_WARLOCK_MAXIMUM_FURY);
-            GetCaster()->RemoveAurasDueToSpell(SPELL_WARLOCK_MASTER_DEMONOLOGIST_VISUAL);
-        }
-    }
-
-    void Register() override
-    {
-        OnCast += SpellCastFn(spell_warl_demonic_fury_visual_controller::HandleCast);
     }
 };
 
@@ -4255,117 +4221,6 @@ class spell_warl_unending_breath_soulburn : public SpellScript
     }
 };
 
-// 117197 nonexistent spell
-class spell_warl_soul_shards_visual_test : public SpellScript
-{
-    PrepareSpellScript(spell_warl_soul_shards_visual_test);
-
-    bool Load() override
-    {
-        return GetCaster()->GetTypeId() == TYPEID_PLAYER;
-    }
-
-    void HandleCast()
-    {
-        if (GetCaster()->ToPlayer()->GetSpecialization() == SPEC_WARLOCK_DEMONOLOGY)
-            return;
-
-        int32 shards;
-        if (GetCaster()->ToPlayer()->GetSpecialization() == SPEC_WARLOCK_AFFLICTION)
-            shards = int32(std::floor(GetCaster()->GetPower(POWER_SOUL_SHARDS) / 100));
-        else
-            shards = int32(std::floor(GetCaster()->GetPower(POWER_BURNING_EMBERS) / 10));
-
-        bool spheres = GetCaster()->HasAura(SPELL_WARLOCK_GLYPH_OF_VERDANT_SPHERES);
-
-        uint32 spell_1_3    = spheres ? SPELL_WARLOCK_VERDANT_SHPERES_1_3   : SPELL_WARLOCK_SOULSHARDS_1_3;
-        uint32 spell_2_3_4  = spheres ? SPELL_WARLOCK_VERDANT_SHPERES_2_3_4 : SPELL_WARLOCK_SOULSHARDS_2_3_4;
-        uint32 spell_4      = spheres ? SPELL_WARLOCK_VERDANT_SHPERES_4     : SPELL_WARLOCK_SOULSHARDS_4;
-        
-        switch (shards)
-        {
-            case 0:
-                GetCaster()->RemoveAurasDueToSpell(spell_1_3);
-                GetCaster()->RemoveAurasDueToSpell(spell_2_3_4);
-                GetCaster()->RemoveAurasDueToSpell(spell_4);
-                break;
-            case 1:
-                if (!GetCaster()->HasAura(spell_1_3))
-                    GetCaster()->CastSpell(GetCaster(), spell_1_3);
-
-                GetCaster()->RemoveAurasDueToSpell(spell_2_3_4);
-                GetCaster()->RemoveAurasDueToSpell(spell_4);
-                break;
-            case 2:
-                if (!GetCaster()->HasAura(spell_2_3_4))
-                    GetCaster()->CastSpell(GetCaster(), spell_2_3_4);
-
-                GetCaster()->RemoveAurasDueToSpell(spell_1_3);
-                GetCaster()->RemoveAurasDueToSpell(spell_4);
-                break;
-            case 3:
-                if (!GetCaster()->HasAura(spell_1_3))
-                    GetCaster()->CastSpell(GetCaster(), spell_1_3);
-                if (!GetCaster()->HasAura(spell_2_3_4))
-                    GetCaster()->CastSpell(GetCaster(), spell_2_3_4);
-
-                GetCaster()->RemoveAurasDueToSpell(spell_4);
-                break;
-            case 4:
-                if (!GetCaster()->HasAura(spell_2_3_4))
-                    GetCaster()->CastSpell(GetCaster(), spell_2_3_4);
-                if (!GetCaster()->HasAura(spell_4))
-                    GetCaster()->CastSpell(GetCaster(), spell_4);
-
-                GetCaster()->RemoveAurasDueToSpell(spell_1_3);
-                break;
-        }
-    }
-
-    void Register() override
-    {
-        OnCast += SpellCastFn(spell_warl_soul_shards_visual_test::HandleCast);
-    }
-};
-
-// 116860 - Ember Test
-class spell_warl_ember_test : public SpellScript
-{
-    PrepareSpellScript(spell_warl_ember_test);
-
-    void HandleCast()
-    {
-        if (GetCaster()->ToPlayer()->GetSpecialization() != SPEC_WARLOCK_DESTRUCTION)
-            return;
-
-        int32 embers = int32(std::floor(GetCaster()->GetPower(POWER_BURNING_EMBERS) / 10));
-        if (embers >= 3)
-        {
-            if (!GetCaster()->HasAura(SPELL_WARLOCK_SEARING_EMBERS_2))
-                GetCaster()->CastSpell(GetCaster(), SPELL_WARLOCK_SEARING_EMBERS_2, true);
-        }
-        else
-        {
-            if (embers >= 2)
-            {
-                if (!GetCaster()->HasAura(SPELL_WARLOCK_SEARING_EMBERS_1))
-                    GetCaster()->CastSpell(GetCaster(), SPELL_WARLOCK_SEARING_EMBERS_1, true);
-                GetCaster()->RemoveAurasDueToSpell(SPELL_WARLOCK_SEARING_EMBERS_2);
-            }
-            else
-            {
-                GetCaster()->RemoveAurasDueToSpell(SPELL_WARLOCK_SEARING_EMBERS_1);
-                GetCaster()->RemoveAurasDueToSpell(SPELL_WARLOCK_SEARING_EMBERS_2);
-            }
-        }
-    }
-
-    void Register() override
-    {
-        OnCast += SpellCastFn(spell_warl_ember_test::HandleCast);
-    }
-};
-
 static void HandleGlyphOfFelguard(Player const* warlock, TempSummon* guard)
 {
     std::list<uint32> items;
@@ -4450,6 +4305,8 @@ class spell_warl_glyph_of_felguard_loading : public SpellScript
 };
 
 // 56241 - Glyph of Verdant Spheres
+// The glyph aura is the anchor; the verdant sphere visual is driven directly
+// from the soul shard power count, re-evaluated on every power level change.
 class spell_warl_glyph_of_verdant_spheres : public AuraScript
 {
     PrepareAuraScript(spell_warl_glyph_of_verdant_spheres);
@@ -4457,6 +4314,51 @@ class spell_warl_glyph_of_verdant_spheres : public AuraScript
     bool Load() override
     {
         return GetUnitOwner()->GetTypeId() == TYPEID_PLAYER;
+    }
+
+    void UpdateVisual(Unit* warlock)
+    {
+        int32 shards = int32(std::floor(warlock->GetPower(POWER_SOUL_SHARDS) / 100));
+
+        uint32 spell_1_3   = SPELL_WARLOCK_VERDANT_SHPERES_1_3;
+        uint32 spell_2_3_4 = SPELL_WARLOCK_VERDANT_SHPERES_2_3_4;
+        uint32 spell_4     = SPELL_WARLOCK_VERDANT_SHPERES_4;
+
+        switch (shards)
+        {
+            case 0:
+                warlock->RemoveAurasDueToSpell(spell_1_3);
+                warlock->RemoveAurasDueToSpell(spell_2_3_4);
+                warlock->RemoveAurasDueToSpell(spell_4);
+                break;
+            case 1:
+                if (!warlock->HasAura(spell_1_3))
+                    warlock->CastSpell(warlock, spell_1_3);
+                warlock->RemoveAurasDueToSpell(spell_2_3_4);
+                warlock->RemoveAurasDueToSpell(spell_4);
+                break;
+            case 2:
+                if (!warlock->HasAura(spell_2_3_4))
+                    warlock->CastSpell(warlock, spell_2_3_4);
+                warlock->RemoveAurasDueToSpell(spell_1_3);
+                warlock->RemoveAurasDueToSpell(spell_4);
+                break;
+            case 3:
+                if (!warlock->HasAura(spell_1_3))
+                    warlock->CastSpell(warlock, spell_1_3);
+                if (!warlock->HasAura(spell_2_3_4))
+                    warlock->CastSpell(warlock, spell_2_3_4);
+                warlock->RemoveAurasDueToSpell(spell_4);
+                break;
+            case 4:
+            default:
+                if (!warlock->HasAura(spell_2_3_4))
+                    warlock->CastSpell(warlock, spell_2_3_4);
+                if (!warlock->HasAura(spell_4))
+                    warlock->CastSpell(warlock, spell_4);
+                warlock->RemoveAurasDueToSpell(spell_1_3);
+                break;
+        }
     }
 
     void HandleApply(AuraEffect const*, AuraEffectHandleModes)
@@ -4468,23 +4370,16 @@ class spell_warl_glyph_of_verdant_spheres : public AuraScript
         warlock->RemoveAurasDueToSpell(SPELL_WARLOCK_SEARING_EMBERS_1);
         warlock->RemoveAurasDueToSpell(SPELL_WARLOCK_SEARING_EMBERS_2);
 
-        warlock->CastSpell(warlock, SPELL_WARLOCK_SHARDS_VISUAL_TEST, true);
+        UpdateVisual(warlock);
     }
 
     void HandleRemove(AuraEffect const*, AuraEffectHandleModes)
     {
         Unit* warlock = GetUnitOwner();
-
         warlock->RemoveAurasDueToSpell(SPELL_WARLOCK_VERDANT_SHPERES_1_3);
         warlock->RemoveAurasDueToSpell(SPELL_WARLOCK_VERDANT_SHPERES_2_3_4);
         warlock->RemoveAurasDueToSpell(SPELL_WARLOCK_VERDANT_SHPERES_4);
-
-        if (warlock->ToPlayer()->GetSpecialization() == SPEC_WARLOCK_AFFLICTION)
-            warlock->CastSpell(warlock, SPELL_WARLOCK_SHARDS_VISUAL_TEST, true);
-        else if (warlock->ToPlayer()->GetSpecialization() == SPEC_WARLOCK_DESTRUCTION)
-            warlock->CastSpell(warlock, SPELL_WARLOCK_EMBER_TEST, true);
     }
-
 
     void Register() override
     {
@@ -4823,7 +4718,6 @@ void AddSC_warlock_spell_scripts()
     RegisterSpellScript(spell_warl_summon_doomguard);
     RegisterSpellScript(spell_warl_doombolt);
     RegisterSpellScript(spell_warl_demonic_fury_energize);
-    RegisterSpellScript(spell_warl_demonic_fury_visual_controller);
     RegisterSpellScript(spell_warl_hellfire);
     RegisterSpellScript(spell_warl_mastery_master_demonologist);
     RegisterSpellScript(spell_warl_master_demonologist);
@@ -4901,8 +4795,6 @@ void AddSC_warlock_spell_scripts()
     RegisterSpellScript(spell_warl_glyph_of_demon_trainig_firebolt);
     RegisterSpellScript(spell_warl_glyph_of_carrion_swarm);
     RegisterSpellScript(spell_warl_unending_breath_soulburn);
-    RegisterSpellScript(spell_warl_soul_shards_visual_test);
-    RegisterSpellScript(spell_warl_ember_test);
     RegisterSpellScript(spell_warl_glyph_of_felguard);
     RegisterSpellScript(spell_warl_glyph_of_felguard_loading);
     RegisterSpellScript(spell_warl_glyph_of_verdant_spheres);

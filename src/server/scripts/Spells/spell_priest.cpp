@@ -1635,6 +1635,34 @@ class spell_pri_shadow_orbs : public AuraScript
     }
 };
 
+// 77487 - Shadow Orb
+// The orb visual is the aura itself; the client applies the Glyph of Shadow
+// Ravens (57985) visual override. Only the Devouring Plague announcement is
+// driven server-side, and only while the orb aura is present.
+class spell_pri_shadow_orb_visual : public AuraScript
+{
+    PrepareAuraScript(spell_pri_shadow_orb_visual);
+
+    void HandleAura(AuraEffect const*, AuraEffectHandleModes)
+    {
+        Player* priest = GetUnitOwner()->ToPlayer();
+        if (!priest)
+            return;
+
+        if (!GetAura()->IsRemoved() &&
+            priest->GetPower(POWER_SHADOW_ORBS) == priest->GetMaxPower(POWER_SHADOW_ORBS))
+            priest->CastSpell(priest, 124495, true);
+        else
+            priest->RemoveAurasDueToSpell(124495);
+    }
+
+    void Register() override
+    {
+        OnEffectApply += AuraEffectApplyFn(spell_pri_shadow_orb_visual::HandleAura, EFFECT_0, SPELL_AURA_PERIODIC_DUMMY, AURA_EFFECT_HANDLE_REAL_OR_REAPPLY_MASK);
+        OnEffectRemove += AuraEffectRemoveFn(spell_pri_shadow_orb_visual::HandleAura, EFFECT_0, SPELL_AURA_PERIODIC_DUMMY, AURA_EFFECT_HANDLE_REAL);
+    }
+};
+
 // 108945 - Angelic Bulwark
 class spell_pri_angelic_bulwark : public AuraScript
 {
@@ -3899,6 +3927,7 @@ void AddSC_priest_spell_scripts()
     RegisterSpellScript(spell_pri_shadow_word_death);
     RegisterSpellScript(spell_pri_shadow_word_death_glyphed);
     RegisterSpellScript(spell_pri_shadow_orbs);
+    RegisterSpellScript(spell_pri_shadow_orb_visual);
     RegisterSpellScript(spell_pri_angelic_bulwark);
     RegisterSpellScript(spell_pri_divine_insight_talent);
     RegisterSpellScript(spell_pri_divine_insight_shadow);
