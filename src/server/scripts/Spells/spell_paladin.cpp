@@ -2475,13 +2475,18 @@ class spell_pal_hand_of_sacrifice : public AuraScript
 // 115934 - Glyph of Bladed Judgment (taught by glyph 989)
 // The glyph aura itself is the anchor; the weapon model override is applied
 // server-side based on the equipped weapon.
-class spell_pal_glyph_of_bladed_judgement : public AuraScript
+class spell_pal_glyph_of_bladed_judgement : public SpellScript
 {
-    PrepareAuraScript(spell_pal_glyph_of_bladed_judgement);
+    PrepareSpellScript(spell_pal_glyph_of_bladed_judgement);
 
-    void CalculateAmount(AuraEffect const*, float&, bool&)
+    void HandleCast()
     {
-        Player* paladin = GetUnitOwner()->ToPlayer();
+        if (!GetCaster()->HasSpell(SPELL_PALADIN_GLYPH_OF_BLADED_JUDGEMENT))
+            return;
+
+        Player* paladin = GetCaster()->ToPlayer();
+        if (!paladin)
+            return;
 
         paladin->RemoveAurasDueToSpell(SPELL_PALADIN_GLYPH_OF_BLADED_JUDGEMENT_SWORD);
         paladin->RemoveAurasDueToSpell(SPELL_PALADIN_GLYPH_OF_BLADED_JUDGEMENT_AXE);
@@ -2495,16 +2500,9 @@ class spell_pal_glyph_of_bladed_judgement : public AuraScript
         }
     }
 
-    void HandleRemove(AuraEffect const*, AuraEffectHandleModes)
-    {
-        GetUnitOwner()->RemoveAurasDueToSpell(SPELL_PALADIN_GLYPH_OF_BLADED_JUDGEMENT_SWORD);
-        GetUnitOwner()->RemoveAurasDueToSpell(SPELL_PALADIN_GLYPH_OF_BLADED_JUDGEMENT_AXE);
-    }
-
     void Register() override
     {
-        DoEffectCalcAmount += AuraEffectCalcAmountFn(spell_pal_glyph_of_bladed_judgement::CalculateAmount, EFFECT_0, SPELL_AURA_DUMMY);
-        OnEffectRemove += AuraEffectRemoveFn(spell_pal_glyph_of_bladed_judgement::HandleRemove, EFFECT_0, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL);
+        OnCast += SpellCastFn(spell_pal_glyph_of_bladed_judgement::HandleCast);
     }
 };
 
