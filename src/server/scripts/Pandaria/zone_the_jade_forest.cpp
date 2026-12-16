@@ -4970,6 +4970,8 @@ namespace ScoutingReports
         return quest == HostileNatives || quest == FriendOfMyEnemy || quest == JinyuInABarrel;
     }
 
+    uint32 const ScoutingGossipMenu = 60002;
+
     struct Report
     {
         uint32 quest;
@@ -4977,13 +4979,13 @@ namespace ScoutingReports
         uint32 giver;
         Position start;
         Position home;
-        char const* option;
+        uint32 optionId;
     };
 
     Report const Reports[] = {
-        { 29730, 55671, 55648, { 1456.87f, -1341.66f, 247.242f, 0.0f }, { 1444.61f, -545.21f, 353.218f, 0.0f }, "Go on, Riko. Tell me about Gorrok." },
-        { 29823, 55686, 55648, { 352.178f, -2027.27f, 58.7399f, 1.5f }, { 1444.61f, -545.21f, 353.218f, 0.0f }, "Go on, Riko. Tell me how you helped Kiryn." },
-        { 29824, 55702, 55647, { -124.97f, -2931.21f, 23.5433f, 0.0f }, { 1447.21f, -547.82f, 352.815f, 0.0f }, "Let's hear the rest of your report, Shokia." },
+        { 29730, 55671, 55648, { 1456.87f, -1341.66f, 247.242f, 0.0f }, { 1444.61f, -545.21f, 353.218f, 0.0f }, 0 },
+        { 29823, 55686, 55648, { 352.178f, -2027.27f, 58.7399f, 1.5f }, { 1444.61f, -545.21f, 353.218f, 0.0f }, 1 },
+        { 29824, 55702, 55647, { -124.97f, -2931.21f, 23.5433f, 0.0f }, { 1447.21f, -547.82f, 352.815f, 0.0f }, 2 },
     };
 
     Report const* Find(uint32 quest)
@@ -5158,7 +5160,7 @@ struct npc_jade_forest_scouting_reportAI : public ScriptedAI
         player->PrepareQuestMenu(me->GetGUID());
         for (auto const& report : ScoutingReports::Reports)
             if (report.giver == me->GetEntry() && player->GetQuestStatus(report.quest) == QUEST_STATUS_INCOMPLETE)
-                AddGossipItemFor(player, GOSSIP_ICON_CHAT, report.option, GOSSIP_SENDER_MAIN, report.quest);
+                AddGossipItemFor(player, ScoutingReports::ScoutingGossipMenu, report.optionId, GOSSIP_SENDER_MAIN, report.quest);
         SendGossipMenuFor(player, DEFAULT_GOSSIP_MESSAGE, me->GetGUID());
         return true;
     }
@@ -5676,6 +5678,58 @@ class spell_jade_forest_report_riko_attack : public SpellScript
     }
 };
 
+namespace AcidRain
+{
+    uint32 const Quest = 29827;
+
+    enum : uint32
+    {
+        Vehicle = 55676,              // Recovered Gyrocopter
+        Nibstabber = 55701,           // Hozen Nibstabber
+        Gutripper = 55707,            // Hozen Gutripper
+        GutripperVariant = 58943,     // Hozen Gutripper
+        NibstabberVariant = 58945     // Hozen Nibstabber
+    };
+
+    Player* Pilot(Unit* caster)
+    {
+        if (!caster || caster->GetEntry() != Vehicle || !caster->GetVehicleKit())
+            return nullptr;
+        Unit* passenger = caster->GetVehicleKit()->GetPassenger(0);
+        Player* player = passenger ? passenger->ToPlayer() : nullptr;
+        return player && player->GetQuestStatus(Quest) == QUEST_STATUS_INCOMPLETE ? player : nullptr;
+    }
+
+    bool IsTarget(Creature* target)
+    {
+        return target && target->IsAlive() &&
+            (target->GetEntry() == Nibstabber || target->GetEntry() == Gutripper ||
+             target->GetEntry() == GutripperVariant || target->GetEntry() == NibstabberVariant);
+    }
+}
+
+class spell_jade_forest_acid_rain_blossom : public SpellScript
+{
+    PrepareSpellScript(spell_jade_forest_acid_rain_blossom);
+    void Hit(SpellEffIndex index)
+    {
+        PreventHitDefaultEffect(index);
+        Player* pilot = AcidRain::Pilot(GetCaster());
+        if (!pilot)
+            return;
+        std::list<Creature*> targets;
+        for (uint32 entry : { AcidRain::Nibstabber, AcidRain::Gutripper, AcidRain::GutripperVariant, AcidRain::NibstabberVariant })
+            GetCaster()->GetCreatureListWithEntryInGrid(targets, entry, 65.0f);
+        for (Creature* target : targets)
+            if (AcidRain::IsTarget(target) && GetCaster()->IsWithinDistInMap(target, 18.0f))
+                pilot->DealDamage(target, target->GetHealth(), nullptr, DIRECT_DAMAGE, SPELL_SCHOOL_MASK_NATURE, GetSpellInfo(), false);
+    }
+    void Register() override
+    {
+        OnEffectHitTarget += SpellEffectFn(spell_jade_forest_acid_rain_blossom::Hit, EFFECT_0, SPELL_EFFECT_SCRIPT_EFFECT);
+    }
+};
+
 void AddSC_jade_forest()
 {
     // Rare mobs
@@ -5768,6 +5822,7 @@ void AddSC_jade_forest()
     new creature_script<npc_jade_forest_instant_message_camera_bunny>("npc_jade_forest_instant_message_camera_bunny");
     new aura_script<spell_jade_forest_signal_flare_initialize>("spell_jade_forest_signal_flare_initialize");
     RegisterSpellScript(spell_reverse_cast_ride_seat_1);
+    RegisterSpellScript(spell_jade_forest_acid_rain_blossom);
     // Scouting reports
     new player_jade_forest_report_recovery();
     RegisterCreatureAI(npc_jade_forest_scouting_reportAI);

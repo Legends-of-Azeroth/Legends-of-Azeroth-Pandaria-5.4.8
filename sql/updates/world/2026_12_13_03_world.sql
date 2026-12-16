@@ -1,6 +1,5 @@
 -- ============================================================================
 -- Scarlet Monastery / Scarlet Halls — MOP Classic fixes
--- Ported from ingussuveiks/master, verified against MOP Classic data.
 -- ============================================================================
 
 -- ---------------------------------------------------------------------------
@@ -943,3 +942,73 @@ FROM (SELECT 3887 entry,5254 item,2 mode UNION ALL SELECT 3887,5943,2
       UNION ALL SELECT 3887,6319,2 UNION ALL SELECT 27977,37649,4) missing
 WHERE NOT EXISTS (SELECT 1 FROM creature_loot_template l WHERE l.entry=missing.entry AND l.item=missing.item AND l.lootmode+0=missing.mode);
 COMMIT;
+
+-- ============================================================================
+-- Jade Forest scouting gossip (merged from 2026_12_16_00)
+-- ============================================================================
+-- Scouting Reports (29730 / 29823 / 29824): move the hardcoded gossip option
+-- texts out of zone_the_jade_forest.cpp into gossip_menu_option.
+-- Option 2 reuses the existing broadcast_text 54183.
+DELETE FROM `gossip_menu_option` WHERE `MenuID` = 60002;
+DELETE FROM `gossip_menu` WHERE `MenuID` = 60002;
+INSERT INTO `gossip_menu` (`MenuID`, `TextID`, `VerifiedBuild`) VALUES (60002, 0, 0);
+INSERT INTO `gossip_menu_option`
+    (`MenuID`, `OptionID`, `OptionIcon`, `OptionText`, `OptionBroadcastTextID`, `OptionType`,
+     `OptionNpcflag`, `ActionMenuID`, `ActionPoiID`, `BoxCoded`, `BoxMoney`, `BoxText`,
+     `BoxBroadcastTextID`, `VerifiedBuild`)
+VALUES
+    (60002, 0, 0, 'Go on, Riko. Tell me about Gorrok.', 0, 29730, 0, 0, 0, 0, 0, NULL, 0, 0),
+    (60002, 1, 0, 'Go on, Riko. Tell me how you helped Kiryn.', 0, 29823, 0, 0, 0, 0, 0, NULL, 0, 0),
+    (60002, 2, 0, '', 54183, 29824, 0, 0, 0, 0, 0, NULL, 0, 0);
+
+-- ============================================================================
+-- Dungeon quest difficulty (merged from 2026_12_16_01)
+-- ============================================================================
+-- These six quest pairs have distinct Normal and Heroic versions sharing
+-- the same in-dungeon questgivers. Source 19 gates both visibility and accept,
+-- including quest sharing. Type 81 alone means Dungeon, not Normal-only:
+-- keep shared quests (and quests in Heroic-only dungeons) available as before.
+-- The audit of spawned NPC/GO questgivers found no other active paired versions.
+DELETE FROM `conditions`
+WHERE `SourceTypeOrReferenceId` = 19 AND `SourceGroup` = 0 AND `SourceId` = 0
+  AND `SourceEntry` IN (31440, 31442, 31447, 31448, 31490, 31493,
+                        31495, 31497, 31513, 31514, 31515, 31516)
+  AND `ConditionTypeOrReference` = 49;
+INSERT INTO `conditions`
+    (`SourceTypeOrReferenceId`, `SourceGroup`, `SourceEntry`, `SourceId`, `ElseGroup`,
+     `ConditionTypeOrReference`, `ConditionTarget`, `ConditionValue1`, `ConditionValue2`,
+     `ConditionValue3`, `NegativeCondition`, `ErrorType`, `ErrorTextId`, `ScriptName`, `Comment`)
+VALUES
+    (19, 0, 31440, 0, 0, 49, 0, 1, 0, 0, 0, 0, 0, '', 'The Four Tomes: Normal dungeon only'),
+    (19, 0, 31442, 0, 0, 49, 0, 2, 0, 0, 0, 0, 0, '', 'The Four Tomes: Heroic dungeon only'),
+    (19, 0, 31447, 0, 0, 49, 0, 1, 0, 0, 0, 0, 0, '', 'An End to the Suffering: Normal dungeon only'),
+    (19, 0, 31448, 0, 0, 49, 0, 2, 0, 0, 0, 0, 0, '', 'An End to the Suffering: Heroic dungeon only'),
+    (19, 0, 31490, 0, 0, 49, 0, 1, 0, 0, 0, 0, 0, '', 'Rank and File: Normal dungeon only'),
+    (19, 0, 31495, 0, 0, 49, 0, 2, 0, 0, 0, 0, 0, '', 'Rank and File: Heroic dungeon only'),
+    (19, 0, 31493, 0, 0, 49, 0, 1, 0, 0, 0, 0, 0, '', 'Just for Safekeeping, Of Course: Normal dungeon only'),
+    (19, 0, 31497, 0, 0, 49, 0, 2, 0, 0, 0, 0, 0, '', 'Just for Safekeeping, Of Course: Heroic dungeon only'),
+    (19, 0, 31513, 0, 0, 49, 0, 1, 0, 0, 0, 0, 0, '', 'Blades of the Anointed: Normal dungeon only'),
+    (19, 0, 31515, 0, 0, 49, 0, 2, 0, 0, 0, 0, 0, '', 'Blades of the Anointed: Heroic dungeon only'),
+    (19, 0, 31514, 0, 0, 49, 0, 1, 0, 0, 0, 0, 0, '', 'Unto Dust Thou Shalt Return: Normal dungeon only'),
+    (19, 0, 31516, 0, 0, 49, 0, 2, 0, 0, 0, 0, 0, '', 'Unto Dust Thou Shalt Return: Heroic dungeon only');
+
+-- Overlapping first-blade chests previously spawned in both modes, giving
+-- the wrong quest item depending on which copy the player clicked.
+UPDATE `gameobject` SET `spawnMask` = 2 WHERE `map` = 1004 AND `id` = 214284;
+UPDATE `gameobject` SET `spawnMask` = 4 WHERE `map` = 1004 AND `id` = 214296;
+UPDATE `gameobject_loot_template` SET `Chance` = 100, `QuestRequired` = 1, `LootMode` = 2
+WHERE `Entry` = 43122 AND `Item` = 87282;
+UPDATE `gameobject_loot_template` SET `Chance` = 100, `QuestRequired` = 1, `LootMode` = 4
+WHERE `Entry` = 43126 AND `Item` = 87389;
+
+-- ============================================================================
+-- Anointed Blades cast check (merged from 2026_12_16_02)
+-- ============================================================================
+-- Check the matching active quest, instance, difficulty and Whitemane corpse
+-- before a successful cast can consume either version of the quest item.
+DELETE FROM `spell_script_names`
+WHERE `spell_id` IN (126787, 126843) AND `ScriptName` = 'spell_sc_blades_of_the_anointed';
+INSERT INTO `spell_script_names` (`spell_id`, `ScriptName`)
+VALUES
+    (126787, 'spell_sc_blades_of_the_anointed'),
+    (126843, 'spell_sc_blades_of_the_anointed');
