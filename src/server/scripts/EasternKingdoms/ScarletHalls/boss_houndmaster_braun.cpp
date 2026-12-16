@@ -1,5 +1,5 @@
 /*
-* This file is part of the Pandaria 5.4.8 Project. See THANKS file for Copyright information
+* This file is part of the Legends of Azeroth Pandaria Project. See THANKS file for Copyright information
 *
 * This program is free software; you can redistribute it and/or modify it
 * under the terms of the GNU General Public License as published by the
@@ -67,7 +67,11 @@ Creature* SelectedObedientHound(WorldObject* owner)
     std::list<Creature*> ObediendHounds;
     GetCreatureListWithEntryInGrid(ObediendHounds, owner, NPC_OBEDIEND_HOUND, 200.0f);
 
-    return Trinity::Containers::SelectRandomContainerElement(ObediendHounds);
+    ObediendHounds.remove_if([](Creature* hound)
+    {
+        return !hound->IsAlive() || !hound->HasFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE);
+    });
+    return ObediendHounds.empty() ? nullptr : Trinity::Containers::SelectRandomContainerElement(ObediendHounds);
 }
 
 class boss_houndmaster_braun : public CreatureScript
@@ -96,11 +100,23 @@ class boss_houndmaster_braun : public CreatureScript
                 events.Reset();
                 me->setRegeneratingHealth(true);
                 me->SetReactState(REACT_AGGRESSIVE);
+                me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE);
                 GetRage = false;
                 Scenario = false;
                 SudenDeath = false;
                 Phase = 0;
-                HandleDoors(true);
+                if (me->IsAlive())
+                {
+                    std::list<Creature*> hounds;
+                    GetCreatureListWithEntryInGrid(hounds, me, NPC_OBEDIEND_HOUND, 200.0f);
+                    for (Creature* hound : hounds)
+                    {
+                        if (hound->isDead())
+                            hound->Respawn();
+                        else
+                            hound->AI()->EnterEvadeMode();
+                    }
+                }
             }
 
             void JustDied(Unit* /*killer*/) override
@@ -114,7 +130,6 @@ class boss_houndmaster_braun : public CreatureScript
                 }
                 me->RemoveAllAuras();
                 HandleSendActionOnHounds(ACTION_MOVE_TO);
-                HandleDoors(true);
             }
 
             void EnterEvadeMode(EvadeReason why = EVADE_REASON_OTHER) override
@@ -126,7 +141,6 @@ class boss_houndmaster_braun : public CreatureScript
                     instance->SetData(BOSS_HOUNDMASTER_BRAUN, FAIL);
                 }
                 summons.DespawnAll();
-                HandleDoors(true);
             }
 
             void JustEngagedWith(Unit* /*who*/) override
@@ -140,26 +154,26 @@ class boss_houndmaster_braun : public CreatureScript
                 }
                 events.ScheduleEvent(EVENT_PIERCING_THROW, 7000);
                 events.ScheduleEvent(EVENT_DEATH_BLOSSOM, urand(11000, 12000));
-                HandleDoors();
-            }
-
-            void HandleDoors(bool reset = false)
-            {
-                if (instance)
-                    if (GameObject* Idoor = GetClosestGameObjectWithEntry(me, GO_COMANDER_LINDON_EXIT, 150.0f))
-                        instance->HandleGameObject(ObjectGuid::Empty, reset, Idoor);
             }
 
             void DamageTaken(Unit* /*attacker*/, uint32& damage) override
             {
-                if (HealthBelowPct(50) && !GetRage) 
+                if (Scenario)
+                {
+                    if (!SudenDeath)
+                        damage = 0;
+                    return;
+                }
+
+                if (me->HealthBelowPctDamaged(50, damage) && !GetRage)
                 { 
                     me->CastSpell(me, SPELL_BLOODY_RAGE, false); 
                     GetRage = true; 
                     Talk(TALK_DOGFAIL); 
                 }
 
-                if (HealthBelowPct(15) && !Scenario)
+                // A large hit must not skip the hound outro and its gate guards.
+                if (me->HealthBelowPctDamaged(15, damage))
                 {
                     damage = 0;
                     Scenario = true;
@@ -171,15 +185,14 @@ class boss_houndmaster_braun : public CreatureScript
                     me->SetReactState(REACT_PASSIVE);
                     me->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE);
                     me->AttackStop();
-
+                    return;
                 }
 
-                if ((Phase == 0 && HealthBelowPct(90))
-                    || (Phase == 1 && HealthBelowPct(80))
-                    || (Phase == 2 && HealthBelowPct(70))
-                    || (Phase == 3 && HealthBelowPct(60)))
+                while (Phase < 4 && me->HealthBelowPctDamaged(90 - Phase * 10, damage))
                 {
                     Phase++;
+                    if (Creature* hound = SelectedObedientHound(me))
+                        hound->AI()->DoAction(ACTION_ACTIVATE_DOG);
                 }            
             }
 
@@ -189,7 +202,8 @@ class boss_houndmaster_braun : public CreatureScript
                 GetCreatureListWithEntryInGrid(ObedientHounds, me, NPC_OBEDIEND_HOUND, 200.0f);
 
                 for (auto&& itr : ObedientHounds)
-                    itr->AI()->DoAction(actionId);
+                    if (itr->IsAlive())
+                        itr->AI()->DoAction(actionId);
             }
 
             void UpdateAI(uint32 diff) override
@@ -362,77 +376,55 @@ class npc_obediend_hound : public CreatureScript
 };
 
 // Bloody mess 114020
-class spell_bloody_mess : public SpellScriptLoader
+class spell_bloody_mess : public SpellScript
 {
-    public:
-        spell_bloody_mess() : SpellScriptLoader("spell_bloody_mess") { }
+    PrepareSpellScript(spell_bloody_mess);
 
-        class spell_bloody_mess_SpellScript : public SpellScript
+    void HandleOnHit()
+    {
+        Unit* caster = GetCaster();
+        Unit* target = GetHitUnit();
+
+        if (!caster || !target)
+            return;
+
+        std::list<Player*> PlayersInArea;
+        GetPlayerListInGrid(PlayersInArea, caster, 100.0f);
+
+        for (auto&& itr : PlayersInArea)
         {
-            PrepareSpellScript(spell_bloody_mess_SpellScript);
-
-            void HandleOnHit()
-            {
-                Unit* caster = GetCaster();
-                Unit* target = GetHitUnit();
-
-                if (!caster || !target)
-                    return;
-        
-                std::list<Player*> PlayersInArea;
-                GetPlayerListInGrid(PlayersInArea, caster, 100.0f);
-
-                for (auto&& itr : PlayersInArea)
-                {
-                    if (itr->IsInBetween(caster, target, 3.0f) && itr->GetGUID() != target->GetGUID())
-                        caster->AddAura(SPELL_BLOODY_MESS, itr);
-                }
-            }
-
-            void Register() override
-            {
-                OnHit += SpellHitFn(spell_bloody_mess_SpellScript::HandleOnHit);
-            }
-        };
-
-        SpellScript* GetSpellScript() const override
-        {
-            return new spell_bloody_mess_SpellScript();
+            if (itr->IsInBetween(caster, target, 3.0f) && itr->GetGUID() != target->GetGUID())
+                caster->AddAura(SPELL_BLOODY_MESS, itr);
         }
+    }
+
+    void Register() override
+    {
+        OnHit += SpellHitFn(spell_bloody_mess::HandleOnHit);
+    }
 };
 
 // Crushing Leap Visual 108481
-class spell_crushing_leap_visual : public SpellScriptLoader
+class spell_crushing_leap_visual_AuraScript : public AuraScript
 {
-    public:
-        spell_crushing_leap_visual() : SpellScriptLoader("spell_crushing_leap_visual") { }
+    PrepareAuraScript(spell_crushing_leap_visual_AuraScript);
 
-        class spell_crushing_leap_visual_AuraScript : public AuraScript
-        {
-            PrepareAuraScript(spell_crushing_leap_visual_AuraScript);
+    void OnApply(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        if (Unit* m_caster = GetCaster())
+            m_caster->CastSpell(m_caster, SPELL_DEATH_BLOSSOM, false);
+    }
 
-            void OnApply(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
-            {
-                if (Unit* m_caster = GetCaster())
-                    m_caster->CastSpell(m_caster, SPELL_DEATH_BLOSSOM, false);
-            }
-
-            void Register() override
-            {
-                OnEffectApply += AuraEffectApplyFn(spell_crushing_leap_visual_AuraScript::OnApply, EFFECT_0, SPELL_AURA_MOD_MELEE_HASTE_2, AURA_EFFECT_HANDLE_REAL);
-            }
-        };
-
-        AuraScript* GetAuraScript() const override
-        {
-            return new spell_crushing_leap_visual_AuraScript();
-        }
+    void Register() override
+    {
+        OnEffectApply += AuraEffectApplyFn(spell_crushing_leap_visual_AuraScript::OnApply, EFFECT_0, SPELL_AURA_MOD_MELEE_HASTE_2, AURA_EFFECT_HANDLE_REAL);
+    }
 };
 
 void AddSC_boss_houndmaster_braun()
 {
     new boss_houndmaster_braun();
-    new npc_obediend_hound(); 
-    new spell_bloody_mess();
-    new spell_crushing_leap_visual();
+    new npc_obediend_hound();
+    RegisterSpellScript(spell_bloody_mess);
+    new aura_script<spell_crushing_leap_visual_AuraScript>("spell_crushing_leap_visual");
 }

@@ -9246,6 +9246,7 @@ void Player::CastItemUseSpell(Item* item, SpellCastTargets const& targets, uint8
         Spell* spell = new Spell(this, spellInfo, TRIGGERED_NONE);
         spell->m_CastItem = item;
         spell->m_cast_count = cast_count;                   //set count of casts
+        spell->m_glyphIndex = glyphIndex;                   // glyph index
         spell->SetSpellValue(SPELLVALUE_BASE_POINT0, learning_spell_id);
         spell->prepare(&targets);
         return;
@@ -26469,7 +26470,10 @@ bool Player::HasQuestForGO(int32 goId) const
 
 void Player::UpdateForQuestWorldObjects()
 {
-    if (m_clientGUIDs.empty())
+    // Leaving an LFG group can teleport us before the group refreshes quest
+    // objects. The old visibility cache survives until AddPlayerToMap, but
+    // the client has already received SMSG_NEW_WORLD and retired those objects.
+    if (!IsInWorld() || m_clientGUIDs.empty())
         return;
 
     UpdateData udata(GetMapId());
