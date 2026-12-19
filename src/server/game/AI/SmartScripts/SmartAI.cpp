@@ -519,6 +519,9 @@ void SmartAI::MoveInLineOfSight(Unit* who)
     if (me->HasReactState(REACT_PASSIVE) || AssistPlayerInCombat(who))
         return;
 
+    if (!me->HasReactState(REACT_AGGRESSIVE))
+        return;
+
     if (!CanAIAttack(who))
         return;
 
