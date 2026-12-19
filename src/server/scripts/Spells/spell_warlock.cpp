@@ -4591,7 +4591,6 @@ void AddSC_warlock_spell_scripts()
     RegisterSpellScript(spell_warl_kil_jaedens_cunning);
     RegisterSpellScript(spell_warl_shield_of_shadow);
     RegisterSpellScript(spell_warl_flames_of_xoroth);
-    RegisterSpellScript(spell_warl_soul_link);
     RegisterSpellScript(spell_warl_decimate);
     RegisterSpellScript(spell_warl_chaos_wave);
     RegisterSpellScript(spell_warl_dark_bargain_on_absorb);

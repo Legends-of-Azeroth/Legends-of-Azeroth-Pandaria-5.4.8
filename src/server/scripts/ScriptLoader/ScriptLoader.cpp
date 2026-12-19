@@ -91,7 +91,6 @@ void AddSC_ticket_commandscript();
 void AddSC_titles_commandscript();
 void AddSC_warden_commandscript();
 void AddSC_wp_commandscript();
-void AddSC_mmaps_commandscript();
 void AddSC_ahbot_commandscript();
 
 // Battlegrounds
@@ -1135,7 +1134,6 @@ void AddCommandScripts()
     AddSC_titles_commandscript();
     AddSC_warden_commandscript();
     AddSC_wp_commandscript();
-    AddSC_mmaps_commandscript();
     AddSC_ahbot_commandscript();
 }
 
