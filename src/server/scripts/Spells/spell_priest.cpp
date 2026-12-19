@@ -3896,7 +3896,6 @@ void AddSC_priest_spell_scripts()
     RegisterSpellScript(spell_pri_shadowfiend);
     RegisterSpellScript(spell_pri_strength_of_soul);
     RegisterSpellScript(spell_pri_spirit_shell);
-    RegisterSpellScript(spell_pri_devouring_plague);
     RegisterSpellScript(spell_pri_phantasm);
     RegisterSpellScript(spell_pri_inner_fire_or_will);
     RegisterSpellScript(spell_pri_leap_of_faith);
