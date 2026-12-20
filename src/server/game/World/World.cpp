@@ -342,6 +342,13 @@ void World::AddSession_(WorldSession* s)
         }
     }
 
+    if (SessionMap::iterator iter = _offlineSessions.find(s->GetAccountId()); iter != _offlineSessions.end())
+    {
+        WorldSession* tmp = iter->second;
+        _offlineSessions.erase(iter);
+        delete tmp;
+    }
+
     m_sessions[s->GetAccountId()] = s;
 
     uint32 Sessions = GetActiveAndQueuedSessionCount();
