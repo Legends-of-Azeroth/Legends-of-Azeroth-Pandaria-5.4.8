@@ -55,7 +55,7 @@ VALUES (120202, 'spell_bombard_rimok');
 --    effect, which belongs on 123742 (TargetB=7), not on 123740.
 -- ---------------------------------------------------------------------------
 DELETE FROM `spell_script_names`
-WHERE `spell_id` = 123740
+WHERE `spell_id` IN (123740, 123742)
   AND `ScriptName` = 'spell_dark_of_night_fixate';
 INSERT INTO `spell_script_names` (`spell_id`, `ScriptName`)
 VALUES (123742, 'spell_dark_of_night_fixate');
@@ -68,25 +68,13 @@ VALUES (123742, 'spell_dark_of_night_fixate');
 --    (TARGET_UNIT_NEARBY_ENTRY). The C++ script now registers that target.
 -- ---------------------------------------------------------------------------
 DELETE FROM `spell_script_names`
-WHERE `spell_id` = 102627
+WHERE `spell_id` IN (102627, 102629)
   AND `ScriptName` = 'spell_light_wall_cosmetic';
 INSERT INTO `spell_script_names` (`spell_id`, `ScriptName`)
 VALUES (102629, 'spell_light_wall_cosmetic');
 
 -- ---------------------------------------------------------------------------
--- 7. Demonic Gateway (113828 -> 113886): rebind the green gateway.
---    113828 is Healing Touch (a heal), not the green gateway. The purple
---    gateway is 113890 (TargetA=125), the green gateway is 113886
---    (TargetA=138). The C++ script registers both destination targets.
--- ---------------------------------------------------------------------------
-DELETE FROM `spell_script_names`
-WHERE `spell_id` = 113828
-  AND `ScriptName` = 'spell_warl_demonic_gateway_summon';
-INSERT INTO `spell_script_names` (`spell_id`, `ScriptName`)
-VALUES (113886, 'spell_warl_demonic_gateway_summon');
-
--- ---------------------------------------------------------------------------
--- 8. Sap Residue (120070): remove the wrong binding.
+-- 7. Sap Residue (120070): remove the wrong binding.
 --    120070 is the triggered Script Effect with TargetB=7, while the area
 --    target filter (4 yards, keeps Jinbak) belongs on 119941 (TargetB=15).
 --    The C++ script now registers EFFECT_0 TARGET_UNIT_SRC_AREA_ENEMY.
@@ -96,7 +84,7 @@ WHERE `spell_id` = 120070
   AND `ScriptName` = 'spell_sap_residue';
 
 -- ---------------------------------------------------------------------------
--- 9. Titan Gas (116779): remove the wrong binding.
+-- 8. Titan Gas (116779): remove the wrong binding.
 --    116779 is the trigger aura chain (aura 23) with no area target. The
 --    destination filter belongs on 116803 (TargetB=7). The C++ script now
 --    registers EFFECT_0 TARGET_UNIT_SRC_AREA_ENTRY.
@@ -106,19 +94,19 @@ WHERE `spell_id` = 116779
   AND `ScriptName` = 'spell_titan_gas';
 
 -- ---------------------------------------------------------------------------
--- 10. Crossbow Xin (120124 -> 120142): rebind to the real Dart.
+-- 9. Crossbow Xin (120124 -> 120142): rebind to the real Dart.
 --     120124 is Healing Potion (TargetA=1, no area target). The crossbow's
 --     damage spell is Dart 120142 (TargetB=15). The C++ script's Validate
 --     checks SPELL_DART_DAMAGE (120142).
 -- ---------------------------------------------------------------------------
 DELETE FROM `spell_script_names`
-WHERE `spell_id` = 120124
+WHERE `spell_id` IN (120124, 120142)
   AND `ScriptName` = 'spell_crossbow_xin';
 INSERT INTO `spell_script_names` (`spell_id`, `ScriptName`)
 VALUES (120142, 'spell_crossbow_xin');
 
 -- ---------------------------------------------------------------------------
--- 11. Brawlers Guild Rain Dance (124860 -> 124864): rebind to the rain
+-- 10. Brawlers Guild Rain Dance (124860 -> 124864): rebind to the rain
 --     missile.
 --     124860 (Rain Dance) applies periodic trigger auras (aura 23) with no
 --     destination target. The rain missile 124864 (Trigger Missile) carries
@@ -126,13 +114,13 @@ VALUES (120142, 'spell_crossbow_xin');
 --     C++ script now registers only EFFECT_0.
 -- ---------------------------------------------------------------------------
 DELETE FROM `spell_script_names`
-WHERE `spell_id` = 124860
+WHERE `spell_id` IN (124860, 124864)
   AND `ScriptName` = 'spell_brawlers_guild_rain_dance';
 INSERT INTO `spell_script_names` (`spell_id`, `ScriptName`)
 VALUES (124864, 'spell_brawlers_guild_rain_dance');
 
 -- ---------------------------------------------------------------------------
--- 12. Timeless Isle Crane Wings (26013): remove the wrong binding.
+-- 11. Timeless Isle Crane Wings (26013): remove the wrong binding.
 --     26013 is Deserter, not Crane Wings. The real Crane Wings is 144385
 --     (EFFECT_0 Apply Aura: Feather Fall, aura 105). The C++ AuraScript now
 --     registers SPELL_AURA_FEATHER_FALL.
@@ -142,7 +130,7 @@ WHERE `spell_id` = 26013
   AND `ScriptName` = 'spell_timeless_isle_crane_wings';
 
 -- ---------------------------------------------------------------------------
--- 13. Ring of Frost (113724 -> 136511): rebind the AuraScript to the
+-- 12. Ring of Frost (113724 -> 136511): rebind the AuraScript to the
 --     periodic trigger aura.
 --     113724 (Ring of Frost talent) is EFFECT_0 SUMMON + EFFECT_1
 --     TRIGGER_SPELL(136511), with no aura. The AuraScript (OnEffectPeriodic
@@ -152,13 +140,13 @@ WHERE `spell_id` = 26013
 --     periodic trigger.
 -- ---------------------------------------------------------------------------
 DELETE FROM `spell_script_names`
-WHERE `spell_id` = 113724
+WHERE `spell_id` IN (113724, 136511)
   AND `ScriptName` = 'spell_mage_ring_of_frost';
 INSERT INTO `spell_script_names` (`spell_id`, `ScriptName`)
 VALUES (136511, 'spell_mage_ring_of_frost');
 
 -- ---------------------------------------------------------------------------
--- 14. Strikes of Opportunity (76858 -> 76838): rebind the AuraScript to the
+-- 13. Strikes of Opportunity (76858 -> 76838): rebind the AuraScript to the
 --     talent aura.
 --     76858 (Opportunity Strike) is the triggered damage spell
 --     (Normalized Weapon Damage + Weapon %), with no aura. The AuraScript
@@ -167,13 +155,13 @@ VALUES (136511, 'spell_mage_ring_of_frost');
 --     Dummy, aura 4). TC434 binds the same script to 76838.
 -- ---------------------------------------------------------------------------
 DELETE FROM `spell_script_names`
-WHERE `spell_id` = 76858
+WHERE `spell_id` IN (76858, 76838)
   AND `ScriptName` = 'spell_warr_strikes_of_opportunity';
 INSERT INTO `spell_script_names` (`spell_id`, `ScriptName`)
 VALUES (76838, 'spell_warr_strikes_of_opportunity');
 
 -- ---------------------------------------------------------------------------
--- 15. Deterrence (110617 / 110618 / 67801): split the AuraScript into a
+-- 14. Deterrence (110617 / 110618 / 67801): split the AuraScript into a
 --     druid melee version and a hunter ranged version.
 --     110617 (Druid Deterrence) carries EFFECT_0 Apply Aura: Mod Attacker
 --     Melee Hit Chance (aura 184). 110618 / 67801 (Hunter Deterrence) carry
@@ -185,7 +173,7 @@ VALUES (76838, 'spell_warr_strikes_of_opportunity');
 -- ---------------------------------------------------------------------------
 DELETE FROM `spell_script_names`
 WHERE `spell_id` IN (110617, 110618, 67801)
-  AND `ScriptName` = 'spell_hunt_deterrence';
+  AND `ScriptName` IN ('spell_hunt_deterrence', 'spell_dru_deterrence');
 INSERT INTO `spell_script_names` (`spell_id`, `ScriptName`)
 VALUES (110617, 'spell_dru_deterrence'),
        (110618, 'spell_hunt_deterrence'),
