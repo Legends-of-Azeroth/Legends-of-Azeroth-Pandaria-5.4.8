@@ -3545,7 +3545,7 @@ class spell_warl_demonic_gateway : public SpellScript
     }
 };
 
-// 113890 - Demonic Gateway (purple), 113886 - Demonic Gateway (green)
+// 113890 - Demonic Gateway (purple)
 class spell_warl_demonic_gateway_summon : public SpellScript
 {
     PrepareSpellScript(spell_warl_demonic_gateway_summon);
@@ -3554,6 +3554,17 @@ class spell_warl_demonic_gateway_summon : public SpellScript
     {
         dest.Relocate(*GetCaster());
     }
+
+    void Register() override
+    {
+        OnDestinationTargetSelect += SpellDestinationTargetSelectFn(spell_warl_demonic_gateway_summon::SelectDestPurple, EFFECT_0, TARGET_UNK_125);
+    }
+};
+
+// 113886 - Demonic Gateway (green)
+class spell_warl_demonic_gateway_summon_green : public SpellScript
+{
+    PrepareSpellScript(spell_warl_demonic_gateway_summon_green);
 
     void SelectDestGreen(SpellDestination& dest)
     {
@@ -3564,8 +3575,7 @@ class spell_warl_demonic_gateway_summon : public SpellScript
 
     void Register() override
     {
-        OnDestinationTargetSelect += SpellDestinationTargetSelectFn(spell_warl_demonic_gateway_summon::SelectDestPurple, EFFECT_0, TARGET_UNK_125);
-        OnDestinationTargetSelect += SpellDestinationTargetSelectFn(spell_warl_demonic_gateway_summon::SelectDestGreen,  EFFECT_0, TARGET_UNK_138);
+        OnDestinationTargetSelect += SpellDestinationTargetSelectFn(spell_warl_demonic_gateway_summon_green::SelectDestGreen, EFFECT_0, TARGET_UNK_138);
     }
 };
 
@@ -4685,6 +4695,7 @@ void AddSC_warlock_spell_scripts()
     RegisterSpellScript(spell_warl_hand_of_guldan_glyphed);
     RegisterSpellScript(spell_warl_demonic_gateway);
     RegisterSpellScript(spell_warl_demonic_gateway_summon);
+    RegisterSpellScript(spell_warl_demonic_gateway_summon_green);
     RegisterSpellScript(spell_warl_demonic_gateway_aura);
     RegisterCreatureAI(npc_demonic_gateway);
     RegisterSpellScript(spell_warl_drain_life);
