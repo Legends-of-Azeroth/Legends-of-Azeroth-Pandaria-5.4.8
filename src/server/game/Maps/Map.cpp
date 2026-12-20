@@ -34,6 +34,7 @@
 #include "MMapFactory.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
+#include "OutdoorPvPMgr.h"
 #include "Pet.h"
 #include "PoolMgr.h"
 #include "ScriptMgr.h"
@@ -66,6 +67,8 @@ Intensity(0.0f) { }
 Map::~Map()
 {
     sBattlePetSpawnMgr->DepopulateMap(i_mapEntry->MapID);
+
+    sOutdoorPvPMgr->DestroyOutdoorPvPForMap(this);
 
     sScriptMgr->OnDestroyMap(this);
 
@@ -270,6 +273,8 @@ i_scriptLock(false), _defaultLight(sDBCManager.GetDefaultMapLight(id))
     _weatherUpdateTimer.SetInterval(time_t(1 * IN_MILLISECONDS));
 
     _poolData = sPoolMgr->InitPoolsForMap(this);
+
+    sOutdoorPvPMgr->CreateOutdoorPvPForMap(this);
 
     sScriptMgr->OnCreateMap(this);
 }
