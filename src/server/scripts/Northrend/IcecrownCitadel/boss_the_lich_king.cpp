@@ -1031,17 +1031,31 @@ class boss_the_lich_king : public CreatureScript
                 }
             }
 
-            void SpellHit(WorldObject* /*caster*/, SpellInfo const* spell) override
+            void SpellHit(Unit* /*caster*/, SpellInfo const* spell) override
             {
                 if (spell->Id == SPELL_HARVESTED_SOUL && me->IsInCombat() && !IsHeroic())
                     Talk(SAY_LK_FROSTMOURNE_KILL);
+            }
 
-                if (spell->Id == SPELL_REMORSELESS_WINTER_1 || spell->Id == SPELL_REMORSELESS_WINTER_2)
-                {
-                    me->GetMap()->SetZoneOverrideLight(AREA_ICECROWN_CITADEL, LIGHT_DEFAULT, LIGHT_SNOWSTORM, 5s);
-                    me->GetMap()->SetZoneWeather(AREA_ICECROWN_CITADEL, WEATHER_STATE_LIGHT_SNOW, 0.5f);
-                    summons.DespawnEntry(39137 /* Shadow Trap */);
-                }
+            void SpellHitTarget(Unit* /*target*/, SpellInfo const* spell) override
+            {
+                //switch (spell->Id)
+                //{
+                //case SPELL_PAIN_AND_SUFFERING:
+                //case 73788 /* Pain and Suffering */:
+                //case 73789 /* Pain and Suffering */:
+                //case 73790 /* Pain and Suffering */:
+                //    events.RescheduleEvent(EVENT_PAIN_AND_SUFFERING, 700U, 0, PHASE_TRANSITION);
+                //    break;
+                //default:
+                    if (spell->Id == SPELL_REMORSELESS_WINTER_1 || spell->Id == SPELL_REMORSELESS_WINTER_2)
+                    {
+                        me->GetMap()->SetZoneOverrideLight(AREA_ICECROWN_CITADEL, LIGHT_DEFAULT, LIGHT_SNOWSTORM, 5s);
+                        me->GetMap()->SetZoneWeather(AREA_ICECROWN_CITADEL, WEATHER_STATE_LIGHT_SNOW, 0.5f);
+                        summons.DespawnEntry(39137 /* Shadow Trap */);
+                    }
+                //    break;
+                //}
             }
 
             void MovementInform(uint32 type, uint32 pointId) override
@@ -1274,7 +1288,7 @@ class boss_the_lich_king : public CreatureScript
                             Talk(SAY_LK_SUMMON_VALKYR);
                             DoCastAOE(SPELL_SUMMON_VALKYR);
                             events.ScheduleEvent(EVENT_SUMMON_VALKYR, urand(45000, 50000), 0, PHASE_TWO);
-                            if (events.GetTimeUntilEvent(EVENT_DEFILE) < Milliseconds(IsHeroic() ? 6000 : 3000)) // Valkyrs in heroic are delayed by 1/2/3 seconds, so we compensate for that
+                            if (events.GetTimeUntilEvent(EVENT_DEFILE) < (IsHeroic() ? 6000u : 3000u)) // Valkyrs in heroic are delayed by 1/2/3 seconds, so we compensate for that
                                 events.RescheduleEvent(EVENT_DEFILE, (IsHeroic() ? 6000 : 3000), 0, PHASE_TWO_THREE);
                             break;
                         case EVENT_START_ATTACK:
@@ -1516,7 +1530,24 @@ class npc_tirion_fordring_tft : public CreatureScript
     public:
         npc_tirion_fordring_tft() : CreatureScript("npc_tirion_fordring_tft") { }
 
-    
+        bool OnGossipHello(Player* player, Creature* creature) override
+        {
+            if (!player || !creature)
+                return true;
+
+            uint32 gossipMenuId = player->GetDefaultGossipMenuForSource(creature);
+            uint32 gossipTextId = player->GetGossipTextId(gossipMenuId, creature);
+            bool checkLeader = player->GetGroup() ? player->GetGroup()->IsLeader(player->GetGUID()) : true;
+
+            if (checkLeader || player->IsGameMaster())
+                if (InstanceScript* instance = creature->GetInstanceScript())
+                    if (instance->CheckRequiredBosses(DATA_THE_LICH_KING) && instance->GetBossState(DATA_THE_LICH_KING) != IN_PROGRESS && instance->GetBossState(DATA_THE_LICH_KING) != DONE)
+                        player->ADD_GOSSIP_ITEM_DB(gossipMenuId, 0, gossipMenuId, 0);
+
+            player->PlayerTalkClass->GetGossipMenu().SetMenuId(gossipMenuId);
+            player->SEND_GOSSIP_MENU(gossipTextId, creature->GetGUID());
+            return true;
+        }
 
         struct npc_tirion_fordringAI : public ScriptedAI
         {
@@ -1565,7 +1596,7 @@ class npc_tirion_fordring_tft : public CreatureScript
                 }
             }
 
-            void SpellHit(WorldObject* /*caster*/, SpellInfo const* spell) override
+            void SpellHit(Unit* /*caster*/, SpellInfo const* spell) override
             {
                 if (spell->Id == SPELL_ICE_LOCK)
                     me->SetFacingTo(3.085098f);
@@ -1654,35 +1685,12 @@ class npc_tirion_fordring_tft : public CreatureScript
         private:
             EventMap _events;
             InstanceScript* _instance;
-        
-            bool OnGossipHello(Player* player) override
-            {
-
-                        if (!player || !me)
-                            return true;
-
-                        uint32 gossipMenuId = player->GetDefaultGossipMenuForSource(me);
-                        uint32 gossipTextId = player->GetGossipTextId(gossipMenuId, me);
-                        bool checkLeader = player->GetGroup() ? player->GetGroup()->IsLeader(player->GetGUID()) : true;
-
-                        if (checkLeader || player->IsGameMaster())
-                            if (InstanceScript* instance = me->GetInstanceScript())
-                                if (instance->CheckRequiredBosses(DATA_THE_LICH_KING) && instance->GetBossState(DATA_THE_LICH_KING) != IN_PROGRESS && instance->GetBossState(DATA_THE_LICH_KING) != DONE)
-                                    player->ADD_GOSSIP_ITEM_DB(gossipMenuId, 0, gossipMenuId, 0);
-
-                        player->PlayerTalkClass->GetGossipMenu().SetMenuId(gossipMenuId);
-                        player->SEND_GOSSIP_MENU(gossipTextId, me->GetGUID());
-                        return true;
-        
-            }
         };
 
         CreatureAI* GetAI(Creature* creature) const override
         {
             return GetIcecrownCitadelAI<npc_tirion_fordringAI>(creature);
         }
-
-
 };
 
 class npc_shambling_horror_icc : public CreatureScript

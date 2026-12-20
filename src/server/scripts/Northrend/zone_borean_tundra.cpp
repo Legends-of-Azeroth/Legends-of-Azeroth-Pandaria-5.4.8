@@ -76,7 +76,7 @@ public:
             casterGuid = ObjectGuid::Empty;
         }
 
-        void SpellHit(WorldObject* caster, const SpellInfo* spell) override
+        void SpellHit(Unit* caster, const SpellInfo* spell) override
         {
             if (phase || spell->Id != SPELL_SET_CART)
                 return;
@@ -220,47 +220,30 @@ class npc_keristrasza : public CreatureScript
 public:
     npc_keristrasza() : CreatureScript("npc_keristrasza") { }
 
-    
+    bool OnGossipHello(Player* player, Creature* creature) override
+    {
+        if (creature->IsQuestGiver())
+            player->PrepareQuestMenu(creature->GetGUID());
 
+        if (player->GetQuestStatus(11957) == QUEST_STATUS_INCOMPLETE)
+            player->ADD_GOSSIP_ITEM(GOSSIP_ICON_CHAT, GOSSIP_HELLO_KERI, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 1);
 
-        struct npc_keristraszaAI : public ScriptedAI
+        player->SEND_GOSSIP_MENU(player->GetGossipTextId(creature), creature->GetGUID());
+
+        return true;
+    }
+
+    bool OnGossipSelect(Player* player, Creature* /*creature*/, uint32 /*sender*/, uint32 action) override
+    {
+        player->PlayerTalkClass->ClearMenus();
+        if (action == GOSSIP_ACTION_INFO_DEF + 1)
         {
-            npc_keristraszaAI(Creature* creature) : ScriptedAI(creature) { }
-
-            bool OnGossipHello(Player* player) override
-            {
-
-            if (me->IsQuestGiver())
-                player->PrepareQuestMenu(me->GetGUID());
-
-            if (player->GetQuestStatus(11957) == QUEST_STATUS_INCOMPLETE)
-                player->ADD_GOSSIP_ITEM(GOSSIP_ICON_CHAT, GOSSIP_HELLO_KERI, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 1);
-
-            player->SEND_GOSSIP_MENU(player->GetGossipTextId(me), me->GetGUID());
-
-            return true;
-    
-            }
-        
-            bool OnGossipSelect(Player* player, uint32 sender, uint32 action) override
-            {
-
-                    player->PlayerTalkClass->ClearMenus();
-                    if (action == GOSSIP_ACTION_INFO_DEF + 1)
-                    {
-                        player->CLOSE_GOSSIP_MENU();
-                        player->CastSpell(player, SPELL_TELEPORT_TO_SARAGOSA, true);
-                    }
-
-                    return true;
-    
-            }
-};
-
-        CreatureAI* GetAI(Creature* creature) const override
-        {
-            return new npc_keristraszaAI(creature);
+            player->CLOSE_GOSSIP_MENU();
+            player->CastSpell(player, SPELL_TELEPORT_TO_SARAGOSA, true);
         }
+
+        return true;
+    }
 };
 
 /*######
@@ -283,49 +266,32 @@ class npc_corastrasza : public CreatureScript
 public:
     npc_corastrasza() : CreatureScript("npc_corastrasza") { }
 
-    
+    bool OnGossipHello(Player* player, Creature* creature) override
+    {
+        if (creature->IsQuestGiver())
+            player->PrepareQuestMenu(creature->GetGUID());
 
+        if (player->GetQuestStatus(QUEST_ACES_HIGH) == QUEST_STATUS_INCOMPLETE || player->GetQuestStatus(QUEST_ACES_HIGH_DAILY) == QUEST_STATUS_INCOMPLETE) //It's the same dragon for both quests.
+            player->ADD_GOSSIP_ITEM(GOSSIP_ICON_CHAT, GOSSIP_ITEM_C_1, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF+1);
 
-        struct npc_corastraszaAI : public ScriptedAI
+        player->SEND_GOSSIP_MENU(player->GetGossipTextId(creature), creature->GetGUID());
+        return true;
+    }
+
+    bool OnGossipSelect(Player* player, Creature* /*creature*/, uint32 /*sender*/, uint32 action) override
+    {
+        player->PlayerTalkClass->ClearMenus();
+        if (action == GOSSIP_ACTION_INFO_DEF+1)
         {
-            npc_corastraszaAI(Creature* creature) : ScriptedAI(creature) { }
+            player->CLOSE_GOSSIP_MENU();
 
-            bool OnGossipHello(Player* player) override
-            {
+            player->CastSpell(player, SPELL_SUMMON_WYRMREST_SKYTALON, true);
+            player->CastSpell(player, SPELL_WYRMREST_SKYTALON_RIDE_PERIODIC, true);
 
-            if (me->IsQuestGiver())
-                player->PrepareQuestMenu(me->GetGUID());
-
-            if (player->GetQuestStatus(QUEST_ACES_HIGH) == QUEST_STATUS_INCOMPLETE || player->GetQuestStatus(QUEST_ACES_HIGH_DAILY) == QUEST_STATUS_INCOMPLETE) //It's the same dragon for both quests.
-                player->ADD_GOSSIP_ITEM(GOSSIP_ICON_CHAT, GOSSIP_ITEM_C_1, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF+1);
-
-            player->SEND_GOSSIP_MENU(player->GetGossipTextId(me), me->GetGUID());
-            return true;
-    
-            }
-        
-            bool OnGossipSelect(Player* player, uint32 sender, uint32 action) override
-            {
-
-                    player->PlayerTalkClass->ClearMenus();
-                    if (action == GOSSIP_ACTION_INFO_DEF+1)
-                    {
-                        player->CLOSE_GOSSIP_MENU();
-
-                        player->CastSpell(player, SPELL_SUMMON_WYRMREST_SKYTALON, true);
-                        player->CastSpell(player, SPELL_WYRMREST_SKYTALON_RIDE_PERIODIC, true);
-
-                    }
-
-                    return true;
-    
-            }
-};
-
-        CreatureAI* GetAI(Creature* creature) const override
-        {
-            return new npc_corastraszaAI(creature);
         }
+
+        return true;
+    }
 };
 
 /*######
@@ -346,45 +312,28 @@ class npc_iruk : public CreatureScript
 public:
     npc_iruk() : CreatureScript("npc_iruk") { }
 
-    
+    bool OnGossipHello(Player* player, Creature* creature) override
+    {
+        if (player->GetQuestStatus(QUEST_SPIRITS_WATCH_OVER_US) == QUEST_STATUS_INCOMPLETE)
+            player->ADD_GOSSIP_ITEM(GOSSIP_ICON_CHAT, GOSSIP_ITEM_I, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF+1);
 
+        player->PlayerTalkClass->SendGossipMenu(GOSSIP_TEXT_I, creature->GetGUID());
+        return true;
+    }
 
-        struct npc_irukAI : public ScriptedAI
+    bool OnGossipSelect(Player* player, Creature* /*creature*/, uint32 /*sender*/, uint32 action) override
+    {
+        player->PlayerTalkClass->ClearMenus();
+        switch (action)
         {
-            npc_irukAI(Creature* creature) : ScriptedAI(creature) { }
+            case GOSSIP_ACTION_INFO_DEF+1:
+                player->CastSpell(player, SPELL_CREATURE_TOTEM_OF_ISSLIRUK, true);
+                player->CLOSE_GOSSIP_MENU();
+                break;
 
-            bool OnGossipHello(Player* player) override
-            {
-
-            if (player->GetQuestStatus(QUEST_SPIRITS_WATCH_OVER_US) == QUEST_STATUS_INCOMPLETE)
-                player->ADD_GOSSIP_ITEM(GOSSIP_ICON_CHAT, GOSSIP_ITEM_I, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF+1);
-
-            player->PlayerTalkClass->SendGossipMenu(GOSSIP_TEXT_I, me->GetGUID());
-            return true;
-    
-            }
-        
-            bool OnGossipSelect(Player* player, uint32 sender, uint32 action) override
-            {
-
-                    player->PlayerTalkClass->ClearMenus();
-                    switch (action)
-                    {
-                        case GOSSIP_ACTION_INFO_DEF+1:
-                            player->CastSpell(player, SPELL_CREATURE_TOTEM_OF_ISSLIRUK, true);
-                            player->CLOSE_GOSSIP_MENU();
-                            break;
-
-                    }
-                    return true;
-    
-            }
-};
-
-        CreatureAI* GetAI(Creature* creature) const override
-        {
-            return new npc_irukAI(creature);
         }
+        return true;
+    }
 };
 
 /*######
@@ -720,9 +669,9 @@ class npc_lurgglbr : public CreatureScript
 public:
     npc_lurgglbr() : CreatureScript("npc_lurgglbr") { }
 
-    struct npc_lurgglbrAI : public EscortAI
+    struct npc_lurgglbrAI : public npc_escortAI
     {
-        npc_lurgglbrAI(Creature* creature) : EscortAI(creature){ }
+        npc_lurgglbrAI(Creature* creature) : npc_escortAI(creature){ }
 
         uint32 IntroTimer;
         uint32 IntroPhase;
@@ -736,7 +685,7 @@ public:
             }
         }
 
-        void WaypointReached(uint32 waypointId, uint32 pathId) override
+        void WaypointReached(uint32 waypointId) override
         {
             switch (waypointId)
             {
@@ -807,50 +756,47 @@ public:
                     }
                 } else IntroTimer -= diff;
             }
-            EscortAI::UpdateAI(diff);
+            npc_escortAI::UpdateAI(diff);
 
             if (!UpdateVictim())
                 return;
         }
-                void OnQuestAccept(Player* player, Quest const* quest) override
-            {
-
-            if (quest->GetQuestId() == QUEST_ESCAPE_WINTERFIN_CAVERNS)
-            {
-                if (GameObject* go = me->FindNearestGameObject(GO_CAGE, 5.0f))
-                {
-                    go->SetRespawnTime(0);
-                    go->SetGoType(GAMEOBJECT_TYPE_BUTTON);
-                    go->UseDoorOrButton(20);
-                }
-
-                if (EscortAI* pEscortAI = this)
-                    pEscortAI->Start(true, player->GetGUID());
-
-                switch (player->GetTeam())
-                {
-                    case ALLIANCE:
-                        me->SetFaction(FACTION_ESCORTEE_A);
-                        break;
-                    default:
-                    case HORDE:
-                        me->SetFaction(FACTION_ESCORTEE_H);
-                        break;
-                }
-
-                return;
-            }
-            return;
-    
-            }
-        };
+    };
 
     CreatureAI* GetAI(Creature* creature) const override
     {
         return new npc_lurgglbrAI(creature);
     }
 
-    
+    bool OnQuestAccept(Player* player, Creature* creature, Quest const* quest) override
+    {
+        if (quest->GetQuestId() == QUEST_ESCAPE_WINTERFIN_CAVERNS)
+        {
+            if (GameObject* go = creature->FindNearestGameObject(GO_CAGE, 5.0f))
+            {
+                go->SetRespawnTime(0);
+                go->SetGoType(GAMEOBJECT_TYPE_BUTTON);
+                go->UseDoorOrButton(20);
+            }
+
+            if (npc_escortAI* pEscortAI = CAST_AI(npc_lurgglbr::npc_lurgglbrAI, creature->AI()))
+                pEscortAI->Start(true, false, player->GetGUID());
+
+            switch (player->GetTeam())
+            {
+                case ALLIANCE:
+                    creature->SetFaction(FACTION_ESCORTEE_A);
+                    break;
+                default:
+                case HORDE:
+                    creature->SetFaction(FACTION_ESCORTEE_H);
+                    break;
+            }
+
+            return true;
+        }
+        return false;
+    }
 };
 
 /*######
@@ -896,7 +842,7 @@ public:
                 AttackStart(who);
         }
 
-        void SpellHit(WorldObject* caster, const SpellInfo* spell) override
+        void SpellHit(Unit* caster, const SpellInfo* spell) override
         {
             if (spell->Id == SPELL_DRAKE_HARPOON && caster->GetTypeId() == TYPEID_PLAYER)
             {
@@ -1017,9 +963,9 @@ class npc_thassarian : public CreatureScript
 public:
     npc_thassarian() : CreatureScript("npc_thassarian") { }
 
-    struct npc_thassarianAI : public EscortAI
+    struct npc_thassarianAI : public npc_escortAI
     {
-        npc_thassarianAI(Creature* creature) : EscortAI(creature) { }
+        npc_thassarianAI(Creature* creature) : npc_escortAI(creature) { }
 
         ObjectGuid arthasGUID;
         ObjectGuid talbotGUID;
@@ -1053,7 +999,7 @@ public:
             phaseTimer = 0;
         }
 
-        void WaypointReached(uint32 waypointId, uint32 pathId) override
+        void WaypointReached(uint32 waypointId) override
         {
             Player* player = GetPlayerForEscort();
             if (!player)
@@ -1088,7 +1034,7 @@ public:
 
         void UpdateAI(uint32 uiDiff) override
         {
-            EscortAI::UpdateAI(uiDiff);
+            npc_escortAI::UpdateAI(uiDiff);
 
             if (arthasInPosition && talbotInPosition)
             {
@@ -1278,40 +1224,33 @@ public:
             if (Creature* arthas = me->GetCreature(*me, arthasGUID))
                 arthas->RemoveFromWorld();
         }
-                bool OnGossipHello(Player* player) override
-            {
+    };
 
-            if (me->IsQuestGiver())
-                player->PrepareQuestMenu(me->GetGUID());
+    bool OnGossipHello(Player* player, Creature* creature) override
+    {
+        if (creature->IsQuestGiver())
+            player->PrepareQuestMenu(creature->GetGUID());
 
-            if (player->GetQuestStatus(QUEST_LAST_RITES) == QUEST_STATUS_INCOMPLETE && me->GetAreaId() == 4128)
-                player->ADD_GOSSIP_ITEM(GOSSIP_ICON_CHAT, GOSSIP_ITEM_T, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF+1);
+        if (player->GetQuestStatus(QUEST_LAST_RITES) == QUEST_STATUS_INCOMPLETE && creature->GetAreaId() == 4128)
+            player->ADD_GOSSIP_ITEM(GOSSIP_ICON_CHAT, GOSSIP_ITEM_T, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF+1);
 
-            player->SEND_GOSSIP_MENU(player->GetGossipTextId(me), me->GetGUID());
+        player->SEND_GOSSIP_MENU(player->GetGossipTextId(creature), creature->GetGUID());
 
-            return true;
-    
-            }
-        
-            bool OnGossipSelect(Player* player, uint32 sender, uint32 action) override
-            {
+        return true;
+    }
 
-                    player->PlayerTalkClass->ClearMenus();
-                    switch (action)
-                    {
-                        case GOSSIP_ACTION_INFO_DEF+1:
-                            CAST_AI(EscortAI, (me->AI()))->Start(true, player->GetGUID());
-                            CAST_AI(EscortAI, (me->AI()))->SetMaxPlayerDistance(200.0f);
-                            break;
-                    }
-                    return true;
-    
-            }
-};
-
-    
-
-
+    bool OnGossipSelect(Player* player, Creature* creature, uint32 /*sender*/, uint32 action) override
+    {
+        player->PlayerTalkClass->ClearMenus();
+        switch (action)
+        {
+            case GOSSIP_ACTION_INFO_DEF+1:
+                CAST_AI(npc_escortAI, (creature->AI()))->Start(true, false, player->GetGUID());
+                CAST_AI(npc_escortAI, (creature->AI()))->SetMaxPlayerDistance(200.0f);
+                break;
+        }
+        return true;
+    }
 
     CreatureAI* GetAI(Creature* creature) const override
     {
@@ -1670,7 +1609,7 @@ public:
                 AttackStart(who);
         }
 
-        void SpellHit(WorldObject* pCaster, const SpellInfo* pSpell) override
+        void SpellHit(Unit* pCaster, const SpellInfo* pSpell) override
         {
             if (pSpell->Id == SPELL_ARCANE_CHAINS && pCaster->GetTypeId() == TYPEID_PLAYER && !HealthAbovePct(50) && !bEnslaved)
             {
@@ -1773,7 +1712,7 @@ public:
         {
         }
 
-        void SpellHit(WorldObject* unit, const SpellInfo* spell) override
+        void SpellHit(Unit* unit, const SpellInfo* spell) override
         {
             if (spell->Id == SPELL_NEURAL_NEEDLE && unit->GetTypeId() == TYPEID_PLAYER)
             {
@@ -1844,11 +1783,29 @@ class npc_mootoo_the_younger : public CreatureScript
 public:
     npc_mootoo_the_younger() : CreatureScript("npc_mootoo_the_younger") { }
 
-    
-
-    struct npc_mootoo_the_youngerAI : public EscortAI
+    bool OnQuestAccept(Player* player, Creature* creature, Quest const* quest) override
     {
-        npc_mootoo_the_youngerAI(Creature* creature) : EscortAI(creature) { }
+        if (quest->GetQuestId() == QUEST_ESCAPING_THE_MIST)
+        {
+            switch (player->GetTeam())
+            {
+            case ALLIANCE:
+                creature->SetFaction(FACTION_ESCORTEE_A);
+                break;
+            case HORDE:
+                creature->SetFaction(FACTION_ESCORTEE_H);
+                break;
+            }
+            creature->SetStandState(UNIT_STAND_STATE_STAND);
+            creature->AI()->Talk(SAY_1);
+            CAST_AI(npc_escortAI, (creature->AI()))->Start(true, false, player->GetGUID());
+        }
+        return true;
+    }
+
+    struct npc_mootoo_the_youngerAI : public npc_escortAI
+    {
+        npc_mootoo_the_youngerAI(Creature* creature) : npc_escortAI(creature) { }
 
         void Reset() override
         {
@@ -1861,7 +1818,7 @@ public:
                 player->FailQuest(QUEST_ESCAPING_THE_MIST);
         }
 
-        void WaypointReached(uint32 waypointId, uint32 pathId) override
+        void WaypointReached(uint32 waypointId) override
         {
             Player* player = GetPlayerForEscort();
             if (!player)
@@ -1890,28 +1847,7 @@ public:
                     break;
             }
         }
-                void OnQuestAccept(Player* player, Quest const* quest) override
-            {
-
-            if (quest->GetQuestId() == QUEST_ESCAPING_THE_MIST)
-            {
-                switch (player->GetTeam())
-                {
-                case ALLIANCE:
-                    me->SetFaction(FACTION_ESCORTEE_A);
-                    break;
-                case HORDE:
-                    me->SetFaction(FACTION_ESCORTEE_H);
-                    break;
-                }
-                me->SetStandState(UNIT_STAND_STATE_STAND);
-                Talk(SAY_1);
-                this->Start(true, player->GetGUID());
-            }
-            return;
-    
-            }
-        };
+    };
 
     CreatureAI* GetAI(Creature* creature) const override
     {
@@ -1937,11 +1873,20 @@ class npc_bonker_togglevolt : public CreatureScript
 public:
     npc_bonker_togglevolt() : CreatureScript("npc_bonker_togglevolt") { }
 
-    
-
-    struct npc_bonker_togglevoltAI : public EscortAI
+    bool OnQuestAccept(Player* player, Creature* creature, Quest const* quest) override
     {
-        npc_bonker_togglevoltAI(Creature* creature) : EscortAI(creature) { }
+        if (quest->GetQuestId() == QUEST_GET_ME_OUTA_HERE)
+        {
+            creature->SetStandState(UNIT_STAND_STATE_STAND);
+            creature->AI()->Talk(SAY_BONKER_2, player);
+            CAST_AI(npc_escortAI, (creature->AI()))->Start(true, true, player->GetGUID());
+        }
+        return true;
+    }
+
+    struct npc_bonker_togglevoltAI : public npc_escortAI
+    {
+        npc_bonker_togglevoltAI(Creature* creature) : npc_escortAI(creature) { }
         uint32 Bonker_agro;
 
         void Reset() override
@@ -1970,7 +1915,7 @@ public:
             else Bonker_agro=0;
         }
 
-        void WaypointReached(uint32 waypointId, uint32 pathId) override
+        void WaypointReached(uint32 waypointId) override
         {
             Player* player = GetPlayerForEscort();
             if (!player)
@@ -1983,19 +1928,7 @@ public:
                     break;
             }
         }
-                void OnQuestAccept(Player* player, Quest const* quest) override
-            {
-
-            if (quest->GetQuestId() == QUEST_GET_ME_OUTA_HERE)
-            {
-                me->SetStandState(UNIT_STAND_STATE_STAND);
-                Talk(SAY_BONKER_2, player);
-                this->SetRun(true); this->Start(true, player->GetGUID());
-            }
-            return;
-    
-            }
-        };
+    };
 
     CreatureAI* GetAI(Creature* creature) const override
     {

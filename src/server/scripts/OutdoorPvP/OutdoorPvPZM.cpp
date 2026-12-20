@@ -1,5 +1,5 @@
 /*
-* This file is part of the Legends of Azeroth Pandaria Project. See THANKS file for Copyright information
+* This file is part of the Pandaria 5.4.8 Project. See THANKS file for Copyright information
 *
 * This program is free software; you can redistribute it and/or modify it
 * under the terms of the GNU General Public License as published by the
@@ -130,32 +130,31 @@ void OPvPCapturePointZM_Beacon::SendChangePhase()
     SendUpdateWorldState(ZMBeaconInfo[m_TowerType].slider_n, m_neutralValuePct);
 }
 
-void OutdoorPvPZM::Update(uint32 diff)
+bool OutdoorPvPZM::Update(uint32 diff)
 {
-    uint32 oldA = m_AllianceTowersControlled;
-    uint32 oldH = m_HordeTowersControlled;
-    OutdoorPvP::Update(diff);
-    if (m_AllianceTowersControlled != oldA || m_HordeTowersControlled != oldH)
+    bool changed = OutdoorPvP::Update(diff);
+    if (changed)
     {
         if (m_AllianceTowersControlled == ZM_NUM_BEACONS)
-            static_cast<OPvPCapturePointZM_GraveYard*>(GetCapturePoint(0))->SetBeaconState(ALLIANCE);
+            m_GraveYard->SetBeaconState(ALLIANCE);
         else if (m_HordeTowersControlled == ZM_NUM_BEACONS)
-            static_cast<OPvPCapturePointZM_GraveYard*>(GetCapturePoint(0))->SetBeaconState(HORDE);
+            m_GraveYard->SetBeaconState(HORDE);
         else
-            static_cast<OPvPCapturePointZM_GraveYard*>(GetCapturePoint(0))->SetBeaconState(0);
+            m_GraveYard->SetBeaconState(0);
     }
+    return changed;
 }
 
 void OutdoorPvPZM::HandlePlayerEnterZone(Player* player, uint32 zone)
 {
     if (player->GetTeam() == ALLIANCE)
     {
-        if (static_cast<OPvPCapturePointZM_GraveYard*>(GetCapturePoint(0))->GetGraveYardState() & ZM_GRAVEYARD_A)
+        if (m_GraveYard->GetGraveYardState() & ZM_GRAVEYARD_A)
             player->CastSpell(player, ZM_CAPTURE_BUFF, true);
     }
     else
     {
-        if (static_cast<OPvPCapturePointZM_GraveYard*>(GetCapturePoint(0))->GetGraveYardState() & ZM_GRAVEYARD_H)
+        if (m_GraveYard->GetGraveYardState() & ZM_GRAVEYARD_H)
             player->CastSpell(player, ZM_CAPTURE_BUFF, true);
     }
     OutdoorPvP::HandlePlayerEnterZone(player, zone);
@@ -171,9 +170,10 @@ void OutdoorPvPZM::HandlePlayerLeaveZone(Player* player, uint32 zone)
     OutdoorPvP::HandlePlayerLeaveZone(player, zone);
 }
 
-OutdoorPvPZM::OutdoorPvPZM(Map* map) : OutdoorPvP(map)
+OutdoorPvPZM::OutdoorPvPZM()
 {
     m_TypeId = OUTDOOR_PVP_ZM;
+    m_GraveYard = NULL;
     m_AllianceTowersControlled = 0;
     m_HordeTowersControlled = 0;
 }
@@ -187,9 +187,10 @@ bool OutdoorPvPZM::SetupOutdoorPvP()
     for (uint8 i = 0; i < OutdoorPvPZMBuffZonesNum; ++i)
         RegisterZone(OutdoorPvPZMBuffZones[i]);
 
-    AddCapturePoint(std::make_unique<OPvPCapturePointZM_Beacon>(this, ZM_BEACON_WEST));
-    AddCapturePoint(std::make_unique<OPvPCapturePointZM_Beacon>(this, ZM_BEACON_EAST));
-    AddCapturePoint(std::make_unique<OPvPCapturePointZM_GraveYard>(this)); // though the update function isn't used, the handleusego is!
+    AddCapturePoint(new OPvPCapturePointZM_Beacon(this, ZM_BEACON_WEST));
+    AddCapturePoint(new OPvPCapturePointZM_Beacon(this, ZM_BEACON_EAST));
+    m_GraveYard = new OPvPCapturePointZM_GraveYard(this);
+    AddCapturePoint(m_GraveYard); // though the update function isn't used, the handleusego is!
 
     return true;
 }
@@ -205,9 +206,11 @@ void OutdoorPvPZM::HandleKillImpl(Player* player, Unit* killed)
         player->CastSpell(player, ZM_HordePlayerKillReward, true);
 }
 
-void OPvPCapturePointZM_GraveYard::Update(uint32 /*diff*/)
+bool OPvPCapturePointZM_GraveYard::Update(uint32 /*diff*/)
 {
+    bool retval = m_State != m_OldState;
     m_State = m_OldState;
+    return retval;
 }
 
 int32 OPvPCapturePointZM_GraveYard::HandleOpenGo(Player* player, ObjectGuid guid)
@@ -459,9 +462,9 @@ class OutdoorPvP_zangarmarsh : public OutdoorPvPScript
         {
         }
 
-        OutdoorPvP* GetOutdoorPvP(Map* map) const override
+        OutdoorPvP* GetOutdoorPvP() const override
         {
-            return new OutdoorPvPZM(map);
+            return new OutdoorPvPZM();
         }
 };
 

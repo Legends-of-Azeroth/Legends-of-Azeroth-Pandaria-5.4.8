@@ -16,8 +16,10 @@
 */
 
 #include "Creature.h"
+#include "AutoBalanceLevelScaling.h"  // #702: instance level scaling (off unless AutoBalance.Enable.Global = 1)
 #include "BattlegroundMgr.h"
 #include "CellImpl.h"
+#include "ChaseMovementGenerator.h"
 #include "Common.h"
 #include "CreatureAI.h"
 #include "CreatureAISelector.h"
@@ -208,14 +210,23 @@ bool ForcedDespawnDelayEvent::Execute(uint64 /*e_time*/, uint32 /*p_time*/)
     return true;
 }
 
+#include "HeapProfConfig.h"
+#if LOA_HEAPPROF
+#include <atomic>
+std::atomic<int64_t> g_heapprofLiveCreatures{0}; // #924 profiling branch: live count for HeapProfiler dumps
+#endif
+
 Creature::Creature(bool isWorldObject) : Unit(isWorldObject), MapObject(),
 lootForPickPocketed(false), lootForBody(false), m_groupLootTimer(0), lootingGroupLowGUID(0),
 m_PlayerDamageReq(0), m_lootRecipient(), m_lootRecipientGroup(0), m_corpseRemoveTime(0), m_respawnTime(0),
 m_respawnDelay(300), m_corpseDelay(60), m_wanderDistance(0.0f), m_WalkMode(0.0f), m_reactState(REACT_AGGRESSIVE),
 m_defaultMovementType(IDLE_MOTION_TYPE), m_spawnId(0), m_equipmentId(0), m_originalEquipmentId(0), m_AlreadyCallAssistance(false),
 m_AlreadySearchedAssistance(false), m_cannotReachTarget(false), m_cannotReachTimer(0), m_regenHealth(true), m_AI_locked(false), _isMissingSwimmingFlagOutOfCombat(false), m_meleeDamageSchoolMask(SPELL_SCHOOL_MASK_NORMAL),
- m_creatureInfo(nullptr), m_creatureData(nullptr), m_path_id(0), m_formation(nullptr), m_triggerJustAppeared(true), m_respawnCompatibilityMode(false), m_respawnDelayMax(0), dynamicHealthPlayersCount(0)
+m_creatureInfo(nullptr), m_creatureData(nullptr), m_path_id(0), m_formation(nullptr), m_triggerJustAppeared(true), m_respawnDelayMax(0), dynamicHealthPlayersCount(0)
 {
+#if LOA_HEAPPROF
+    ++g_heapprofLiveCreatures; // #924 profiling branch
+#endif
     m_regenTimer = 0;
     m_valuesCount = UNIT_END;
 
@@ -238,11 +249,14 @@ m_AlreadySearchedAssistance(false), m_cannotReachTarget(false), m_cannotReachTim
 
 Creature::~Creature()
 {
+#if LOA_HEAPPROF
+    --g_heapprofLiveCreatures; // #924 profiling branch
+#endif
     delete i_AI;
     i_AI = NULL;
 
     //if (m_uint32Values)
-    //    TC_LOG_ERROR("entities.unit", "Deconstruct Creature Entry = {}", GetEntry());
+    //    TC_LOG_ERROR("entities.unit", "Deconstruct Creature Entry = %u", GetEntry());
 }
 
 void Creature::AddToWorld()
@@ -250,6 +264,26 @@ void Creature::AddToWorld()
     ///- Register the creature for guid lookup
     if (!IsInWorld())
     {
+        // issue #104: a second Creature carrying a GUID that is already in the map's object store used
+        // to trip the assert in Trinity::Insert ("Object with certain key already in but objects are
+        // different!") and take the worldserver down - three crashes on 22-09-2026, one of them while
+        // a GM was using .appear. Log who the duplicate is and refuse to re-add it: the server keeps
+        // running and the log names the source of the duplicate spawn.
+        if (Creature* existing = GetMap()->GetCreature(GetGUID()))
+        {
+            TC_LOG_ERROR("entities.creature",
+                         "[DUP] creature guid %s entry %u spawnId %u at (%.1f %.1f %.1f) map %u zone %u "
+                         "already exists as entry %u spawnId %u at (%.1f %.1f %.1f) - refusing to add the duplicate",
+                         GetGUID().ToString().c_str(), GetEntry(), m_spawnId, GetPositionX(), GetPositionY(),
+                         GetPositionZ(), GetMapId(), GetZoneId(), existing->GetEntry(), existing->m_spawnId,
+                         existing->GetPositionX(), existing->GetPositionY(), existing->GetPositionZ());
+            // The refused copy stays in the grid until it unloads; drop its (never installed) vehicle kit so
+            // that deletion cannot trip the Vehicle::~Vehicle status assert.
+            if (IsVehicle())
+                RemoveVehicleKit(true);
+            return;
+        }
+
         GetMap()->GetObjectsStore().Insert<Creature>(GetGUID(), this);
         if (m_spawnId)
             GetMap()->GetCreatureBySpawnIdStore().insert(std::make_pair(m_spawnId, this));
@@ -286,6 +320,56 @@ void Creature::RemoveFromWorld()
 
         GetMap()->GetObjectsStore().Remove<Creature>(GetGUID());
     }
+}
+
+// #850: true if a player of the map stands in the grid of (x, y) or one of its 8 neighbours (grids are 533 yd).
+static bool IsPlayerInOrNextToGrid(Map* map, float x, float y)
+{
+    GridCoord const g = Trinity::ComputeGridCoord(x, y);
+    for (Map::PlayerList::const_iterator itr = map->GetPlayers().begin(); itr != map->GetPlayers().end(); ++itr)
+    {
+        Player* player = itr->GetSource();
+        if (!player || !player->IsInWorld())
+            continue;
+        GridCoord const p = Trinity::ComputeGridCoord(player->GetPositionX(), player->GetPositionY());
+        if (std::abs(int(p.x_coord) - int(g.x_coord)) <= 1 && std::abs(int(p.y_coord) - int(g.y_coord)) <= 1)
+            return true;
+    }
+    return false;
+}
+
+// #850: AC Creature.cpp:3991-4019. Note: called from the 30s recheck of the map's updatable object list only.
+bool Creature::IsUpdateNeeded()
+{
+    if (WorldObject::IsUpdateNeeded())
+        return true;
+
+    // AC: GetMap()->isCellMarked(GetCurrentCell().GetCellCoord().GetId()). MapObject::GetCurrentCell is private to Map
+    // here, so use the cell of the position (same id formula as Map::VisitNearbyCellsOf); the marks are the cells
+    // players / active objects / viewpoints visited this tick. This also stands in for AC's
+    // GetObjectVisibilityContainer().GetVisiblePlayersMap().empty() check (MoP has no such container).
+    CellCoord const cellCoord = Trinity::ComputeCellCoord(GetPositionX(), GetPositionY());
+    if (GetMap()->isCellMarked(cellCoord.y_coord * TOTAL_NUMBER_OF_CELLS_PER_MAP + cellCoord.x_coord))
+        return true;
+
+    if (IsInCombat())
+        return true;
+
+    if (ToTempSummon())
+        return true;
+
+    if (HasUnitState(UNIT_STATE_EVADE))
+        return true;
+
+    // #850 (item 1): the patrol / formation clauses keep a creature on the list only while a player is in its grid or an
+    // adjacent grid (the 7k Cata-sniffed patrols per continent are what made the full AC clause cost 330-440 ms/tick).
+    // Creature::Update re-adds it when a cell visit updates it again, so a patrol never stays frozen near a player.
+    if (GetMotionMaster()->GetCurrentMovementGeneratorType(MOTION_SLOT_DEFAULT) == WAYPOINT_MOTION_TYPE ||
+        GetMotionMaster()->GetCurrentMovementGeneratorType(MOTION_SLOT_ACTIVE) == WAYPOINT_MOTION_TYPE ||
+        (m_formation && m_formation->GetLeader() != this))
+        return IsPlayerInOrNextToGrid(GetMap(), GetPositionX(), GetPositionY());
+
+    return false;
 }
 
 void Creature::DisappearAndDie()
@@ -342,10 +426,12 @@ void Creature::RemoveCorpse(bool setSpawnTime)
  */
 bool Creature::InitEntry(uint32 entry, uint32 /*team*/, const CreatureData* data)
 {
+    m_moveInLineOfSightStrictlyDisabled = -1;  // #72: entry / template / script may change - recompute on next use
+
     CreatureTemplate const* normalInfo = sObjectMgr->GetCreatureTemplate(entry);
     if (!normalInfo)
     {
-        TC_LOG_ERROR("sql.sql", "Creature::InitEntry creature entry {} does not exist.", entry);
+        TC_LOG_ERROR("sql.sql", "Creature::InitEntry creature entry %u does not exist.", entry);
         return false;
     }
 
@@ -368,7 +454,7 @@ bool Creature::InitEntry(uint32 entry, uint32 /*team*/, const CreatureData* data
     // Cancel load if no model defined
     if (!(cinfo->GetFirstValidModel()))
     {
-        TC_LOG_ERROR("sql.sql", "Creature (Entry: {}) has no model defined in table `creature_template`, can't load. ", entry);
+        TC_LOG_ERROR("sql.sql", "Creature (Entry: %u) has no model defined in table `creature_template`, can't load. ", entry);
         return false;
     }
 
@@ -376,7 +462,7 @@ bool Creature::InitEntry(uint32 entry, uint32 /*team*/, const CreatureData* data
     CreatureModelInfo const* minfo = sObjectMgr->GetCreatureModelRandomGender(&model, cinfo);
     if (!minfo)                                             // Cancel load if no model defined
     {
-        TC_LOG_ERROR("sql.sql", "Creature (Entry: {}) has no model defined in table `creature_template`, can't load. ", entry);
+        TC_LOG_ERROR("sql.sql", "Creature (Entry: %u) has no model defined in table `creature_template`, can't load. ", entry);
         return false;
     }
 
@@ -434,7 +520,7 @@ bool Creature::UpdateEntry(uint32 Entry, uint32 team, const CreatureData* data)
     if (!GetCreatureAddon())
         SetSheath(SHEATH_STATE_MELEE);
 
-    SelectLevel(GetCreatureTemplate());
+    SelectLevel(GetCreatureTemplate(), true);  // an entry change in view must not re-roll the level (level-up effect; AC: UpdateEntry changelevel=false)
     SetFaction(cInfo->faction);
 
     uint32 npcflag, unit_flags, dynamicflags;
@@ -458,11 +544,17 @@ bool Creature::UpdateEntry(uint32 Entry, uint32 team, const CreatureData* data)
 
     RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_IN_COMBAT);
 
+    // Only ever added here, not cleared: transport passengers also get this state from their transport
+    if (cInfo->flags_extra & CREATURE_FLAG_EXTRA_IGNORE_PATHFINDING)
+        AddUnitState(UNIT_STATE_IGNORE_PATHFINDING);
+
     SetMeleeDamageSchool(SpellSchools(cInfo->dmgschool));
     CreatureBaseStats const* stats = sObjectMgr->GetCreatureBaseStats(GetLevel(), cInfo->unit_class);
     if (!IsPet())
     {
         float armor = (float)stats->GenerateArmor(cInfo); /// @todo Why is this treated as uint32 when it's a float?
+        if (AutoBalance::IsActive())
+            armor = AutoBalance::ModifyCreatureArmor(this, armor);  // #829: AutoBalance player-count armor multiplier
         SetModifierValue(UNIT_MOD_ARMOR, BASE_VALUE, armor);
         SetModifierValue(UNIT_MOD_RESISTANCE_HOLY, BASE_VALUE, float(cInfo->resistance[SPELL_SCHOOL_HOLY]));
         SetModifierValue(UNIT_MOD_RESISTANCE_FIRE, BASE_VALUE, float(cInfo->resistance[SPELL_SCHOOL_FIRE]));
@@ -517,6 +609,10 @@ bool Creature::UpdateEntry(uint32 Entry, uint32 team, const CreatureData* data)
         ApplySpellImmune(0, IMMUNITY_ID, 61391, true);
     }
 
+    // creature_template_movement.Rooted / creature_movement_override.Rooted (AC Creature.cpp:698)
+    if (IsRootedByMovementTemplate())
+        SetControlled(true, UNIT_STATE_ROOT);
+
     UpdateMovementFlags();
 
     //We must update last scriptId or it looks like we reloaded a script, breaking some things such as gossip temporarily
@@ -545,15 +641,29 @@ void Creature::SetPhaseMask(uint32 newPhaseMask, bool update)
 
 void Creature::Update(uint32 diff)
 {
+    // #850: a cell visit is updating a patrol / formation follower that the list dropped (no player was near at the last
+    // recheck): put it back on the list so it keeps moving after it leaves the visited cells (AC re-add, PlayerUpdates.cpp:1711)
+    // (AddObjectToPendingUpdateList returns at once when the list is off or the object is already queued/updating.)
+    if (IsInWorld() &&
+        (GetMotionMaster()->GetCurrentMovementGeneratorType(MOTION_SLOT_DEFAULT) == WAYPOINT_MOTION_TYPE || (m_formation && m_formation->GetLeader() != this)))
+        GetMap()->AddObjectToPendingUpdateList(this);
+
     if (IsAIEnabled && m_triggerJustAppeared && m_deathState != DEAD)
     {
-        if (m_respawnCompatibilityMode && m_vehicleKit)
-            m_vehicleKit->Reset();
         m_triggerJustAppeared = false;
         AI()->JustAppeared();
+        // AC parity (#216, AC Creature.cpp:718): skip the vehicle reset for summons - it would eject a
+        // passenger the summon spell seated synchronously before this first update.
+        if (m_vehicleKit && !IsSummon())
+            m_vehicleKit->Reset();
         if (GetMap()->IsRaid() && ((InstanceMap*)GetMap())->GetInstanceScript())
             ((InstanceMap*)GetMap())->GetInstanceScript()->UpdateDynamicHealth(GetGUID());
     }
+
+    // #702: AutoBalance re-scales an idle creature after the instance's players (count, highest level) or the config
+    // changed, and reverts it when AutoBalance no longer applies (two relaxed atomic loads when the feature is off)
+    if (AutoBalance::NeedsCreatureUpdate() && m_deathState == ALIVE && GetMap()->IsDungeon())
+        AutoBalance::OnCreatureUpdate(this);
 
     UpdateMovementFlags();
 
@@ -561,11 +671,11 @@ void Creature::Update(uint32 diff)
     {
         case JUST_RESPAWNED:
             // Must not be called, see Creature::setDeathState JUST_RESPAWNED -> ALIVE promoting.
-            TC_LOG_ERROR("entities.unit", "Creature (GUID: {} Entry: {}) in wrong state: JUST_RESPAWNED (4)", GetGUID().GetCounter(), GetEntry());
+            TC_LOG_ERROR("entities.unit", "Creature (GUID: %u Entry: %u) in wrong state: JUST_RESPAWNED (4)", GetGUID().GetCounter(), GetEntry());
             break;
         case JUST_DIED:
             // Must not be called, see Creature::setDeathState JUST_DIED -> CORPSE promoting.
-            TC_LOG_ERROR("entities.unit", "Creature (GUID: {} Entry: {}) in wrong state: JUST_DEAD (1)", GetGUID().GetCounter(), GetEntry());
+            TC_LOG_ERROR("entities.unit", "Creature (GUID: %u Entry: %u) in wrong state: JUST_DEAD (1)", GetGUID().GetCounter(), GetEntry());
             break;
         case DEAD:
         {
@@ -630,7 +740,7 @@ void Creature::Update(uint32 diff)
             else if (m_corpseRemoveTime <= time(NULL))
             {
                 RemoveCorpse(false);
-                TC_LOG_DEBUG("entities.unit", "Removing corpse... {} ", GetUInt32Value(OBJECT_FIELD_ENTRY_ID));
+                TC_LOG_DEBUG("entities.unit", "Removing corpse... %u ", GetUInt32Value(OBJECT_FIELD_ENTRY_ID));
             }
             break;
         }
@@ -659,6 +769,32 @@ void Creature::Update(uint32 diff)
                 }
 
                 LastCharmerGUID.Clear();
+            }
+
+            Unit* victim = GetVictim();
+            if (victim && IsAIEnabled && !IsInEvadeMode())
+            {
+                // If we are closer than 50% of the combat reach we are going to reposition the victim
+                if (diff >= m_moveBackwardsMovementTime)
+                {
+                    float MaxRange = GetCollisionRadius() + victim->GetCollisionRadius();
+
+                    if (IsInDist(victim, MaxRange))
+                        AI()->MoveBackwardsChecks();
+
+                    m_moveBackwardsMovementTime = urand(MOVE_BACKWARDS_CHECK_INTERVAL, MOVE_BACKWARDS_CHECK_INTERVAL * 3);
+                }
+                else
+                    m_moveBackwardsMovementTime -= diff;
+
+                // Circling the target
+                if (diff >= m_moveCircleMovementTime)
+                {
+                    AI()->MoveCircleChecks();
+                    m_moveCircleMovementTime = urand(MOVE_CIRCLE_CHECK_INTERVAL, MOVE_CIRCLE_CHECK_INTERVAL * 2);
+                }
+                else
+                    m_moveCircleMovementTime -= diff;
             }
 
             if (!IsInEvadeMode() && IsAIEnabled)
@@ -736,6 +872,37 @@ void Creature::RegenerateMana()
     ModifyPower(POWER_MANA, addvalue);
 }
 
+bool Creature::IsFreeToMove()
+{
+    // Only a creature chasing its current victim may reposition itself, and not while the chase is still
+    // moving it (AC: chase movement and no MOVEMENTFLAG_SPLINE_ENABLED)
+    if (GetMotionMaster()->GetCurrentMovementGeneratorType() != CHASE_MOTION_TYPE || HasUnitState(UNIT_STATE_CHASE_MOVE))
+        return false;
+
+    ChaseMovementGenerator const* chase = dynamic_cast<ChaseMovementGenerator const*>(GetMotionMaster()->GetCurrentMovementGenerator());
+    if (!chase || !chase->GetTarget() || chase->GetTarget() != GetVictim())
+        return false;
+
+    // A chase with an angle (e.g. ScriptedAI::DoStartMovement(target, 0, 0), behind-target scripts) keeps its
+    // owner in that cone and would undo any step around the victim
+    if (chase->GetAngle())
+        return false;
+
+    // Combat movement turned off by the script (ScriptedAI::SetCombatMovement, SMART_ACTION_SET_COMBAT_MOVE)
+    if (!IsAIEnabled || !AI() || !AI()->IsCombatMovementAllowed())
+        return false;
+
+    // The chase movement stops its owner on the next update while it cannot move or is casting
+    if (HasUnitFlag(UNIT_FLAG_DISABLE_MOVE) || HasUnitState(UNIT_STATE_NOT_MOVE) || IsNonMeleeSpellCasted(false))
+        return false;
+
+    // Do not reposition ourself when we are not allowed to move
+    if ((IsMovementPreventedByCasting() || isMoving() || !CanFreeMove()) && !movespline->Finalized())
+        return false;
+
+    return true;
+}
+
 void Creature::DoFleeToGetAssistance()
 {
     if (!GetVictim())
@@ -782,6 +949,8 @@ bool Creature::AIM_Initialize(CreatureAI* ai)
 
     UnitAI* oldAI = i_AI;
 
+    m_moveInLineOfSightStrictlyDisabled = -1;  // #72: recompute on next use (AI name / script / summon masks are final here)
+
     Motion_Initialize();
 
     i_AI = ai ? ai : FactorySelector::selectAI(this);
@@ -809,29 +978,26 @@ void Creature::Motion_Initialize()
         GetMotionMaster()->Initialize();
 }
 
-bool Creature::Create(uint32 guidlow, Map* map, uint32 phaseMask, uint32 Entry, uint32 vehId, uint32 team, float x, float y, float z, float ang, const CreatureData* data, bool dynamic)
+bool Creature::Create(uint32 guidlow, Map* map, uint32 phaseMask, uint32 Entry, uint32 vehId, uint32 team, float x, float y, float z, float ang, const CreatureData* data)
 {
     ASSERT(map);
     SetMap(map);
     SetPhaseMask(phaseMask, false);
-
-    if (!dynamic)
-        SetRespawnCompatibilityMode();
 
     if (data && data->phaseid)
         SetPhased(data->phaseid, false, true);
 
     if (data && data->phaseGroup)
     {
-        std::vector<uint32> const* phasesInGroup = sDBCManager.GetPhasesForGroup(data->phaseGroup);
-        for (uint32 phaseId : *phasesInGroup)
-            SetPhased(phaseId, false, true);
+        if (std::vector<uint32> const* phasesInGroup = sDBCManager.GetPhasesForGroup(data->phaseGroup))
+            for (uint32 phaseId : *phasesInGroup)
+                SetPhased(phaseId, false, true);
     }
 
     CreatureTemplate const* cinfo = sObjectMgr->GetCreatureTemplate(Entry);
     if (!cinfo)
     {
-        TC_LOG_ERROR("sql.sql", "Creature::Create(): creature template (guidlow: {}, entry: {}) does not exist.", guidlow, Entry);
+        TC_LOG_ERROR("sql.sql", "Creature::Create(): creature template (guidlow: %u, entry: %u) does not exist.", guidlow, Entry);
         return false;
     }
 
@@ -843,7 +1009,7 @@ bool Creature::Create(uint32 guidlow, Map* map, uint32 phaseMask, uint32 Entry, 
     // invalid position, triggering a crash about Auras not removed in the destructor
     if (!IsPositionValid())
     {
-        TC_LOG_ERROR("entities.unit", "Creature::Create(): given coordinates for creature (guidlow {}, entry {}) are not valid (X: {}, Y: {}, Z: {}, O: {})", guidlow, Entry, x, y, z, ang);
+        TC_LOG_ERROR("entities.unit", "Creature::Create(): given coordinates for creature (guidlow %d, entry %d) are not valid (X: %f, Y: %f, Z: %f, O: %f)", guidlow, Entry, x, y, z, ang);
         return false;
     }
 
@@ -997,7 +1163,7 @@ void Creature::SetLootRecipient(Unit* unit)
 
     if (IsPet())
     {
-        TC_LOG_ERROR("shitlog", "Creature::SetLootRecipient unit: {} guid: {}", unit->GetName().c_str(), unit->GetGUID().GetRawValue());
+        TC_LOG_ERROR("shitlog", "Creature::SetLootRecipient unit: %s guid: " UI64FMTD "\n%s\n", unit->GetName().c_str(), unit->GetGUID().GetRawValue());
         return;
     }
 
@@ -1183,7 +1349,7 @@ void Creature::SaveToDB(uint32 mapid, uint16 spawnMask, uint32 phaseMask)
     WorldDatabase.CommitTransaction(trans);
 }
 
-void Creature::SelectLevel(const CreatureTemplate* cinfo)
+void Creature::SelectLevel(const CreatureTemplate* cinfo, bool keepLevel)
 {
     uint8 dbminlevel = cinfo->minlevel;
     uint8 dbmaxlevel = cinfo->maxlevel;
@@ -1204,7 +1370,22 @@ void Creature::SelectLevel(const CreatureTemplate* cinfo)
     // level
     uint8 minlevel = std::min(dbmaxlevel, dbminlevel);
     uint8 maxlevel = std::max(dbmaxlevel, dbminlevel);
-    uint8 level = minlevel == maxlevel ? minlevel : urand(minlevel, maxlevel);
+    uint8 level;
+    if (minlevel == maxlevel)
+        level = minlevel;
+    else if (keepLevel && m_levelRolled && m_rolledLevel >= minlevel && m_rolledLevel <= maxlevel)
+        level = m_rolledLevel;
+    else
+        level = urand(minlevel, maxlevel);
+    m_rolledLevel = level;
+    m_levelRolled = true;
+
+    // #702: AutoBalance level scaling (off unless AutoBalance.Enable.Global = 1). AC calls OnBeforeCreatureSelectLevel
+    // at this point (AC Creature.cpp:1523), so everything below is computed for the scaled level.
+    int32 scaledExpansion = -1;
+    if (AutoBalance::IsActive())
+        level = AutoBalance::OnCreatureSelectLevel(this, cinfo, level, scaledExpansion);
+
     SetLevel(level);
 
     CreatureBaseStats const* stats = sObjectMgr->GetCreatureBaseStats(level, cinfo->unit_class);
@@ -1219,18 +1400,34 @@ void Creature::SelectLevel(const CreatureTemplate* cinfo)
             expansion = EXPANSION_CATACLYSM;
         else if (level > 71)
             expansion = EXPANSION_WRATH_OF_THE_LICH_KING;
+        else
+            expansion = EXPANSION_CLASSIC; // #175: the TBC column has holes (basehp1/damage_exp1 0/1 at 45-57, 74-83)
     }
+    else if (scaledExpansion >= 0)
+        expansion = uint32(scaledExpansion); // #702: the column of the scaled level (AutoBalance::ExpansionColumnForLevel)
+
+    // A column with no health at this level (the loader stores a missing basehp as 1, #175) takes the column of the level.
+    // The Cataclysm and MoP dungeon revamps keep the expansion of their heroic level (exp 3 at 85-87) and run their normal
+    // mode from creature_template_difficulty at levels 15-21, where basehp3 has no data and they had 1 x health_mod HP.
+    if (stats->BaseHealth[expansion] <= 1)
+        expansion = AutoBalance::ExpansionColumnForLevel(level);
 
     // health
     uint32 health = uint32(std::ceil(stats->BaseHealth[expansion] * hpmod * _GetHealthMod(rank)));
+
+    // mana
+    uint32 mana = stats->GenerateMana(cinfo);
+
+    // #829: AutoBalance player-count multipliers of health, mana and armor (AB ModifyCreatureAttributes; no-op unless
+    // AutoBalance.Enable.Global = 1 and the creature is scaled)
+    if (AutoBalance::IsActive())
+        AutoBalance::ModifyCreatureHealthMana(this, health, mana);
 
     SetCreateHealth(health);
     SetMaxHealth(health);
     SetHealth(health);
     ResetPlayerDamageReq();
 
-    // mana
-    uint32 mana = stats->GenerateMana(cinfo);
     SetCreateMana(mana);
 
     switch (GetClass())
@@ -1253,7 +1450,9 @@ void Creature::SelectLevel(const CreatureTemplate* cinfo)
     SetModifierValue(UNIT_MOD_HEALTH, BASE_VALUE, (float)health);
     SetModifierValue(UNIT_MOD_MANA, BASE_VALUE, (float)mana);
 
-    float basedamage = stats->BaseDamage[cinfo->expansion];
+    // #175: damage uses the same expansion column as health (it read the template's classic column, so level
+    // 80-90 battleground NPCs hit for ~1/240 of AC's damage and ~0 at level 90)
+    float basedamage = stats->BaseDamage[expansion];
     float mindmg = basedamage;
     float maxdmg = basedamage * 1.5f;
 
@@ -1346,7 +1545,7 @@ bool Creature::CreateFromProto(uint32 guidlow, uint32 Entry, uint32 vehId, uint3
     CreatureTemplate const* cinfo = sObjectMgr->GetCreatureTemplate(Entry);
     if (!cinfo)
     {
-        TC_LOG_ERROR("sql.sql", "Creature::CreateFromProto(): creature template (guidlow: {}, entry: {}) does not exist.", guidlow, Entry);
+        TC_LOG_ERROR("sql.sql", "Creature::CreateFromProto(): creature template (guidlow: %u, entry: %u) does not exist.", guidlow, Entry);
         return false;
     }
 
@@ -1384,7 +1583,7 @@ bool Creature::LoadCreatureFromDB(uint32 guid, Map* map, bool addToMap)
 
     if (!data)
     {
-        TC_LOG_ERROR("sql.sql", "Creature (GUID: {}) not found in table `creature`, can't load. ", guid);
+        TC_LOG_ERROR("sql.sql", "Creature (GUID: %u) not found in table `creature`, can't load. ", guid);
         return false;
     }
 
@@ -1395,7 +1594,12 @@ bool Creature::LoadCreatureFromDB(uint32 guid, Map* map, bool addToMap)
     m_spawnId = guid;
     if (map->GetInstanceId() == 0)
     {
-        if (map->GetCreature(ObjectGuid(HighGuid::Unit, data->id, guid)))
+        // Look the continent spawn up by spawnId (later TrinityCore). The GUID
+        // lookup used HighGuid::Unit, but CreateFromProto gives vehicle creatures HighGuid::Vehicle, so a patrolling
+        // vehicle NPC that had walked out of its spawn grid was loaded a second time when the grid reloaded; the
+        // #104 guard kept the copy out of the world with an uninstalled vehicle kit, and its later grid unload hit
+        // ASSERT(_status == STATUS_UNINSTALLING) in Vehicle::~Vehicle.
+        if (map->GetCreatureBySpawnIdStore().count(guid))
             return false;
     }
     else
@@ -1423,8 +1627,11 @@ bool Creature::LoadCreatureFromDB(uint32 guid, Map* map, bool addToMap)
         m_deathState = DEAD;
         if (CanFly())
         {
-            float tz = map->GetHeight(GetPhaseMask(), data->posX, data->posY, data->posZ, false);
-            if (data->posZ - tz > 0.1f)
+            // #169 AC parity (AC Creature.cpp:1762-1763): search the vmap too, and only drop the dead flyer to a
+            // valid height. With vmap=false a flyer below the terrain (e.g. the Twilight Buzzards in the cavern
+            // under Mount Hyjal) got INVALID_HEIGHT and was relocated to Z = -200000.
+            float tz = map->GetHeight(GetPhaseMask(), data->posX, data->posY, data->posZ, true, MAX_FALL_DISTANCE);
+            if (data->posZ - tz > 0.1f && Trinity::IsValidMapCoord(tz))
                 Relocate(data->posX, data->posY, tz);
         }
     }
@@ -1506,7 +1713,7 @@ void Creature::DeleteFromDB()
 
     if (!m_spawnId)
     {
-        TC_LOG_ERROR("entities.unit", "Trying to delete not saved creature! LowGUID: {}, Entry: {}", GetGUID().GetCounter(), GetEntry());
+        TC_LOG_ERROR("entities.unit", "Trying to delete not saved creature! LowGUID: %u, Entry: %u", GetGUID().GetCounter(), GetEntry());
         return;
     }
 
@@ -1553,7 +1760,9 @@ bool Creature::IsInvisibleDueToDespawn() const
     if (Unit::IsInvisibleDueToDespawn())
         return true;
 
-    if (IsAlive() || m_corpseRemoveTime > time(NULL))
+    // Unit::setDeathState assigns JUST_DIED before it removes the auras, and removing a detection aura (Hunter's Mark) runs
+    // a visibility pass at once. m_corpseRemoveTime is set only after that, so a dying creature must not count as despawned.
+    if (IsAlive() || isDying() || m_corpseRemoveTime > time(NULL))
         return false;
 
     return true;
@@ -1700,6 +1909,9 @@ void Creature::setDeathState(DeathState s)
         SetUInt32Value(UNIT_FIELD_NPC_FLAGS, cinfo->npcflag);
         SetUInt32Value(UNIT_FIELD_NPC_FLAGS + 1, cinfo->npcflag2);
         ClearUnitState(uint32(UNIT_STATE_ALL_STATE & ~UNIT_STATE_IGNORE_PATHFINDING));
+        // the wipe above drops the DB root set in UpdateEntry (the root movement flag stays): put it back
+        if (IsRootedByMovementTemplate())
+            SetControlled(true, UNIT_STATE_ROOT);
         SetMeleeDamageSchool(SpellSchools(cinfo->dmgschool));
         LoadCreaturesAddon(true);
         ApplyInstanceAuraIfNeeded();
@@ -1729,7 +1941,7 @@ void Creature::Respawn(bool force)
         if (m_spawnId)
             GetMap()->RemoveCreatureRespawnTime(m_spawnId);
 
-        TC_LOG_DEBUG("entities.unit", "Respawning creature {} (GuidLow: {}, Full GUID: " "{}" " Entry: {})",
+        TC_LOG_DEBUG("entities.unit", "Respawning creature %s (GuidLow: %u, Full GUID: " UI64FMTD " Entry: %u)",
             GetName().c_str(), GetGUID().GetCounter(), GetGUID().GetRawValue(), GetEntry());
         m_respawnTime = 0;
         lootForPickPocketed = false;
@@ -1864,7 +2076,7 @@ SpellInfo const* Creature::reachWithSpellAttack(Unit* victim)
         SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(m_spells[i]);
         if (!spellInfo)
         {
-            TC_LOG_ERROR("entities.unit", "WORLD: unknown spell id {}", m_spells[i]);
+            TC_LOG_ERROR("entities.unit", "WORLD: unknown spell id %i", m_spells[i]);
             continue;
         }
 
@@ -1913,7 +2125,7 @@ SpellInfo const* Creature::reachWithSpellCure(Unit* victim)
         SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(m_spells[i]);
         if (!spellInfo)
         {
-            TC_LOG_ERROR("entities.unit", "WORLD: unknown spell id {}", m_spells[i]);
+            TC_LOG_ERROR("entities.unit", "WORLD: unknown spell id %i", m_spells[i]);
             continue;
         }
 
@@ -1986,7 +2198,7 @@ Unit* Creature::SelectNearestTargetInAttackDistance(float dist) const
 
     if (dist > MAX_VISIBILITY_DISTANCE)
     {
-        TC_LOG_ERROR("entities.unit", "Creature (GUID: {} Entry: {}) SelectNearestTargetInAttackDistance called with dist > MAX_VISIBILITY_DISTANCE. Distance set to ATTACK_DISTANCE.", GetGUID().GetCounter(), GetEntry());
+        TC_LOG_ERROR("entities.unit", "Creature (GUID: %u Entry: %u) SelectNearestTargetInAttackDistance called with dist > MAX_VISIBILITY_DISTANCE. Distance set to ATTACK_DISTANCE.", GetGUID().GetCounter(), GetEntry());
         dist = ATTACK_DISTANCE;
     }
 
@@ -2053,7 +2265,7 @@ void Creature::SendAIReaction(AiReaction reactionType)
 
     ((WorldObject*)this)->SendMessageToSet(&data, true);
 
-    TC_LOG_DEBUG("network", "WORLD: Sent SMSG_AI_REACTION, type {}.", reactionType);
+    TC_LOG_DEBUG("network", "WORLD: Sent SMSG_AI_REACTION, type %u.", reactionType);
 }
 
 void Creature::CallAssistance()
@@ -2167,8 +2379,21 @@ bool Creature::_IsTargetAcceptable(const Unit* target) const
     ASSERT(target);
 
     // if the target cannot be attacked, the target is not acceptable
+    // #881: AC Creature.cpp:2622 asks isTargetableForAttack(false, this), and AC Unit.cpp:10442 lets UNIT_FLAG_IMMUNE_TO_PC
+    // shield the target only from a player or a player-controlled attacker. This core's Unit::isTargetableForAttack refuses
+    // IMMUNE_TO_PC for every attacker, so an NPC hit by a player-driven vehicle that keeps the flag from its template
+    // (Mechashark 38318, unit_flags 0x8100) put the vehicle offline in its threat list at once and evaded (The Hammer 36682,
+    // quest 24817). AC's rule for a player-controlled creature target; every other target keeps the old check.
+    bool targetable;
+    if (target->GetTypeId() == TYPEID_UNIT && target->IsControlledByPlayer() && !GetCharmerOrOwnerPlayerOrPlayerItself()
+        && target->HasFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_IMMUNE_TO_PC))
+        targetable = target->IsAlive() && !target->HasFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE | UNIT_FLAG_NOT_SELECTABLE)
+            && !target->HasAuraType(SPELL_AURA_SPIRIT_OF_REDEMPTION) && !target->HasUnitState(UNIT_STATE_UNATTACKABLE);
+    else
+        targetable = target->isTargetableForAttack(false);
+
     if (IsFriendlyTo(target)
-        || !target->isTargetableForAttack(false)
+        || !targetable
         || (m_vehicle && (IsOnVehicle(target) || m_vehicle->GetBase()->IsOnVehicle(target))))
         return false;
 
@@ -2313,7 +2538,7 @@ bool Creature::LoadCreaturesAddon(bool reload)
             SpellInfo const* AdditionalSpellInfo = sSpellMgr->GetSpellInfo(*itr);
             if (!AdditionalSpellInfo)
             {
-                TC_LOG_ERROR("sql.sql", "Creature {} has wrong spell {} defined in `auras` field.", GetGUID().ToString().c_str(), *itr);
+                TC_LOG_ERROR("sql.sql", "Creature %s has wrong spell %u defined in `auras` field.", GetGUID().ToString().c_str(), *itr);
                 continue;
             }
 
@@ -2322,7 +2547,7 @@ bool Creature::LoadCreaturesAddon(bool reload)
                 continue;
 
             AddAura(*itr, this);
-            TC_LOG_DEBUG("entities.unit", "Spell: {} added to creature {}", *itr, GetGUID().ToString().c_str());
+            TC_LOG_DEBUG("entities.unit", "Spell: %u added to creature %s", *itr, GetGUID().ToString().c_str());
         }
     }
 
@@ -2343,7 +2568,7 @@ void Creature::SetInCombatWithZone()
 {
     if (!CanHaveThreatList())
     {
-        TC_LOG_ERROR("entities.unit", "Creature entry {} call SetInCombatWithZone but creature cannot have threat list.", GetEntry());
+        TC_LOG_ERROR("entities.unit", "Creature entry %u call SetInCombatWithZone but creature cannot have threat list.", GetEntry());
         return;
     }
 
@@ -2351,7 +2576,7 @@ void Creature::SetInCombatWithZone()
 
     if (!map->IsDungeon())
     {
-        TC_LOG_ERROR("entities.unit", "Creature entry {} call SetInCombatWithZone for map (id: {}) that isn't an instance.", GetEntry(), map->GetId());
+        TC_LOG_ERROR("entities.unit", "Creature entry %u call SetInCombatWithZone for map (id: %u) that isn't an instance.", GetEntry(), map->GetId());
         return;
     }
 
@@ -2638,6 +2863,30 @@ std::string const& Creature::GetAIName() const
     return sObjectMgr->GetCreatureTemplate(GetEntry())->AIName;
 }
 
+// #72 perf: AC Creature::UpdateMoveInLineOfSightState (AC Creature.cpp:2648-2664), "strictly disabled" part. AC computes it
+// when the faction is set and caches it in a member; here it is computed on first use after InitEntry / AIM_Initialize and
+// cached the same way (it does not depend on the faction). Before, AIRelocationNotifier::Visit evaluated it for every
+// creature pair on every AI relocation notify, with a creature-template map lookup (GetAIName) and a string compare each
+// time - 2.8% of the Pandaria map update and 7-8% of all map-update time in the w15 profile (lane-perf3).
+bool Creature::IsMoveInLineOfSightStrictlyDisabled() const
+{
+    if (m_moveInLineOfSightStrictlyDisabled < 0)
+    {
+        bool disabled = false;
+        // pets, guardians and units with scripts / SmartAI are never skipped
+        if (!IsPet() &&
+            !HasUnitTypeMask(UNIT_MASK_MINION | UNIT_MASK_SUMMON | UNIT_MASK_GUARDIAN | UNIT_MASK_CONTROLABLE_GUARDIAN) &&
+            !GetScriptId() && GetAIName() != "SmartAI")
+        {
+            uint32 const creatureType = GetCreatureType();
+            disabled = IsTrigger() || IsCivilian() || creatureType == CREATURE_TYPE_NON_COMBAT_PET ||
+                creatureType == CREATURE_TYPE_CRITTER || GetAIName() == "NullCreatureAI";
+        }
+        m_moveInLineOfSightStrictlyDisabled = disabled ? 1 : 0;
+    }
+    return m_moveInLineOfSightStrictlyDisabled == 1;
+}
+
 std::string Creature::GetScriptName() const
 {
     return sObjectMgr->GetScriptName(GetScriptId());
@@ -2774,7 +3023,7 @@ void Creature::SetPosition(float x, float y, float z, float o)
     // prevent crash when a bad coord is sent by the client
     if (!Trinity::IsValidMapCoord(x, y, z, o))
     {
-        TC_LOG_DEBUG("entities.unit", "Creature::SetPosition({}, {}, {}) .. bad coordinates!", x, y, z);
+        TC_LOG_DEBUG("entities.unit", "Creature::SetPosition(%f, %f, %f) .. bad coordinates!", x, y, z);
         return;
     }
 
@@ -2858,6 +3107,10 @@ Unit* Creature::SelectNearestHostileUnitInAggroRange(bool useLOS) const
 void Creature::UpdateMovementFlags(bool force)
 {
     if (HasFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_PLAYER_CONTROLLED) || IsPet() || GetTransport())
+        return;
+
+    // Creatures with CREATURE_FLAG_EXTRA_NO_MOVE_FLAGS_UPDATE control their movement flags in their own scripts
+    if (GetCreatureTemplate()->flags_extra & CREATURE_FLAG_EXTRA_NO_MOVE_FLAGS_UPDATE)
         return;
 
     // It should be rather rare for creatures to transition between ground, water and air with random movement,
@@ -2982,7 +3235,7 @@ void Creature::SetTextRepeatId(uint8 textGroup, uint8 id)
     if (std::find(repeats.begin(), repeats.end(), id) == repeats.end())
         repeats.push_back(id);
     else
-        TC_LOG_ERROR("sql.sql", "CreatureTextMgr: TextGroup {} for Creature({}) GuidLow {} Entry {}, id {} already added", uint32(textGroup), GetName().c_str(), GetGUID().GetCounter(), GetEntry(), uint32(id));
+        TC_LOG_ERROR("sql.sql", "CreatureTextMgr: TextGroup %u for Creature(%s) GuidLow %u Entry %u, id %u already added", uint32(textGroup), GetName().c_str(), GetGUID().GetCounter(), GetEntry(), uint32(id));
 }
 
 CreatureTextRepeatIds Creature::GetTextRepeatGroup(uint8 textGroup)

@@ -23,7 +23,6 @@ SDCategory: Sunwell_Plateau
 EndScriptData */
 
 #include "ScriptPCH.h"
-#include "GameObjectAI.h"
 #include "sunwell_plateau.h"
 
 enum Yells
@@ -312,19 +311,15 @@ class boss_kalecgos : public CreatureScript
                     damage = 0;
             }
 
-            void SpellHitTarget(WorldObject* target, SpellInfo const* spell) override
+            void SpellHitTarget(Unit* target, SpellInfo const* spell) override
             {
                 if (!spell || spell->Id != SPELL_SPECTRAL_BLAST)
                     return;
 
-                Unit* unitTarget = target ? target->ToUnit() : nullptr;
-                if (!unitTarget)
-                    return;
-
                 spectralBlastTimer = 20000+rand()%5000;
-                unitTarget->RemoveAurasDueToSpell(SPELL_ARCANE_BUFFET);
-                unitTarget->CastSpell(unitTarget, SPELL_SPECTRAL_BLAST_SELF, true);
-                DoCast(unitTarget, SPELL_SPECTRAL_BLAST_SELF_VISUAL, true);
+                target->RemoveAurasDueToSpell(SPELL_ARCANE_BUFFET);
+                target->CastSpell(target, SPELL_SPECTRAL_BLAST_SELF, true);
+                DoCast(target, SPELL_SPECTRAL_BLAST_SELF_VISUAL, true);
             }
 
             void JustEngagedWith(Unit* /*who*/) override
@@ -514,40 +509,26 @@ class go_kalecgos_teleporter : public GameObjectScript
     public:
         go_kalecgos_teleporter() : GameObjectScript("go_kalecgos_teleporter") { }
 
-    
-
-        struct go_kalecgos_teleporterAI : public GameObjectAI
+        bool OnGossipHello(Player* player, GameObject* go)
         {
-            go_kalecgos_teleporterAI(GameObject* go) : GameObjectAI(go) { }
+            uint8 spectralPlayers = 0;
+            Map* map = go->GetMap();
+            if (!map->IsDungeon())
+                return true;
 
-            bool OnGossipHello(Player* player, bool isUse) override
+            for (auto&& itr : map->GetPlayers())
             {
-
-                        uint8 spectralPlayers = 0;
-                        Map* map = me->GetMap();
-                        if (!map->IsDungeon())
-                            return true;
-
-                        for (auto&& itr : map->GetPlayers())
-                        {
-                            if (itr.GetSource() && itr.GetSource()->GetPositionZ() < DEMON_REALM_Z + 5)
-                                ++spectralPlayers;
-                        }
-
-                        uint8 maxSpectralPlayers =  MAX_PLAYERS_IN_SPECTRAL_REALM;
-                        if (player->HasAura(AURA_SPECTRAL_EXHAUSTION) || (maxSpectralPlayers && spectralPlayers >= maxSpectralPlayers))
-                            player->GetSession()->SendNotification(GO_FAILED);
-                        else
-                            player->CastSpell(player, SPELL_TELEPORT_SPECTRAL, true);
-
-                        return true;
-        
+                if (itr.GetSource() && itr.GetSource()->GetPositionZ() < DEMON_REALM_Z + 5)
+                    ++spectralPlayers;
             }
-        };
 
-        GameObjectAI* GetAI(GameObject* go) const override
-        {
-            return new go_kalecgos_teleporterAI(go);
+            uint8 maxSpectralPlayers =  MAX_PLAYERS_IN_SPECTRAL_REALM;
+            if (player->HasAura(AURA_SPECTRAL_EXHAUSTION) || (maxSpectralPlayers && spectralPlayers >= maxSpectralPlayers))
+                player->GetSession()->SendNotification(GO_FAILED);
+            else
+                player->CastSpell(player, SPELL_TELEPORT_SPECTRAL, true);
+
+            return true;
         }
 };
 

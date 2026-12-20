@@ -1,5 +1,5 @@
 /*
-* This file is part of the Legends of Azeroth Pandaria Project. See THANKS file for Copyright information
+* This file is part of the Pandaria 5.4.8 Project. See THANKS file for Copyright information
 *
 * This program is free software; you can redistribute it and/or modify it
 * under the terms of the GNU General Public License as published by the
@@ -458,7 +458,7 @@ class boss_sha_of_fear : public CreatureScript
                 if (!newPandaMap.empty())
                 {
                     if (newPandaMap.size() > 1)
-                        std::advance(itr, std::rand() % (newPandaMap.size() - 1));
+                        std::advance(itr, urand(0, newPandaMap.size() - 1));
                     
                     if (itr != newPandaMap.cend())
                     {
@@ -473,9 +473,12 @@ class boss_sha_of_fear : public CreatureScript
                     }
                 }
 
-                itr = pandaMap.begin();
+                if (pandaMap.empty())
+                    return;
 
-                std::advance(itr, std::rand() % (pandaMap.size() - 1));
+                // any bowman, the last one included (rand() % (size - 1) skipped it and divided by zero for a single one)
+                itr = pandaMap.begin();
+                std::advance(itr, urand(0, pandaMap.size() - 1));
 
                 if (itr != pandaMap.cend())
                     DoCast(me, itr->first->spellId);
@@ -1779,7 +1782,7 @@ class npc_sha_globe : public CreatureScript
 
             void JustEngagedWith(Unit* /*who*/) override { }
 
-            void SpellHitTarget(WorldObject* target, SpellInfo const* spell) override
+            void SpellHitTarget(Unit* target, SpellInfo const* spell) override
             {
                 if (spell->Id == SPELL_SHA_GLOBE_DMG)
                 {

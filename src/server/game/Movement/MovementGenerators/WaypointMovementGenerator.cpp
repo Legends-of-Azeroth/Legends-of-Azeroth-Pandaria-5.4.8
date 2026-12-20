@@ -21,6 +21,7 @@
 #include "ObjectMgr.h"
 #include "World.h"
 #include "Transport.h"
+#include "Map.h"
 //Flightmaster grid preloading
 #include "MapManager.h"
 //Creature-specific headers
@@ -42,7 +43,7 @@ void WaypointMovementGenerator<Creature>::LoadPath(Creature* creature)
     if (!i_path)
     {
         // No path id found for entry
-        TC_LOG_ERROR("sql.sql", "WaypointMovementGenerator::LoadPath: creature {} (Entry: {} GUID: {} DB GUID: {}) doesn't have waypoint path id: {}", creature->GetName().c_str(), creature->GetEntry(), creature->GetGUID().GetCounter(), creature->GetDBTableGUIDLow(), path_id);
+        TC_LOG_ERROR("sql.sql", "WaypointMovementGenerator::LoadPath: creature %s (Entry: %u GUID: %u DB GUID: %u) doesn't have waypoint path id: %u", creature->GetName().c_str(), creature->GetEntry(), creature->GetGUID().GetCounter(), creature->GetDBTableGUIDLow(), path_id);
         return;
     }
 
@@ -81,7 +82,7 @@ void WaypointMovementGenerator<Creature>::OnArrived(Creature* creature)
 
     if (i_path->at(i_currentNode)->event_id && urand(0, 99) < i_path->at(i_currentNode)->event_chance)
     {
-        TC_LOG_DEBUG("maps.script", "Creature movement start script {} at point {} for " "{}" ".", i_path->at(i_currentNode)->event_id, i_currentNode, creature->GetGUID().GetRawValue());
+        TC_LOG_DEBUG("maps.script", "Creature movement start script %u at point %u for " UI64FMTD ".", i_path->at(i_currentNode)->event_id, i_currentNode, creature->GetGUID().GetRawValue());
         creature->GetMap()->ScriptsStart(sWaypointScripts, i_path->at(i_currentNode)->event_id, creature, NULL);
     }
 
@@ -152,7 +153,16 @@ bool WaypointMovementGenerator<Creature>::StartMove(Creature* creature)
 
     //! Do not use formationDest here, MoveTo requires transport offsets due to DisableTransportPathTransformations() call
     //! but formationDest contains global coordinates
-    init.MoveTo(node->x, node->y, node->z);
+    // #850: patrols updated from the map's updatable list while no player is near (their cell is not marked this tick)
+    // walk straight lines between the DB nodes instead of paying PathGenerator::CalculatePath on every node
+    // (10.5% of the map update at build 94). Near a player the navmesh path is generated as before.
+    bool generatePath = true;
+    if (!transportPath && creature->IsInWorld() && !creature->IsInCombat() && !creature->isActiveObject())
+    {
+        CellCoord const cc = Trinity::ComputeCellCoord(creature->GetPositionX(), creature->GetPositionY());
+        generatePath = creature->GetMap()->isCellMarked(cc.y_coord * TOTAL_NUMBER_OF_CELLS_PER_MAP + cc.x_coord);
+    }
+    init.MoveTo(node->x, node->y, node->z, generatePath);
 
     //! Accepts angles such as 0.00001 and -0.00001, 0 must be ignored, default value in waypoint table
     if (node->orientation && node->delay)
@@ -177,12 +187,37 @@ bool WaypointMovementGenerator<Creature>::DoUpdate(Creature* creature, uint32 di
     // This is quite handy for escort quests and other stuff
     if (creature->HasUnitState(UNIT_STATE_NOT_MOVE))
     {
+        // #894: AC WaypointMovementGenerator.cpp:369-375 - stop the running spline and remember the stall so the
+        // patrol is relaunched when the root/stun ends. Without it the cleared ROAMING_MOVE made creature->IsStopped()
+        // true after release and the IsStopped() branch below parked the patroller for STOP_TIME_FOR_PLAYER (3 min).
+        // Only when moving between nodes and not already in a timed stop (gossip pause / waypoint delay).
+        if (!m_isArrivalDone && !Stopped())
+        {
+            if (!creature->movespline->Finalized())
+                creature->StopMoving();
+            m_hasBeenStalled = true;
+        }
         creature->ClearUnitState(UNIT_STATE_ROAMING_MOVE);
         return true;
+    }
+
+    // #894: AC WaypointMovementGenerator.cpp:488-489 - allowed to move again after a stall: relaunch to the same
+    // node (m_isArrivalDone is still false, so StartMove does not advance the path).
+    if (m_hasBeenStalled)
+    {
+        m_hasBeenStalled = false;
+        if (i_path && !i_path->empty() && !Stopped() && !m_isArrivalDone)
+            return StartMove(creature);
     }
     // prevent a crash at empty waypoint path.
     if (!i_path || i_path->empty())
         return false;
+
+    // #486: AC WaypointMovementGenerator.cpp:376-383 - while the spline runs, the home position follows the
+    // creature, so Creature::CanCreatureAttack's home-distance check measures from where a patroller is, not
+    // from its spawn (a 300 yd circle patroller like Mobus 50009 could only aggro within 60 yd of its spawn).
+    if (!creature->movespline->Finalized() && !creature->GetTransport())
+        creature->SetHomePosition(creature->GetPosition());
 
     if (Stopped())
     {
@@ -338,7 +373,7 @@ void FlightPathMovementGenerator::DoEventIfAny(Player* player, TaxiPathNodeEntry
 {
     if (uint32 eventid = departure ? node.DepartureEventID : node.ArrivalEventID)
     {
-        TC_LOG_DEBUG("maps.script", "Taxi {} event {} of node {} of path {} for player {}", departure ? "departure" : "arrival", eventid, node.NodeIndex, node.PathId, player->GetName().c_str());
+        TC_LOG_DEBUG("maps.script", "Taxi %s event %u of node %u of path %u for player %s", departure ? "departure" : "arrival", eventid, node.NodeIndex, node.PathId, player->GetName().c_str());
         player->GetMap()->ScriptsStart(sEventScripts, eventid, player, player);
     }
 }
@@ -369,7 +404,7 @@ void FlightPathMovementGenerator::PreloadEndGrid()
     // Load the grid
     if (endMap)
     {
-        TC_LOG_INFO("misc", "Preloading rid ({}, {}) for map {} at node index {}/{}", _endGridX, _endGridY, _endMapId, _preloadTargetNode, (uint32)(i_path->size()-1));
+        TC_LOG_INFO("misc", "Preloading rid (%f, %f) for map %u at node index %u/%u", _endGridX, _endGridY, _endMapId, _preloadTargetNode, (uint32)(i_path->size()-1));
         endMap->LoadGrid(_endGridX, _endGridY);
     }
     else

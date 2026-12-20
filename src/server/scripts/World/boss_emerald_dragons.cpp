@@ -359,7 +359,7 @@ class boss_lethon : public CreatureScript
                 }
             }
 
-            void SpellHitTarget(WorldObject* target, SpellInfo const* spell) override
+            void SpellHitTarget(Unit* target, SpellInfo const* spell) override
             {
                 if (spell->Id == SPELL_DRAW_SPIRIT && target->GetTypeId() == TYPEID_PLAYER)
                 {
@@ -723,29 +723,46 @@ class MarkOfNatureTargetSelector
         }
 };
 
-class spell_mark_of_nature : public SpellScript
+class spell_mark_of_nature : public SpellScriptLoader
 {
-    PrepareSpellScript(spell_mark_of_nature);
+    public:
+        spell_mark_of_nature() : SpellScriptLoader("spell_mark_of_nature") { }
 
-    bool Validate(SpellInfo const* /*spellInfo*/) override
-    {
-        if (!sSpellMgr->GetSpellInfo(SPELL_MARK_OF_NATURE))
-            return false;
-        if (!sSpellMgr->GetSpellInfo(SPELL_AURA_OF_NATURE))
-            return false;
-        return true;
-    }
+        class spell_mark_of_nature_SpellScript : public SpellScript
+        {
+            PrepareSpellScript(spell_mark_of_nature_SpellScript);
 
-    void HandleEffect(SpellEffIndex effIndex)
-    {
-        PreventHitDefaultEffect(effIndex);
-        GetHitUnit()->CastSpell(GetHitUnit(), SPELL_AURA_OF_NATURE, true);
-    }
+            bool Validate(SpellInfo const* /*spellInfo*/) override
+            {
+                if (!sSpellMgr->GetSpellInfo(SPELL_MARK_OF_NATURE))
+                    return false;
+                if (!sSpellMgr->GetSpellInfo(SPELL_AURA_OF_NATURE))
+                    return false;
+                return true;
+            }
 
-    void Register() override
-    {
-        OnEffectHitTarget += SpellEffectFn(spell_mark_of_nature::HandleEffect, EFFECT_0, SPELL_EFFECT_APPLY_AURA);
-    }
+            void FilterTargets(std::list<WorldObject*>& targets)
+            {
+                targets.remove_if(MarkOfNatureTargetSelector());
+            }
+
+            void HandleEffect(SpellEffIndex effIndex)
+            {
+                PreventHitDefaultEffect(effIndex);
+                GetHitUnit()->CastSpell(GetHitUnit(), SPELL_AURA_OF_NATURE, true);
+            }
+
+            void Register() override
+            {
+                OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_mark_of_nature_SpellScript::FilterTargets, EFFECT_0, TARGET_DEST_CASTER);
+                OnEffectHitTarget += SpellEffectFn(spell_mark_of_nature_SpellScript::HandleEffect, EFFECT_0, SPELL_EFFECT_APPLY_AURA);
+            }
+        };
+
+        SpellScript* GetSpellScript() const override
+        {
+            return new spell_mark_of_nature_SpellScript();
+        }
 };
 
 void AddSC_emerald_dragons()
@@ -762,5 +779,5 @@ void AddSC_emerald_dragons()
 
     // dragon spellscripts
     new spell_dream_fog_sleep();
-    RegisterSpellScript(spell_mark_of_nature);
+    new spell_mark_of_nature();
 };

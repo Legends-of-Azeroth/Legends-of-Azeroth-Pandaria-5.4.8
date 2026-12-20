@@ -352,9 +352,36 @@ class npc_yang_ironclaw : public CreatureScript
     public:
         npc_yang_ironclaw() : CreatureScript("npc_yang_ironclaw") { }
 
-        
+        bool OnGossipHello(Player* player, Creature* creature) override
+        {
+            player->ADD_GOSSIP_ITEM(GOSSIP_ICON_BATTLE, "We're ready to defend!", GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 1);
+            player->ADD_GOSSIP_ITEM(GOSSIP_ICON_CHAT, "We will wait", GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 2);
 
-    
+            // "Thanks for saving us! Are you ready to get this party started?"
+            player->SEND_GOSSIP_MENU(2475, creature->GetGUID());
+            return true;
+        }
+
+        bool OnGossipSelect(Player* player, Creature* creature, uint32 /*sender*/, uint32 action) override
+        {
+            player->PlayerTalkClass->ClearMenus();
+
+            switch (action)
+            {
+                case GOSSIP_ACTION_INFO_DEF + 1:
+                {
+                    if (creature->IsAIEnabled && !creature->GetVictim())
+                        creature->GetAI()->DoAction(ACTION_START_EVENT);
+                }
+                    break;
+                default:
+                    break;
+            }
+
+            player->CLOSE_GOSSIP_MENU();
+
+            return true;
+        }
 
         struct npc_yang_ironclawAI : public ScriptedAI
         {
@@ -394,17 +421,13 @@ class npc_yang_ironclaw : public CreatureScript
                     creature->AI()->SetData(0, mask);
             }
 
-            void SpellHitTarget(WorldObject* target, SpellInfo const* spell) override
+            void SpellHitTarget(Unit* target, SpellInfo const* spell) override
             {
-                Unit* unitTarget = target ? target->ToUnit() : nullptr;
-                if (!unitTarget)
-                    return;
-
                 if (spell->Id == SPELL_BREACH_DOOR_TARGET) // fix crash when it did try despawn player...
-                    if (unitTarget->ToCreature())
+                    if (target->ToCreature())
                     {
-                        unitTarget->CastSpell(unitTarget, SPELL_BREACH_DOOR_EFFECT, true);
-                        unitTarget->ToCreature()->DespawnOrUnsummon(300);
+                        target->CastSpell(target, SPELL_BREACH_DOOR_EFFECT, true);
+                        target->ToCreature()->DespawnOrUnsummon(300);
                     }
             }
 
@@ -734,41 +757,7 @@ class npc_yang_ironclaw : public CreatureScript
             ObjectGuid vojakGUID;
             ObjectGuid AmberWingGUID;
             bool encounterInProgress;
-                    bool OnGossipHello(Player* player) override
-            {
-
-                player->ADD_GOSSIP_ITEM(GOSSIP_ICON_BATTLE, "We're ready to defend!", GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 1);
-                player->ADD_GOSSIP_ITEM(GOSSIP_ICON_CHAT, "We will wait", GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 2);
-
-                // "Thanks for saving us! Are you ready to get this party started?"
-                player->SEND_GOSSIP_MENU(2475, me->GetGUID());
-                return true;
-        
-            }
-        
-            bool OnGossipSelect(Player* player, uint32 sender, uint32 action) override
-            {
-
-                        player->PlayerTalkClass->ClearMenus();
-
-                        switch (action)
-                        {
-                            case GOSSIP_ACTION_INFO_DEF + 1:
-                            {
-                                if (me->IsAIEnabled && !me->GetVictim())
-                                    me->GetAI()->DoAction(ACTION_START_EVENT);
-                            }
-                                break;
-                            default:
-                                break;
-                        }
-
-                        player->CLOSE_GOSSIP_MENU();
-
-                        return true;
-        
-            }
-};
+        };
 
         CreatureAI* GetAI(Creature* creature) const override
         {
@@ -850,7 +839,7 @@ struct npc_vojak_addAI : public ScriptedAI
         {
             me->SetReactState(REACT_PASSIVE);
             triggerTimer = TRIGGER_TIMER;
-            //TC_LOG_FATAL("script", "Triggering {}, {} seconds", me->GetName().c_str(), triggerTimer);
+            //TC_LOG_FATAL("script", "Triggering %s, %u seconds", me->GetName().c_str(), triggerTimer);
         }
     }
 
@@ -1175,28 +1164,24 @@ class npc_chu_helper : public CreatureScript
                 events.Reset();
             }
 
-            void SpellHitTarget(WorldObject* target, SpellInfo const* spell) override
+            void SpellHitTarget(Unit* target, SpellInfo const* spell) override
             {
-                Unit* unitTarget = target ? target->ToUnit() : nullptr;
-                if (!unitTarget)
-                    return;
-
                 if (!eventInProgress)
                     return;
 
                 switch (spell->Id)
                 {
                     case SPELL_GRAB_BARREL:
-                        barrelGUID = unitTarget->GetGUID();
-                        unitTarget->CastSpell(me, SPELL_KEG_ENTER_VEHICLE, true);
+                        barrelGUID = target->GetGUID();
+                        target->CastSpell(me, SPELL_KEG_ENTER_VEHICLE, true);
                         events.ScheduleEvent(EVENT_MOVE_TO_TARGET, 1000);
                         break;
                     case SPELL_ASSIGNMENT_EFF:
                         if (barrelTargetGUID)
                             break;
-                        barrelTargetGUID = unitTarget->GetGUID();
+                        barrelTargetGUID = target->GetGUID();
                         me->RemoveAurasDueToSpell(SPELL_ASSIGNMENT);
-                        DoCast(unitTarget, SPELL_HAS_BARREL, true);
+                        DoCast(target, SPELL_HAS_BARREL, true);
                         DoCast(me, SPELL_GRAB_BARREL, true);
                         break;
                     default:

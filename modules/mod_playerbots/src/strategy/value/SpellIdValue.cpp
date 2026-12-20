@@ -66,6 +66,14 @@ uint32 SpellIdValue::Calculate()
         if (spellInfo->Effects[0].Effect == SPELL_EFFECT_LEARN_SPELL)
             continue;
 
+        // #735 (5.4.8 data, extends AC's LEARN_SPELL skip above, AC SpellIdValue.cpp:49): a 5.4.8 glyph's apply spell
+        // (SPELL_EFFECT_APPLY_GLYPH 74) is non-passive and carries the ABILITY's name (55112 "Templar's Verdict",
+        // 89927 "Inferno Blast", 56268 "Hand of Gul'dan"; WotLK names them "Glyph of ..."). A bot that knows it (BotFactory
+        // InitGlyphs learns it) resolves the ability to the glyph, because unranked matches resolve to the lowest id,
+        // and CheckCast rejects it (result=1). Never a castable ability.
+        if (spellInfo->Effects[0].Effect == SPELL_EFFECT_APPLY_GLYPH)
+            continue;
+
         bool useByItem = false;
         /*for (uint8 i = 0; i < 3; ++i)
         {
@@ -111,47 +119,114 @@ uint32 SpellIdValue::Calculate()
     }
 
     if (spellIds.empty())
-        return 0;
-
-
-    uint32 castSpellId = 0;
-    for (auto it = spellIds.rbegin(); it != spellIds.rend(); ++it)
     {
-        auto spellId = *it;
-        const SpellInfo* pSpellInfo = sSpellMgr->GetSpellInfo(spellId);
-        if (!pSpellInfo)
-            continue;
-
-        std::string spellName = pSpellInfo->Rank;
-
-        // For atoi, the input string has to start with a digit, so lets search for the first digit
-        size_t i = 0;
-        for (; i < spellName.length(); i++)
+        // Phase 1.1 diagnostic (issue #59): the bot has no known spell whose name matches the
+        // qualifier, so every action that uses it silently degrades to its alternative (usually
+        // "shoot" or auto-attack). Logging the qualifier tells us whether the class spell names used
+        // by the 3.3.5 strategies still exist in the 5.4.8 spellbook. The sampled name proves
+        // whether SpellInfo::SpellName is actually populated in this client-data set.
+        char const* sample = "<none>";
+        uint32 sampleId = 0;
+        size_t known = 0;
+        for (PlayerSpellMap::iterator itr = bot->GetSpellMap().begin(); itr != bot->GetSpellMap().end(); ++itr)
         {
-            if (isdigit(spellName[i]))
-                break;
+            if (itr->second->state == PLAYERSPELL_REMOVED || !itr->second->active)
+                continue;
+            SpellInfo const* si = sSpellMgr->GetSpellInfo(itr->first);
+            if (!si)
+                continue;
+            if (known == 0)
+            {
+                sample = si->SpellName ? si->SpellName : "<null>";
+                sampleId = itr->first;
+            }
+            ++known;
         }
-
-        // remove the first chars, which aren't digits
-        spellName = spellName.substr(i, spellName.length() - i);
-
-        // convert the remaining text to an integer
-        int id = atoi(spellName.c_str());
-
-        if (!id)
-        {
-            castSpellId = spellId;
-            continue;
-        }
-
+        // AC SpellIdValue.cpp:98 (#530 item 6)
+        if (!sPlayerbotAIConfig->logInGroupOnly || (bot->GetGroup() && botAI->HasRealPlayerMaster()))
+            TC_LOG_DEBUG("playerbots", "[SID] %s qualifier='%s' resolved=0 known=%zu sample=%u:'%s'", bot->GetName().c_str(),
+                         qualifier.c_str(), known, sampleId, sample);
+        return 0;
     }
+
+    int32 saveMana = (int32)round(AI_VALUE(double, "mana save level"));
+    uint32 rank = 1;
+    uint32 highestRank = 0;
+    uint32 highestSpellId = 0;
+    uint32 lowestRank = 0;
+    uint32 lowestSpellId = 0;
+
+    if (saveMana <= 1)
+    {
+        for (auto it = spellIds.rbegin(); it != spellIds.rend(); ++it)
+        {
+            auto spellId = *it;
+            SpellInfo const* pSpellInfo = sSpellMgr->GetSpellInfo(spellId);
+            if (!pSpellInfo)
+                continue;
+
+            std::string spellName = pSpellInfo->Rank;
+
+            // For atoi, the input string has to start with a digit, so lets search for the first digit
+            size_t i = 0;
+            for (; i < spellName.length(); i++)
+            {
+                if (isdigit(spellName[i]))
+                    break;
+            }
+
+            // remove the first chars, which aren't digits
+            spellName = spellName.substr(i, spellName.length() - i);
+
+            // convert the remaining text to an integer
+            int id = atoi(spellName.c_str());
+
+            if (!id)
+            {
+                highestSpellId = spellId;
+                continue;
+            }
+
+            if (!highestRank || (uint32)id > highestRank)
+            {
+                highestRank = id;
+                highestSpellId = spellId;
+            }
+
+            if (!lowestRank || (lowestRank && (uint32)id < lowestRank))
+            {
+                lowestRank = id;
+                lowestSpellId = spellId;
+            }
+        }
+    }
+    else
+    {
+        for (auto it = spellIds.rbegin(); it != spellIds.rend(); ++it)
+        {
+            auto spellId = *it;
+            if (!highestSpellId)
+                highestSpellId = spellId;
+            if (saveMana == (int32)rank)
+                return spellId;
+            lowestSpellId = spellId;
+            rank++;
+        }
+    }
+
+    uint32 castSpellId = saveMana > 1 ? lowestSpellId : highestSpellId;
+
+    if (!castSpellId && (!sPlayerbotAIConfig->logInGroupOnly || (bot->GetGroup() && botAI->HasRealPlayerMaster())))
+        TC_LOG_DEBUG("playerbots", "[SID] %s qualifier='%s' resolved=0 (rank filter dropped every match)",
+                     bot->GetName().c_str(), qualifier.c_str());
 
     return castSpellId;
 }
 
 uint32 VehicleSpellIdValue::Calculate()
 {
-    /*Vehicle* vehicle = bot->GetVehicle();
+    // #581, AC Ai/Base/Value/SpellIdValue.cpp:190-243.
+    Vehicle* vehicle = bot->GetVehicle();
     if (!vehicle)
         return 0;
 
@@ -161,7 +236,7 @@ uint32 VehicleSpellIdValue::Calculate()
         return 0;
 
     Unit* vehicleBase = vehicle->GetBase();
-    if (!vehicleBase->IsAlive())
+    if (!vehicleBase || !vehicleBase->IsAlive())
         return 0;
 
     std::string namepart = qualifier;
@@ -170,7 +245,7 @@ uint32 VehicleSpellIdValue::Calculate()
     uint32 extractedSpellId = handler.extractSpellId(namepart);
     if (extractedSpellId)
         if (SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(extractedSpellId))
-            namepart = spellInfo->SpellName[0];
+            namepart = spellInfo->SpellName;
 
     std::wstring wnamepart;
     if (!Utf8toWStr(namepart, wnamepart))
@@ -178,12 +253,13 @@ uint32 VehicleSpellIdValue::Calculate()
 
     wstrToLower(wnamepart);
     char firstSymbol = tolower(namepart[0]);
-    int spellLength = wnamepart.length();
-
-    const int loc = LocaleConstant::LOCALE_enUS;
+    size_t spellLength = wnamepart.length();
 
     Creature* creature = vehicleBase->ToCreature();
-    for (uint32 x = 0; x < MAX_CREATURE_SPELLS; ++x)
+    if (!creature)
+        return 0;
+
+    for (uint32 x = 0; x < CREATURE_MAX_SPELLS; ++x)
     {
         uint32 spellId = creature->m_spells[x];
         if (spellId == 2)
@@ -193,13 +269,13 @@ uint32 VehicleSpellIdValue::Calculate()
         if (!spellInfo || spellInfo->IsPassive())
             continue;
 
-        char const* spellName = spellInfo->SpellName[loc];
-        if (tolower(spellName[0]) != firstSymbol || strlen(spellName) != spellLength ||
+        char const* spellName = spellInfo->SpellName;
+        if (!spellName || tolower(spellName[0]) != firstSymbol || strlen(spellName) != spellLength ||
             !Utf8FitTo(spellName, wnamepart))
             continue;
 
         return spellId;
-    }*/
+    }
 
     return 0;
 }

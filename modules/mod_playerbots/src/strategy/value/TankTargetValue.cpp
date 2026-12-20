@@ -5,6 +5,7 @@
 #include "PlayerbotAIConfig.h"
 #include "Playerbots.h"
 #include "PlayerbotSpec.h"
+#include "Strategy.h"
 
 class FindTargetForTankStrategy : public FindNonCcTargetStrategy
 {
@@ -49,6 +50,9 @@ class FindTankTargetSmartStrategy : public FindTargetStrategy
 {
 public:
     FindTankTargetSmartStrategy(PlayerbotAI* botAI) : FindTargetStrategy(botAI) {}
+
+    // #413 (AC TankTargetValue.cpp:54)
+    TargetValueExclusionType GetExclusionType() override { return TargetValueExclusionType::Tank; }
 
     void CheckAttacker(Unit* attacker, ThreatManager* threatMgr) override
     {

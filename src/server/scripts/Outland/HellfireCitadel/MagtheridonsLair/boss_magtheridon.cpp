@@ -24,7 +24,6 @@ EndScriptData */
 
 #include "ScriptMgr.h"
 #include "ScriptedCreature.h"
-#include "GameObjectAI.h"
 #include "magtheridons_lair.h"
 #include "Player.h"
 #include "SpellInfo.h"
@@ -117,7 +116,7 @@ class npc_abyssal : public CreatureScript
                 FireBlast_Timer = 6000;
             }
 
-            void SpellHit(WorldObject*, const SpellInfo* spell) override
+            void SpellHit(Unit*, const SpellInfo* spell) override
             {
                 if (trigger == 2 && spell->Id == SPELL_BLAZE_TARGET)
                 {
@@ -592,42 +591,29 @@ public:
     {
     }
 
-    
-        struct go_manticron_cubeAI : public GameObjectAI
-        {
-            go_manticron_cubeAI(GameObject* go) : GameObjectAI(go) { }
+    bool OnGossipHello(Player* player, GameObject* go) override
+    {
+        InstanceScript* instance = go->GetInstanceScript();
 
-            bool OnGossipHello(Player* player, bool isUse) override
-            {
-
-            InstanceScript* instance = me->GetInstanceScript();
-
-            if (!instance)
-                return true;
-
-            if (instance->GetData(DATA_MAGTHERIDON_EVENT) != IN_PROGRESS)
-                return true;
-            Creature* Magtheridon =Unit::GetCreature(*me, instance->GetGuidData(DATA_MAGTHERIDON));
-            if (!Magtheridon || !Magtheridon->IsAlive())
-                return true;
-
-            // if exhausted or already channeling return
-            if (player->HasAura(SPELL_MIND_EXHAUSTION) || player->HasAura(SPELL_SHADOW_GRASP))
-                return true;
-
-            player->InterruptNonMeleeSpells(false);
-            player->CastSpell(player, SPELL_SHADOW_GRASP, true);
-            player->CastSpell(player, SPELL_SHADOW_GRASP_VISUAL, false);
-            CAST_AI(boss_magtheridon::boss_magtheridonAI, Magtheridon->AI())->SetClicker(me->GetGUID(), player->GetGUID());
+        if (!instance)
             return true;
-    
-            }
-        };
 
-        GameObjectAI* GetAI(GameObject* go) const override
-        {
-            return new go_manticron_cubeAI(go);
-        }
+        if (instance->GetData(DATA_MAGTHERIDON_EVENT) != IN_PROGRESS)
+            return true;
+        Creature* Magtheridon =Unit::GetCreature(*go, instance->GetGuidData(DATA_MAGTHERIDON));
+        if (!Magtheridon || !Magtheridon->IsAlive())
+            return true;
+
+        // if exhausted or already channeling return
+        if (player->HasAura(SPELL_MIND_EXHAUSTION) || player->HasAura(SPELL_SHADOW_GRASP))
+            return true;
+
+        player->InterruptNonMeleeSpells(false);
+        player->CastSpell(player, SPELL_SHADOW_GRASP, true);
+        player->CastSpell(player, SPELL_SHADOW_GRASP_VISUAL, false);
+        CAST_AI(boss_magtheridon::boss_magtheridonAI, Magtheridon->AI())->SetClicker(go->GetGUID(), player->GetGUID());
+        return true;
+    }
 };
 
 void AddSC_boss_magtheridon()

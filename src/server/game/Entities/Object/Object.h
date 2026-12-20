@@ -366,6 +366,42 @@ class MapObject
         }
 };
 
+// #850: AC Object.h:438-480 - bookkeeping for the map's updatable object list
+class UpdatableMapObject
+{
+    friend class Map;
+
+public:
+    enum UpdateState : uint8
+    {
+        NotUpdating,
+        PendingAdd,
+        Updating
+    };
+
+protected:
+    UpdatableMapObject() : _mapUpdateListOffset(0), _mapUpdateState(NotUpdating) { }
+
+private:
+    void SetMapUpdateListOffset(std::size_t const offset)
+    {
+        ASSERT(_mapUpdateState == Updating, "Attempted to set update list offset when object is not in map update list");
+        _mapUpdateListOffset = offset;
+    }
+
+    size_t GetMapUpdateListOffset() const
+    {
+        ASSERT(_mapUpdateState == Updating, "Attempted to get update list offset when object is not in map update list");
+        return _mapUpdateListOffset;
+    }
+
+    void SetUpdateState(UpdateState state) { _mapUpdateState = state; }
+    UpdateState GetUpdateState() const { return _mapUpdateState; }
+
+    size_t _mapUpdateListOffset;
+    UpdateState _mapUpdateState;
+};
+
 namespace CustomVisibility
 {
     enum class Type : uint8
@@ -470,7 +506,7 @@ class TC_GAME_API WorldObject : public Object, public WorldLocation
         bool IsOutdoors() const { return m_outdoors; }
         ZLiquidStatus GetLiquidStatus() const { return m_liquidStatus; }
 
-        InstanceScript* GetInstanceScript() const;
+        InstanceScript* GetInstanceScript();
 
         std::string const& GetName() const { return m_name; }
         void SetName(std::string const& newname) { m_name=newname; }
@@ -584,6 +620,10 @@ class TC_GAME_API WorldObject : public Object, public WorldLocation
         void UpdatePositionData();
         
         void BuildUpdate(UpdateDataMapType&) override;
+
+        // #850: AC Object.h:739-740 - true when the object must keep being updated outside the cells players visit
+        virtual bool IsUpdateNeeded();
+        bool CanBeAddedToMapUpdateList();
 
         bool isActiveObject() const { return m_isActive; }
         void setActive(bool on, ActiveFlags flag = ActiveFlags::InCombat);

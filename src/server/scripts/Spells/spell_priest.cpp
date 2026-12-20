@@ -143,10 +143,6 @@ enum PriestSpells
     SPELL_PRIEST_GLYPH_OF_MIND_FLAY_SPEED           = 120587,
     SPELL_PRIEST_VAMPIRIC_EMBRACE                   = 15290,
     SPELL_PRIEST_INNER_FOCUS                        = 89485,
-    SPELL_PRIEST_INNER_FOCUS_IMMUNITY               = 96267,
-    SPELL_PRIEST_FLASH_HEAL                         = 2061,
-    SPELL_PRIEST_GREATER_HEAL                       = 2060,
-    SPELL_PRIEST_PRAYER_OF_HEALING                  = 596,
     SPELL_PRIEST_GLYPH_OF_PSYCHIC_SCREAM            = 55676,
     SPELL_PRIEST_DIVINE_STAR_HOLY                   = 110744,
     SPELL_PRIEST_DIVINE_STAR_SHADOW                 = 122121,
@@ -212,30 +208,41 @@ enum PriestSpells
 };
 
 // Power Word : Fortitude - 21562
-class spell_pri_power_word_fortitude : public SpellScript
+class spell_pri_power_word_fortitude : public SpellScriptLoader
 {
-    PrepareSpellScript(spell_pri_power_word_fortitude);
+    public:
+        spell_pri_power_word_fortitude() : SpellScriptLoader("spell_pri_power_word_fortitude") { }
 
-    void HandleOnHit()
-    {
-        auto caster = GetCaster();
-        if (auto target = GetHitUnit())
+        class spell_pri_power_word_fortitude_SpellScript : public SpellScript
         {
-            if (target->IsInRaidWith(caster))
-            {
-                std::list<Unit*> playerList;
-                caster->GetPartyMembers(playerList);
-                // AddAura required to prevent infinite script calls loop
-                for (auto raidMember : playerList)
-                    caster->AddAura(GetSpellInfo()->Id, raidMember);
-            }
-        }
-    }
+            PrepareSpellScript(spell_pri_power_word_fortitude_SpellScript);
 
-    void Register() override
-    {
-        OnHit += SpellHitFn(spell_pri_power_word_fortitude::HandleOnHit);
-    }
+            void HandleOnHit()
+            {
+                auto caster = GetCaster();
+                if (auto target = GetHitUnit())
+                {
+                    if (target->IsInRaidWith(caster))
+                    {
+                        std::list<Unit*> playerList;
+                        caster->GetPartyMembers(playerList);
+                        // AddAura required to prevent infinite script calls loop
+                        for (auto raidMember : playerList)
+                            caster->AddAura(GetSpellInfo()->Id, raidMember);
+                    }
+                }
+            }
+
+            void Register() override
+            {
+                OnHit += SpellHitFn(spell_pri_power_word_fortitude_SpellScript::HandleOnHit);
+            }
+        };
+
+        SpellScript* GetSpellScript() const override
+        {
+            return new spell_pri_power_word_fortitude_SpellScript();
+        }
 };
 
 // 108920 - Void Tendrils
@@ -291,20 +298,31 @@ class spell_pri_void_tendrils_grasp : public AuraScript
 };
 
 // Phantasm (proc) - 114239
-class spell_pri_phantasm_proc : public SpellScript
+class spell_pri_phantasm_proc : public SpellScriptLoader
 {
-    PrepareSpellScript(spell_pri_phantasm_proc);
+    public:
+        spell_pri_phantasm_proc() : SpellScriptLoader("spell_pri_phantasm_proc") { }
 
-    void HandleOnHit()
-    {
-        if (Player* _player = GetCaster()->ToPlayer())
-            _player->RemoveMovementImpairingAuras();
-    }
+        class spell_pri_phantasm_proc_SpellScript : public SpellScript
+        {
+            PrepareSpellScript(spell_pri_phantasm_proc_SpellScript);
 
-    void Register() override
-    {
-        OnHit += SpellHitFn(spell_pri_phantasm_proc::HandleOnHit);
-    }
+            void HandleOnHit()
+            {
+                if (Player* _player = GetCaster()->ToPlayer())
+                    _player->RemoveMovementImpairingAuras();
+            }
+
+            void Register() override
+            {
+                OnHit += SpellHitFn(spell_pri_phantasm_proc_SpellScript::HandleOnHit);
+            }
+        };
+
+        SpellScript* GetSpellScript() const override
+        {
+            return new spell_pri_phantasm_proc_SpellScript();
+        }
 };
 
 // 33076 - Prayer of Mending (S12 4P bonus - Heal)
@@ -343,21 +361,32 @@ class spell_pri_holy_spark : public AuraScript
 
 // Called by Dispersion - 47585
 // Item : S12 2P bonus - Shadow
-class spell_pri_item_s12_2p_shadow : public SpellScript
+class spell_pri_item_s12_2p_shadow : public SpellScriptLoader
 {
-    PrepareSpellScript(spell_pri_item_s12_2p_shadow);
+    public:
+        spell_pri_item_s12_2p_shadow() : SpellScriptLoader("spell_pri_item_s12_2p_shadow") { }
 
-    void HandleOnHit()
-    {
-        if (Player* _player = GetCaster()->ToPlayer())
-            if (_player->HasAura(PRIEST_SPELL_2P_S12_SHADOW))
-                _player->CastSpell(_player, PRIEST_SPELL_DISPERSION_SPRINT, true);
-    }
+        class spell_pri_item_s12_2p_shadow_SpellScript : public SpellScript
+        {
+            PrepareSpellScript(spell_pri_item_s12_2p_shadow_SpellScript);
 
-    void Register() override
-    {
-        OnHit += SpellHitFn(spell_pri_item_s12_2p_shadow::HandleOnHit);
-    }
+            void HandleOnHit()
+            {
+                if (Player* _player = GetCaster()->ToPlayer())
+                    if (_player->HasAura(PRIEST_SPELL_2P_S12_SHADOW))
+                        _player->CastSpell(_player, PRIEST_SPELL_DISPERSION_SPRINT, true);
+            }
+
+            void Register() override
+            {
+                OnHit += SpellHitFn(spell_pri_item_s12_2p_shadow_SpellScript::HandleOnHit);
+            }
+        };
+
+        SpellScript* GetSpellScript() const override
+        {
+            return new spell_pri_item_s12_2p_shadow_SpellScript();
+        }
 };
 
 // 129250 - Power Word: Solace
@@ -400,62 +429,84 @@ class spell_pri_solace_and_insanity : public AuraScript
 };
 
 // Shadowfiend - 34433 or Mindbender - 123040
-class spell_pri_shadowfiend : public SpellScript
+class spell_pri_shadowfiend : public SpellScriptLoader
 {
-    PrepareSpellScript(spell_pri_shadowfiend);
+    public:
+        spell_pri_shadowfiend() : SpellScriptLoader("spell_pri_shadowfiend") { }
 
-    void HandleAfterHit()
-    {
-        if (Player* _player = GetCaster()->ToPlayer())
+        class spell_pri_shadowfiend_SpellScript : public SpellScript
         {
-            if (Unit* target = GetExplTargetUnit())
+            PrepareSpellScript(spell_pri_shadowfiend_SpellScript);
+
+            void HandleAfterHit()
             {
-                if (Guardian* pet = _player->GetGuardianPet())
+                if (Player* _player = GetCaster()->ToPlayer())
                 {
-                    pet->InitCharmInfo();
-                    pet->SetReactState(REACT_DEFENSIVE);
-                    pet->ToCreature()->AI()->AttackStart(target);
+                    if (Unit* target = GetExplTargetUnit())
+                    {
+                        if (Guardian* pet = _player->GetGuardianPet())
+                        {
+                            pet->InitCharmInfo();
+                            pet->SetReactState(REACT_DEFENSIVE);
+                            pet->ToCreature()->AI()->AttackStart(target);
+                        }
+                    }
                 }
             }
-        }
-    }
 
-    void Register() override
-    {
-        AfterHit += SpellHitFn(spell_pri_shadowfiend::HandleAfterHit);
-    }
+            void Register() override
+            {
+                AfterHit += SpellHitFn(spell_pri_shadowfiend_SpellScript::HandleAfterHit);
+            }
+        };
+
+        SpellScript* GetSpellScript() const override
+        {
+            return new spell_pri_shadowfiend_SpellScript();
+        }
 };
 
 // Called by Heal - 2050, Greater Heal - 2060 and Flash Heal - 2061
 // Strength of Soul - 89488
-class spell_pri_strength_of_soul : public SpellScript
+class spell_pri_strength_of_soul : public SpellScriptLoader
 {
-    PrepareSpellScript(spell_pri_strength_of_soul);
+    public:
+        spell_pri_strength_of_soul() : SpellScriptLoader("spell_pri_strength_of_soul") { }
 
-    void HandleOnHit()
-    {
-        if (Player* _player = GetCaster()->ToPlayer())
+        class spell_pri_strength_of_soul_SpellScript : public SpellScript
         {
-            if (Unit* target = GetHitUnit())
+            PrepareSpellScript(spell_pri_strength_of_soul_SpellScript);
+
+            void HandleOnHit()
             {
-                if (_player->HasAura(PRIEST_STRENGTH_OF_SOUL))
+                if (Player* _player = GetCaster()->ToPlayer())
                 {
-                    if (Aura *weakenedSoul = target->GetAura(PRIEST_WEAKENED_SOUL, _player->GetGUID()))
+                    if (Unit* target = GetHitUnit())
                     {
-                        if (weakenedSoul->GetDuration() > 2000)
-                            weakenedSoul->SetDuration(weakenedSoul->GetDuration() - 2000);
-                        else
-                            target->RemoveAura(PRIEST_WEAKENED_SOUL);
+                        if (_player->HasAura(PRIEST_STRENGTH_OF_SOUL))
+                        {
+                            if (Aura *weakenedSoul = target->GetAura(PRIEST_WEAKENED_SOUL, _player->GetGUID()))
+                            {
+                                if (weakenedSoul->GetDuration() > 2000)
+                                    weakenedSoul->SetDuration(weakenedSoul->GetDuration() - 2000);
+                                else
+                                    target->RemoveAura(PRIEST_WEAKENED_SOUL);
+                            }
+                        }
                     }
                 }
             }
-        }
-    }
 
-    void Register() override
-    {
-        OnHit += SpellHitFn(spell_pri_strength_of_soul::HandleOnHit);
-    }
+            void Register() override
+            {
+                OnHit += SpellHitFn(spell_pri_strength_of_soul_SpellScript::HandleOnHit);
+            }
+        };
+
+        SpellScript* GetSpellScript() const override
+        {
+            return new spell_pri_strength_of_soul_SpellScript();
+        }
 };
 
 // 596 - Prayer of Healing
@@ -497,21 +548,32 @@ class spell_pri_spirit_shell: public SpellScript
 
 // Called by Fade - 586
 // Phantasm - 108942
-class spell_pri_phantasm : public SpellScript
+class spell_pri_phantasm : public SpellScriptLoader
 {
-    PrepareSpellScript(spell_pri_phantasm);
+    public:
+        spell_pri_phantasm() : SpellScriptLoader("spell_pri_phantasm") { }
 
-    void HandleOnHit()
-    {
-        if (Player* _player = GetCaster()->ToPlayer())
-            if (_player->HasAura(PRIEST_PHANTASM_AURA))
-                _player->CastSpell(_player, PRIEST_PHANTASM_PROC, true);
-    }
+        class spell_pri_phantasm_SpellScript : public SpellScript
+        {
+            PrepareSpellScript(spell_pri_phantasm_SpellScript);
 
-    void Register() override
-    {
-        OnHit += SpellHitFn(spell_pri_phantasm::HandleOnHit);
-    }
+            void HandleOnHit()
+            {
+                if (Player* _player = GetCaster()->ToPlayer())
+                    if (_player->HasAura(PRIEST_PHANTASM_AURA))
+                        _player->CastSpell(_player, PRIEST_PHANTASM_PROC, true);
+            }
+
+            void Register() override
+            {
+                OnHit += SpellHitFn(spell_pri_phantasm_SpellScript::HandleOnHit);
+            }
+        };
+
+        SpellScript* GetSpellScript() const override
+        {
+            return new spell_pri_phantasm_SpellScript();
+        }
 };
 
 // 81662 - Evangelism
@@ -554,38 +616,49 @@ class spell_pri_archangel : public SpellScript
 };
 
 // Inner Fire - 588 or Inner Will - 73413
-class spell_pri_inner_fire_or_will : public SpellScript
+class spell_pri_inner_fire_or_will : public SpellScriptLoader
 {
-    PrepareSpellScript(spell_pri_inner_fire_or_will);
+    public:
+        spell_pri_inner_fire_or_will() : SpellScriptLoader("spell_pri_inner_fire_or_will") { }
 
-    bool Validate(SpellInfo const* /*spellInfo*/) override
-    {
-        if (!sSpellMgr->GetSpellInfo(PRIEST_INNER_FIRE) || !sSpellMgr->GetSpellInfo(PRIEST_INNER_WILL))
-            return false;
-        return true;
-    }
-
-    void HandleOnHit()
-    {
-        if (Player* _player = GetCaster()->ToPlayer())
+        class spell_pri_inner_fire_or_will_SpellScript : public SpellScript
         {
-            if (GetSpellInfo()->Id == PRIEST_INNER_FIRE)
-            {
-                if (_player->HasAura(PRIEST_INNER_WILL))
-                    _player->RemoveAura(PRIEST_INNER_WILL);
-            }
-            else if (GetSpellInfo()->Id == PRIEST_INNER_WILL)
-            {
-                if (_player->HasAura(PRIEST_INNER_FIRE))
-                    _player->RemoveAura(PRIEST_INNER_FIRE);
-            }
-        }
-    }
+            PrepareSpellScript(spell_pri_inner_fire_or_will_SpellScript);
 
-    void Register() override
-    {
-        OnHit += SpellHitFn(spell_pri_inner_fire_or_will::HandleOnHit);
-    }
+            bool Validate(SpellInfo const* /*spellInfo*/) override
+            {
+                if (!sSpellMgr->GetSpellInfo(PRIEST_INNER_FIRE) || !sSpellMgr->GetSpellInfo(PRIEST_INNER_WILL))
+                    return false;
+                return true;
+            }
+
+            void HandleOnHit()
+            {
+                if (Player* _player = GetCaster()->ToPlayer())
+                {
+                    if (GetSpellInfo()->Id == PRIEST_INNER_FIRE)
+                    {
+                        if (_player->HasAura(PRIEST_INNER_WILL))
+                            _player->RemoveAura(PRIEST_INNER_WILL);
+                    }
+                    else if (GetSpellInfo()->Id == PRIEST_INNER_WILL)
+                    {
+                        if (_player->HasAura(PRIEST_INNER_FIRE))
+                            _player->RemoveAura(PRIEST_INNER_FIRE);
+                    }
+                }
+            }
+
+            void Register() override
+            {
+                OnHit += SpellHitFn(spell_pri_inner_fire_or_will_SpellScript::HandleOnHit);
+            }
+        };
+
+        SpellScript* GetSpellScript() const override
+        {
+            return new spell_pri_inner_fire_or_will_SpellScript();
+        }
 };
 
 // 73325 - Leap of Faith, 110718 - Leap of Faith
@@ -639,49 +712,60 @@ class spell_pri_psychic_horror : public SpellScript
 };
 
 // Guardian Spirit - 47788
-class spell_pri_guardian_spirit : public AuraScript
+class spell_pri_guardian_spirit : public SpellScriptLoader
 {
-    PrepareAuraScript(spell_pri_guardian_spirit);
+    public:
+        spell_pri_guardian_spirit() : SpellScriptLoader("spell_pri_guardian_spirit") { }
 
-    uint32 healPct;
+        class spell_pri_guardian_spirit_AuraScript : public AuraScript
+        {
+            PrepareAuraScript(spell_pri_guardian_spirit_AuraScript);
 
-    bool Validate(SpellInfo const* /*spellInfo*/) override
-    {
-        if (!sSpellMgr->GetSpellInfo(PRIEST_SPELL_GUARDIAN_SPIRIT_HEAL))
-            return false;
-        return true;
-    }
+            uint32 healPct;
 
-    bool Load() override
-    {
-        healPct = GetSpellInfo()->Effects[EFFECT_1].CalcValue();
-        return true;
-    }
+            bool Validate(SpellInfo const* /*spellInfo*/) override
+            {
+                if (!sSpellMgr->GetSpellInfo(PRIEST_SPELL_GUARDIAN_SPIRIT_HEAL))
+                    return false;
+                return true;
+            }
 
-    void CalculateAmount(AuraEffect const* /*aurEff*/, float& amount, bool& /*canBeRecalculated*/)
-    {
-        // Set absorbtion amount to unlimited
-        amount = -1;
-    }
+            bool Load() override
+            {
+                healPct = GetSpellInfo()->Effects[EFFECT_1].CalcValue();
+                return true;
+            }
 
-    void Absorb(AuraEffect * /*aurEff*/, DamageInfo& dmgInfo, uint32& absorbAmount)
-    {
-        Unit* target = GetTarget();
-        if (dmgInfo.GetDamage() < target->GetHealth())
-            return;
+            void CalculateAmount(AuraEffect const* /*aurEff*/, float& amount, bool& /*canBeRecalculated*/)
+            {
+                // Set absorbtion amount to unlimited
+                amount = -1;
+            }
 
-        int32 healAmount = int32(target->CountPctFromMaxHealth(healPct));
-        // remove the aura now, we don't want 40% healing bonus
-        Remove(AURA_REMOVE_BY_ENEMY_SPELL);
-        target->CastCustomSpell(target, PRIEST_SPELL_GUARDIAN_SPIRIT_HEAL, &healAmount, NULL, NULL, true);
-        absorbAmount = dmgInfo.GetDamage();
-    }
+            void Absorb(AuraEffect * /*aurEff*/, DamageInfo& dmgInfo, uint32& absorbAmount)
+            {
+                Unit* target = GetTarget();
+                if (dmgInfo.GetDamage() < target->GetHealth())
+                    return;
 
-    void Register() override
-    {
-        DoEffectCalcAmount += AuraEffectCalcAmountFn(spell_pri_guardian_spirit::CalculateAmount, EFFECT_2, SPELL_AURA_SCHOOL_ABSORB);
-        OnEffectAbsorb += AuraEffectAbsorbFn(spell_pri_guardian_spirit::Absorb, EFFECT_2);
-    }
+                int32 healAmount = int32(target->CountPctFromMaxHealth(healPct));
+                // remove the aura now, we don't want 40% healing bonus
+                Remove(AURA_REMOVE_BY_ENEMY_SPELL);
+                target->CastCustomSpell(target, PRIEST_SPELL_GUARDIAN_SPIRIT_HEAL, &healAmount, NULL, NULL, true);
+                absorbAmount = dmgInfo.GetDamage();
+            }
+
+            void Register() override
+            {
+                DoEffectCalcAmount += AuraEffectCalcAmountFn(spell_pri_guardian_spirit_AuraScript::CalculateAmount, EFFECT_2, SPELL_AURA_SCHOOL_ABSORB);
+                OnEffectAbsorb += AuraEffectAbsorbFn(spell_pri_guardian_spirit_AuraScript::Absorb, EFFECT_2);
+            }
+        };
+
+        AuraScript* GetAuraScript() const override
+        {
+            return new spell_pri_guardian_spirit_AuraScript();
+        }
 };
 
 // 47540 - Penance
@@ -730,28 +814,39 @@ enum PrayerOfMending
 };
 
 // Prayer of Mending Heal
-class spell_pri_prayer_of_mending_heal : public SpellScript
+class spell_pri_prayer_of_mending_heal : public SpellScriptLoader
 {
-    PrepareSpellScript(spell_pri_prayer_of_mending_heal);
+    public:
+        spell_pri_prayer_of_mending_heal() : SpellScriptLoader("spell_pri_prayer_of_mending_heal") { }
 
-    void HandleHeal(SpellEffIndex /*effIndex*/)
-    {
-        if (Unit* caster = GetOriginalCaster())
+        class spell_pri_prayer_of_mending_heal_SpellScript : public SpellScript
         {
-            if (AuraEffect *aurEff = caster->GetAuraEffect(SPELL_T9_HEALING_2_PIECE, EFFECT_0))
+            PrepareSpellScript(spell_pri_prayer_of_mending_heal_SpellScript);
+
+            void HandleHeal(SpellEffIndex /*effIndex*/)
             {
-                int32 heal = GetHitHeal();
-                AddPct(heal, aurEff->GetAmount());
-                SetHitHeal(heal);
+                if (Unit* caster = GetOriginalCaster())
+                {
+                    if (AuraEffect *aurEff = caster->GetAuraEffect(SPELL_T9_HEALING_2_PIECE, EFFECT_0))
+                    {
+                        int32 heal = GetHitHeal();
+                        AddPct(heal, aurEff->GetAmount());
+                        SetHitHeal(heal);
+                    }
+                }
+
             }
+
+            void Register() override
+            {
+                OnEffectHitTarget += SpellEffectFn(spell_pri_prayer_of_mending_heal_SpellScript::HandleHeal, EFFECT_0, SPELL_EFFECT_HEAL);
+            }
+        };
+
+        SpellScript* GetSpellScript() const override
+        {
+            return new spell_pri_prayer_of_mending_heal_SpellScript();
         }
-
-    }
-
-    void Register() override
-    {
-        OnEffectHitTarget += SpellEffectFn(spell_pri_prayer_of_mending_heal::HandleHeal, EFFECT_0, SPELL_EFFECT_HEAL);
-    }
 };
 
 // 15473 - Called by Shadow Form
@@ -847,21 +942,32 @@ class spell_pri_glyph_of_shadow : public AuraScript
 };
 
 // Levitate - 1706
-class spell_pri_levitate : public SpellScript
+class spell_pri_levitate : public SpellScriptLoader
 {
-    PrepareSpellScript(spell_pri_levitate);
+    public:
+        spell_pri_levitate() : SpellScriptLoader("spell_pri_levitate") { }
 
-    void HandleDummy(SpellEffIndex /*effIndex*/)
-    {
-        if (GetCaster())
-            if (GetHitUnit())
-                GetCaster()->CastSpell(GetHitUnit(), PRIEST_SPELL_LEVITATE, true);
-    }
+        class spell_pri_levitate_SpellScript : public SpellScript
+        {
+            PrepareSpellScript(spell_pri_levitate_SpellScript);
 
-    void Register() override
-    {
-        OnEffectHitTarget += SpellEffectFn(spell_pri_levitate::HandleDummy, EFFECT_0, SPELL_EFFECT_DUMMY);
-    }
+            void HandleDummy(SpellEffIndex /*effIndex*/)
+            {
+                if (GetCaster())
+                    if (GetHitUnit())
+                        GetCaster()->CastSpell(GetHitUnit(), PRIEST_SPELL_LEVITATE, true);
+            }
+
+            void Register() override
+            {
+                OnEffectHitTarget += SpellEffectFn(spell_pri_levitate_SpellScript::HandleDummy, EFFECT_0, SPELL_EFFECT_DUMMY);
+            }
+        };
+
+        SpellScript* GetSpellScript() const override
+        {
+            return new spell_pri_levitate_SpellScript();
+        }
 };
 
 static void HandleDivineAegis(Unit* priest, Unit* target, int32 heal, AuraEffect const* aegisPassive)
@@ -986,7 +1092,7 @@ class spell_pri_power_word_shield : public AuraScript
 
         // Divine Aegis
         if (AuraEffect const* aegis = caster->GetAuraEffect(SPELL_PRIEST_DIVINE_AEGIS, EFFECT_0))
-            if (roll_chance(caster->GetFloatValue(PLAYER_FIELD_SPELL_CRIT_PERCENTAGE + GetFirstSchoolInMask(GetSpellInfo()->GetSchoolMask()))))
+            if (roll_chance_f(caster->GetFloatValue(PLAYER_FIELD_SPELL_CRIT_PERCENTAGE + GetFirstSchoolInMask(GetSpellInfo()->GetSchoolMask()))))
                 amount *= 2;
         if (AuraEffect const* glyph = caster->GetAuraEffect(SPELL_PRIEST_GLYPH_OF_POWER_WORD_SHIELD, EFFECT_0))
         {
@@ -1019,181 +1125,224 @@ class spell_pri_power_word_shield : public AuraScript
 };
 
 // 32592 - Mass Dispel
-class spell_pri_mass_dispel : public SpellScript
+class spell_pri_mass_dispel : public SpellScriptLoader
 {
-    PrepareSpellScript(spell_pri_mass_dispel);
+    public:
+        spell_pri_mass_dispel() : SpellScriptLoader("spell_pri_mass_dispel") { }
 
-    bool _hasImmunity;
+        class spell_pri_mass_dispel_SpellScript : public SpellScript
+        {
+            PrepareSpellScript(spell_pri_mass_dispel_SpellScript);
 
-    bool Load() override
-    {
-        _hasImmunity = false;
-        return true;
-    }
+            bool _hasImmunity;
 
-    void CheckAuras()
-    {
-        // Check if Immunity aura is on target
-        if (Unit* target = GetHitUnit())
-            if (target->HasAuraWithMechanic(1 << MECHANIC_IMMUNE_SHIELD))
-                _hasImmunity = true;
-    }
+            bool Load() override
+            {
+                _hasImmunity = false;
+                return true;
+            }
 
-    void HandleScript(SpellEffIndex effIndex)
-    {
-        // Glyph of Mass Dispel - Prevent dispel effect when target has immunity and no glyph is applied
-        if (_hasImmunity)
-            if (!GetCaster()->HasAura(55691))
-                PreventHitEffect(effIndex);
-    }
+            void CheckAuras()
+            {
+                // Check if Immunity aura is on target
+                if (Unit* target = GetHitUnit())
+                    if (target->HasAuraWithMechanic(1 << MECHANIC_IMMUNE_SHIELD))
+                        _hasImmunity = true;
+            }
 
-    void Register() override
-    {
-        OnEffectHitTarget += SpellEffectFn(spell_pri_mass_dispel::HandleScript, EFFECT_0, SPELL_EFFECT_DISPEL);
-        BeforeHit += SpellHitFn(spell_pri_mass_dispel::CheckAuras);
-    }
+            void HandleScript(SpellEffIndex effIndex)
+            {
+                // Glyph of Mass Dispel - Prevent dispel effect when target has immunity and no glyph is applied
+                if (_hasImmunity)
+                    if (!GetCaster()->HasAura(55691))
+                        PreventHitEffect(effIndex);
+            }
+
+            void Register() override
+            {
+                OnEffectHitTarget += SpellEffectFn(spell_pri_mass_dispel_SpellScript::HandleScript, EFFECT_0, SPELL_EFFECT_DISPEL);
+                BeforeHit += SpellHitFn(spell_pri_mass_dispel_SpellScript::CheckAuras);
+            }
+        };
+
+        SpellScript* GetSpellScript() const override
+        {
+            return new spell_pri_mass_dispel_SpellScript();
+        }
 };
 
 // Mind Blast - 8092
-class spell_pri_mind_blast : public SpellScript
+class spell_pri_mind_blast : public SpellScriptLoader
 {
-    PrepareSpellScript(spell_pri_mind_blast)
+    public:
+        spell_pri_mind_blast() : SpellScriptLoader("spell_pri_mind_blast") { }
 
-    enum
-    {
-        SPELL_DIVINE_INSIGHT_PROC = 124430,
-    };
+        class spell_pri_mind_blast_SpellScript : public SpellScript
+        {
+            PrepareSpellScript(spell_pri_mind_blast_SpellScript)
 
-    void HandleAfterHit()
-    {
-        Unit* caster = GetCaster();
-        if (!caster || caster->GetTypeId() != TYPEID_PLAYER)
-            return;
+            enum
+            {
+                SPELL_DIVINE_INSIGHT_PROC = 124430,
+            };
 
-        // Handle Divine Insight if it procced while casting current Mind Blast
-        Spell::UsedSpellMods const& mods = GetAppliedSpellMods();
-        AuraEffect* aurEff = caster->GetAuraEffect(SPELL_DIVINE_INSIGHT_PROC, EFFECT_0);
+            void HandleAfterHit()
+            {
+                Unit* caster = GetCaster();
+                if (!caster || caster->GetTypeId() != TYPEID_PLAYER)
+                    return;
 
-        if (!aurEff || mods.find(aurEff->GetBase()) != mods.end())
-            return;
+                // Handle Divine Insight if it procced while casting current Mind Blast
+                Spell::UsedSpellMods const& mods = GetAppliedSpellMods();
+                AuraEffect* aurEff = caster->GetAuraEffect(SPELL_DIVINE_INSIGHT_PROC, EFFECT_0);
 
-        caster->ToPlayer()->RemoveSpellCooldown(GetSpellInfo()->Id, true);
-    }
+                if (!aurEff || mods.find(aurEff->GetBase()) != mods.end())
+                    return;
 
-    void Register() override
-    {
-        AfterHit += SpellHitFn(spell_pri_mind_blast::HandleAfterHit);
-    }
+                caster->ToPlayer()->RemoveSpellCooldown(GetSpellInfo()->Id, true);
+            }
+
+            void Register() override
+            {
+                AfterHit += SpellHitFn(spell_pri_mind_blast_SpellScript::HandleAfterHit);
+            }
+        };
+
+        SpellScript* GetSpellScript() const override
+        {
+            return new spell_pri_mind_blast_SpellScript();
+        }
 };
 
 // Confession - 126123
-class spell_pri_confession : public SpellScript
+class spell_pri_confession : public SpellScriptLoader
 {
-    PrepareSpellScript(spell_pri_confession);
+    public:
+        spell_pri_confession() : SpellScriptLoader("spell_pri_confession") { }
 
-    void HandleDummy(SpellEffIndex /*effIndex*/)
-    {
-        uint32 confessions[57] =
+        class spell_pri_confession_SpellScript : public SpellScript
         {
-            64978,   // [%s] confesses: I once took a bow that a hunter wanted.
-            64991,   // [%s] confesses: I have "borrowed" things from my guild bank.
-            65005,   // [%s] confesses: I always forget to gem my gear.
-            65006,   // [%s] confesses: I spent six months chasing the Time-Lost Proto-Drake.
-            65007,   // [%s] confesses: I went into Alterac Valley and didn't help my team at all.
-            65008,   // [%s] confesses: I died to an elevator once. Maybe more than once.
-            65009,   // [%s] confesses: I never use the Lightwell.
-            65010,   // [%s] confesses: I always wanted to be a paladin.
-            65011,   // [%s] confesses: Troll toes sort of creep me out.
-            65012,   // [%s] confesses: I have stood in the fire.
-            65013,   // [%s] confesses: I told my raid leader that I was ready, but I wasn't really ready.
-            65014,   // [%s] confesses: I fell off of Dalaran.
-            65016,   // [%s] confesses: I asked a friend for gold to buy my first mount.
-            65018,   // [%s] confesses: I said I had been in the dungeon before, but I had no idea what I was doing. It was embarassing.
-            65019,   // [%s] confesses: I once punched a gnome. No reason. I was just having a bad day.
-            65020,   // [%s] confesses: I outbid a friend on an auction for something I didn't really want.
-            65021,   // [%s] confesses: I go into dungeons not to make Azeroth a better place, but just for loot.
-            65022,   // [%s] confesses: I wasn't really at the opening of Ahn'Qiraj. I just read about it.
-            65023,   // [%s] confesses: I don't really have a clue who the Sin'dorei are.
-            65024,   // [%s] confesses: I don't treat all of my mounts equally.
-            65025,   // [%s] confesses: I dabble in archaeology, but I'm just not that interested in history.
-            65026,   // [%s] confesses: The draenei laugh really annoys me.
-            65027,   // [%s] confesses: I haven't been in a barber shop in months. Goblins with scissors. Shudder.
-            65028,   // [%s] confesses: I thought pandaren were a type of furbolg.
-            65029,   // [%s] confesses: Oh, I took the candle.
-            65030,   // [%s] confesses: This is just a setback.
-            65031,   // [%s] confesses: I light things on fire and yell BY FIRE BE PURGED when nobody is looking.
-            65032,   // [%s] confesses: I don't really remember you in the mountains.
-            65033,   // [%s] confesses: I sometimes forget if Northrend is north or south of here.
-            65034,   // [%s] confesses: I find all these names with so many apostrophes so confusing.
-            65035,   // [%s] confesses: I forgot the Sunwell.
-            65036,   // [%s] confesses: I really wasn't prepared. Who knew?
-            65037,   // [%s] confesses: I sometimes wonder if tauren taste like... you know.
-            65038,   // [%s] confesses: I ask for the Light to give me strength, but I'm not sure if it really does.
-            65039,   // [%s] confesses: I sometimes use my mount to travel really short distances. I mean REALLY short.
-            65040,   // [%s] confesses: I don't know if Milhouse is a good guy or not.
-            65041,   // [%s] confesses: I know he's a jerk, but there's something about Garrosh....
-            65042,   // [%s] confesses: I saw a mage cast a spell once and my jaw really did drop at the damage.
-            65044,   // [%s] confesses: For a long time, I thought the plural of anecdote WAS data.
-            65045,   // [%s] confesses: Sometimes I ask for a warlock to summon me when I'm really not that far away.
-            65046,   // [%s] confesses: Sometimes when I'm questing, I want to be alone, so I pretend I can't hear my friends.
-            74300,   // [%s] confesses: When my allies get mind controlled, I try really hard to kill them.
-            74301,   // [%s] confesses: I don't use the strongest battle pets. Just the cutest ones.
-            74302,   // [%s] confesses: I get heart of the wild and the other heart of the wild confused.
-            74303,   // [%s] confesses: I always ask someone else how to reforge my gear.
-            74304,   // [%s] confesses: I inspect others to see if they are inspecting me.
-            74305,   // [%s] confesses: When pandaren tell me to slooow doooown, I just want to punch them.
-            74306,   // [%s] confesses: I always sell all of my old gear to the same vendor. Dude's rich or something.
-            74307,   // [%s] confesses: I care more about transmogrification gear than upgrade gear.
-            74308,   // [%s] confesses: I can't decide between Horde and Alliance. Horde has goblin mages with quad-pigtails but Alliance has dwarf priests with twirly braids.
-            76092,   // [%s] confesses: I haven't visited Sunsong Ranch in months. I can just imagine weeds and virmen everywhere.
-            76093,   // [%s] confesses: I think one time I tried to kill Lei Shi instead of Lei Shen.
-            76094,   // [%s] confesses: I used to think Medivh was a druid because of all the feathers.
-            76095,   // [%s] confesses: I still carry around Argent Crusade Scorugestones. You never know when they'll be useful again.
-            76096,   // [%s] confesses: I feel bad for my ground mounts. I hardly ever use them anymore.
-            76097,   // [%s] confesses: I'm going to totally ninja that hunter's loot.
-            76098    // [%s] confesses: I am confused why female draenei like gnomes.
+            PrepareSpellScript(spell_pri_confession_SpellScript);
+
+            void HandleDummy(SpellEffIndex /*effIndex*/)
+            {
+                uint32 confessions[57] = 
+                {
+                    64978,   // [%s] confesses: I once took a bow that a hunter wanted.
+                    64991,   // [%s] confesses: I have "borrowed" things from my guild bank.
+                    65005,   // [%s] confesses: I always forget to gem my gear.
+                    65006,   // [%s] confesses: I spent six months chasing the Time-Lost Proto-Drake.
+                    65007,   // [%s] confesses: I went into Alterac Valley and didn't help my team at all.
+                    65008,   // [%s] confesses: I died to an elevator once. Maybe more than once.
+                    65009,   // [%s] confesses: I never use the Lightwell.
+                    65010,   // [%s] confesses: I always wanted to be a paladin.
+                    65011,   // [%s] confesses: Troll toes sort of creep me out.
+                    65012,   // [%s] confesses: I have stood in the fire.
+                    65013,   // [%s] confesses: I told my raid leader that I was ready, but I wasn't really ready.
+                    65014,   // [%s] confesses: I fell off of Dalaran.
+                    65016,   // [%s] confesses: I asked a friend for gold to buy my first mount.
+                    65018,   // [%s] confesses: I said I had been in the dungeon before, but I had no idea what I was doing. It was embarassing.
+                    65019,   // [%s] confesses: I once punched a gnome. No reason. I was just having a bad day.
+                    65020,   // [%s] confesses: I outbid a friend on an auction for something I didn't really want.
+                    65021,   // [%s] confesses: I go into dungeons not to make Azeroth a better place, but just for loot.
+                    65022,   // [%s] confesses: I wasn't really at the opening of Ahn'Qiraj. I just read about it.
+                    65023,   // [%s] confesses: I don't really have a clue who the Sin'dorei are.
+                    65024,   // [%s] confesses: I don't treat all of my mounts equally.
+                    65025,   // [%s] confesses: I dabble in archaeology, but I'm just not that interested in history.
+                    65026,   // [%s] confesses: The draenei laugh really annoys me.
+                    65027,   // [%s] confesses: I haven't been in a barber shop in months. Goblins with scissors. Shudder.
+                    65028,   // [%s] confesses: I thought pandaren were a type of furbolg.
+                    65029,   // [%s] confesses: Oh, I took the candle.
+                    65030,   // [%s] confesses: This is just a setback.
+                    65031,   // [%s] confesses: I light things on fire and yell BY FIRE BE PURGED when nobody is looking.
+                    65032,   // [%s] confesses: I don't really remember you in the mountains.
+                    65033,   // [%s] confesses: I sometimes forget if Northrend is north or south of here.
+                    65034,   // [%s] confesses: I find all these names with so many apostrophes so confusing.
+                    65035,   // [%s] confesses: I forgot the Sunwell.
+                    65036,   // [%s] confesses: I really wasn't prepared. Who knew?
+                    65037,   // [%s] confesses: I sometimes wonder if tauren taste like... you know.
+                    65038,   // [%s] confesses: I ask for the Light to give me strength, but I'm not sure if it really does.
+                    65039,   // [%s] confesses: I sometimes use my mount to travel really short distances. I mean REALLY short.
+                    65040,   // [%s] confesses: I don't know if Milhouse is a good guy or not.
+                    65041,   // [%s] confesses: I know he's a jerk, but there's something about Garrosh....
+                    65042,   // [%s] confesses: I saw a mage cast a spell once and my jaw really did drop at the damage.
+                    65044,   // [%s] confesses: For a long time, I thought the plural of anecdote WAS data.
+                    65045,   // [%s] confesses: Sometimes I ask for a warlock to summon me when I'm really not that far away.
+                    65046,   // [%s] confesses: Sometimes when I'm questing, I want to be alone, so I pretend I can't hear my friends.
+                    74300,   // [%s] confesses: When my allies get mind controlled, I try really hard to kill them.
+                    74301,   // [%s] confesses: I don't use the strongest battle pets. Just the cutest ones.
+                    74302,   // [%s] confesses: I get heart of the wild and the other heart of the wild confused.
+                    74303,   // [%s] confesses: I always ask someone else how to reforge my gear.
+                    74304,   // [%s] confesses: I inspect others to see if they are inspecting me.
+                    74305,   // [%s] confesses: When pandaren tell me to slooow doooown, I just want to punch them.
+                    74306,   // [%s] confesses: I always sell all of my old gear to the same vendor. Dude's rich or something.
+                    74307,   // [%s] confesses: I care more about transmogrification gear than upgrade gear.
+                    74308,   // [%s] confesses: I can't decide between Horde and Alliance. Horde has goblin mages with quad-pigtails but Alliance has dwarf priests with twirly braids.
+                    76092,   // [%s] confesses: I haven't visited Sunsong Ranch in months. I can just imagine weeds and virmen everywhere.
+                    76093,   // [%s] confesses: I think one time I tried to kill Lei Shi instead of Lei Shen.
+                    76094,   // [%s] confesses: I used to think Medivh was a druid because of all the feathers.
+                    76095,   // [%s] confesses: I still carry around Argent Crusade Scorugestones. You never know when they'll be useful again.
+                    76096,   // [%s] confesses: I feel bad for my ground mounts. I hardly ever use them anymore.
+                    76097,   // [%s] confesses: I'm going to totally ninja that hunter's loot.
+                    76098    // [%s] confesses: I am confused why female draenei like gnomes.                    
+                };
+
+                auto target = GetHitUnit();
+                if (GetCaster() != target)
+                {
+                    BroadcastText const* bct = sObjectMgr->GetBroadcastText(confessions[urand(0, 56)]);
+                    Player* _player = target->ToPlayer();
+                    LocaleConstant loc_idx = _player->GetSession()->GetSessionDbLocaleIndex();
+                    std::string baseText = "";
+                    if (bct)
+                        baseText = bct->GetText(loc_idx, _player->GetGender());
+
+                    target->TextEmote(baseText.c_str(), nullptr); 
+                }
+            }
+
+            void Register() override
+            {
+                OnEffectHitTarget += SpellEffectFn(spell_pri_confession_SpellScript::HandleDummy, EFFECT_0, SPELL_EFFECT_SCRIPT_EFFECT);
+            }
+
         };
 
-        auto target = GetHitUnit();
-        if (GetCaster() != target)
+        SpellScript* GetSpellScript() const override
         {
-            BroadcastText const* bct = sObjectMgr->GetBroadcastText(confessions[urand(0, 56)]);
-            Player* _player = target->ToPlayer();
-            LocaleConstant loc_idx = _player->GetSession()->GetSessionDbLocaleIndex();
-            std::string baseText = "";
-            if (bct)
-                baseText = bct->GetText(loc_idx, _player->GetGender());
-
-            target->TextEmote(baseText.c_str(), nullptr);
+            return new spell_pri_confession_SpellScript();
         }
-    }
-
-    void Register() override
-    {
-        OnEffectHitTarget += SpellEffectFn(spell_pri_confession::HandleDummy, EFFECT_0, SPELL_EFFECT_SCRIPT_EFFECT);
-    }
 };
 
 // Glyph of Corpse Explosion - 126152
-class spell_pri_glyph_of_confession : public AuraScript
+class spell_pri_glyph_of_confession : public SpellScriptLoader
 {
-    PrepareAuraScript(spell_pri_glyph_of_confession);
-    void OnApply(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
-    {
-        if (Player* _player = GetTarget()->ToPlayer())
-            _player->LearnSpell(SPELL_PRIEST_GLYPH_OF_CONFESSION, false);
-    }
-    void OnRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
-    {
-        if (Player* _player = GetTarget()->ToPlayer())
-            if (_player->HasSpell(SPELL_PRIEST_GLYPH_OF_CONFESSION))
-                _player->RemoveSpell(SPELL_PRIEST_GLYPH_OF_CONFESSION, false, false);
-    }
-    void Register() override
-    {
-        OnEffectApply += AuraEffectApplyFn(spell_pri_glyph_of_confession::OnApply, EFFECT_0, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL);
-        OnEffectRemove += AuraEffectRemoveFn(spell_pri_glyph_of_confession::OnRemove, EFFECT_0, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL);
-    }
+    public:
+        spell_pri_glyph_of_confession() : SpellScriptLoader("spell_pri_glyph_of_confession") { }
+        class spell_pri_glyph_of_confession_AuraScript : public AuraScript
+        {
+            PrepareAuraScript(spell_pri_glyph_of_confession_AuraScript);
+            void OnApply(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+            {
+                if (Player* _player = GetTarget()->ToPlayer())
+                    _player->LearnSpell(SPELL_PRIEST_GLYPH_OF_CONFESSION, false);
+            }
+            void OnRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+            {
+                if (Player* _player = GetTarget()->ToPlayer())
+                    if (_player->HasSpell(SPELL_PRIEST_GLYPH_OF_CONFESSION))
+                        _player->RemoveSpell(SPELL_PRIEST_GLYPH_OF_CONFESSION, false, false);
+            }
+            void Register() override
+            {
+                OnEffectApply += AuraEffectApplyFn(spell_pri_glyph_of_confession_AuraScript::OnApply, EFFECT_0, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL);
+                OnEffectRemove += AuraEffectRemoveFn(spell_pri_glyph_of_confession_AuraScript::OnRemove, EFFECT_0, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL);
+            }
+        };
+        AuraScript* GetAuraScript() const override
+        {
+            return new spell_pri_glyph_of_confession_AuraScript();
+        }
 };
 
 
@@ -1353,7 +1502,7 @@ class spell_pri_shadowy_recall : public AuraScript
         if (!byAuraEffect)
             return;
 
-        if (!roll_chance(mastery->GetFloatAmount()))
+        if (!roll_chance_f(mastery->GetFloatAmount()))
             return;
 
         uint32 spellId = 0;
@@ -1421,7 +1570,7 @@ class spell_pri_spirit_of_redemption : public AuraScript
                 if (attacker)
                     attackerType = attacker->GetTypeId() == TYPEID_PLAYER ? "player" : "creature";
 
-                TC_LOG_ERROR("shitlog", "spell_pri_spirit_of_redemption, owner: {}, attacker: {} ({}), spell: {}", priest->GetGUIDLow(), attackerId, attackerType, dmgInfo.GetSpellInfo() ? dmgInfo.GetSpellInfo()->Id : 0);
+                TC_LOG_ERROR("shitlog", "spell_pri_spirit_of_redemption, owner: %u, attacker: %u (%s), spell: %u", priest->GetGUIDLow(), attackerId, attackerType, dmgInfo.GetSpellInfo() ? dmgInfo.GetSpellInfo()->Id : 0);
                 */
                 absorbAmount = dmgInfo.GetDamage();
                 return;
@@ -1434,17 +1583,16 @@ class spell_pri_spirit_of_redemption : public AuraScript
                     bg->HandleKillPlayer(priest, dmgInfo.GetAttacker()->ToPlayer());
             }
 
-            auto& auras = priest->GetAppliedAuras();
-            for (auto itr = auras.begin(); itr != auras.end();)
-            {
-                if (!itr->second->IsPositive() && itr->second->GetBase()->GetCasterGUID() != priest->GetGUID())
-                {
-                    priest->RemoveAura(itr);
-                    itr = auras.begin();
-                }
-                else
-                    ++itr;
-            }
+            // Collect first, then remove each aura once. Restarting from begin() after every removal never ends
+            // when a removal re-applies the aura: removing Guards' Mark updates visibility, and an Air Force
+            // alarm bot (npc_air_force_bots) marks the still-alive priest again at once.
+            std::vector<std::pair<uint32, ObjectGuid>> hostileAuras;
+            for (auto const& itr : priest->GetAppliedAuras())
+                if (!itr.second->IsPositive() && itr.second->GetBase()->GetCasterGUID() != priest->GetGUID())
+                    hostileAuras.emplace_back(itr.first, itr.second->GetBase()->GetCasterGUID());
+
+            for (auto const& aura : hostileAuras)
+                priest->RemoveAura(aura.first, aura.second);
             priest->CastSpell(priest, SPELL_PRIEST_SPIRIT_OF_REDEMPTION_ROOT, true);
             priest->CastSpell(priest, SPELL_PRIEST_SPIRIT_OF_REDEMPTION_FORM, true);
             priest->CastSpell(priest, SPELL_PRIEST_SPIRIT_OF_REDEMPTION_IMMUNITY, true);
@@ -1635,34 +1783,6 @@ class spell_pri_shadow_orbs : public AuraScript
     }
 };
 
-// 77487 - Shadow Orb
-// The orb visual is the aura itself; the client applies the Glyph of Shadow
-// Ravens (57985) visual override. Only the Devouring Plague announcement is
-// driven server-side, and only while the orb aura is present.
-class spell_pri_shadow_orb_visual : public AuraScript
-{
-    PrepareAuraScript(spell_pri_shadow_orb_visual);
-
-    void HandleAura(AuraEffect const*, AuraEffectHandleModes)
-    {
-        Player* priest = GetUnitOwner()->ToPlayer();
-        if (!priest)
-            return;
-
-        if (!GetAura()->IsRemoved() &&
-            priest->GetPower(POWER_SHADOW_ORBS) == priest->GetMaxPower(POWER_SHADOW_ORBS))
-            priest->CastSpell(priest, 124495, true);
-        else
-            priest->RemoveAurasDueToSpell(124495);
-    }
-
-    void Register() override
-    {
-        OnEffectApply += AuraEffectApplyFn(spell_pri_shadow_orb_visual::HandleAura, EFFECT_0, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL_OR_REAPPLY_MASK);
-        OnEffectRemove += AuraEffectRemoveFn(spell_pri_shadow_orb_visual::HandleAura, EFFECT_0, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL);
-    }
-};
-
 // 108945 - Angelic Bulwark
 class spell_pri_angelic_bulwark : public AuraScript
 {
@@ -1736,7 +1856,7 @@ class spell_pri_divine_insight_holy : public SpellScript
         if (Player* priest = GetCaster()->ToPlayer())
             if (priest->GetTalentSpecialization() == SPEC_PRIEST_HOLY)
                 if (priest->HasAura(SPELL_PRIEST_DIVINE_INSIGHT_TALENT))
-                    if (roll_chance(40))
+                    if (roll_chance_i(40))
                         priest->CastSpell(priest, SPELL_PRIEST_DIVINE_INSIGHT_HOLY, true);
     }
 
@@ -2026,7 +2146,7 @@ class spell_pri_from_darkness_comes_light : public AuraScript
                     return false;
                 if (spellInfo->Id == SPELL_PRIEST_VAMPIRIC_TOUCH ||
                     spellInfo->Id == SPELL_PRIEST_VAMPIRIC_TOUCH_SR)
-                    return roll_chance(20);
+                    return roll_chance_i(20);
                 return false;
             case SPEC_PRIEST_DISCIPLINE:    // 15% from healing spells or Smite
             case SPEC_PRIEST_HOLY:
@@ -2051,7 +2171,7 @@ class spell_pri_from_darkness_comes_light : public AuraScript
                     return false;
                 if (eventInfo.GetTypeMask() & PROC_FLAG_DONE_SPELL_MAGIC_DMG_CLASS_NEG && spellInfo->Id != SPELL_PRIEST_SMITE)
                     return false;
-                return roll_chance(15);
+                return roll_chance_i(15);
             }
             default:    // No spec - no proc
                 return false;
@@ -2942,7 +3062,7 @@ class spell_pri_mind_sear : public SpellScript
     void HandleHit()
     {
         if (AuraEffect const* mastery = GetCaster()->GetAuraEffect(SPELL_PRIEST_MASTERY_SHADOWY_RECALL, EFFECT_0))
-            if (roll_chance(mastery->GetFloatAmount()))
+            if (roll_chance_f(mastery->GetFloatAmount()))
                 GetCaster()->CastSpell(GetHitUnit(), SPELL_PRIEST_MIND_SEAR_SR, true);
     }
 
@@ -3334,7 +3454,7 @@ class spell_pri_t15_healer_4p_bonus : public AuraScript
 
         // Chance is overridden in DB, becasue we can't filter this spells by spell family flags
         // and this handler calls after chance roll
-        return roll_chance(40);
+        return roll_chance_i(40);
     }
 
     void Register() override
@@ -3359,7 +3479,7 @@ class spell_pri_t15_shadow_2p_bonus : public SpellScript
         if (!setBonus)
             return;
 
-        if (!roll_chance(setBonus->GetAmount()))
+        if (!roll_chance_i(setBonus->GetAmount()))
             return;
 
         auto const& effects = GetHitUnit()->GetAuraEffectsByType(SPELL_AURA_PERIODIC_DAMAGE);
@@ -3809,203 +3929,130 @@ class spell_mastery_shield_discipline : public AuraScript
     }
 };
 
-static void RemoveInnerFocus(Unit* caster)
-{
-    if (caster->HasAura(SPELL_PRIEST_INNER_FOCUS))
-        caster->RemoveAura(SPELL_PRIEST_INNER_FOCUS);
-    caster->RemoveAurasDueToSpell(SPELL_PRIEST_INNER_FOCUS_IMMUNITY);
-}
-
-// 596 - Prayer of Healing
-class spell_pri_prayer_of_healing : public SpellScript
-{
-    PrepareSpellScript(spell_pri_prayer_of_healing);
-
-    bool Validate(SpellInfo const* /*spellInfo*/) override
-    {
-        return sSpellMgr->GetSpellInfo(SPELL_PRIEST_INNER_FOCUS);
-    }
-
-    void HandleRemoveAura()
-    {
-        RemoveInnerFocus(GetCaster());
-    }
-
-    void Register() override
-    {
-        OnHit += SpellHitFn(spell_pri_prayer_of_healing::HandleRemoveAura);
-    }
-};
-
-// 2060 - Greater Heal
-class spell_pri_greater_heal : public SpellScript
-{
-    PrepareSpellScript(spell_pri_greater_heal);
-
-    bool Validate(SpellInfo const* /*spellInfo*/) override
-    {
-        return sSpellMgr->GetSpellInfo(SPELL_PRIEST_INNER_FOCUS);
-    }
-
-    void HandleRemoveAura()
-    {
-        RemoveInnerFocus(GetCaster());
-    }
-
-    void Register() override
-    {
-        OnHit += SpellHitFn(spell_pri_greater_heal::HandleRemoveAura);
-    }
-};
-
-// 2061 - Flash Heal
-class spell_pri_flash_heal : public SpellScript
-{
-    PrepareSpellScript(spell_pri_flash_heal);
-
-    bool Validate(SpellInfo const* /*spellInfo*/) override
-    {
-        return sSpellMgr->GetSpellInfo(SPELL_PRIEST_INNER_FOCUS);
-    }
-
-    void HandleRemoveAura()
-    {
-        RemoveInnerFocus(GetCaster());
-    }
-
-    void Register() override
-    {
-        OnHit += SpellHitFn(spell_pri_flash_heal::HandleRemoveAura);
-    }
-};
-
 void AddSC_priest_spell_scripts()
 {
-    RegisterSpellScript(spell_pri_power_word_fortitude);
-    RegisterSpellScript(spell_pri_void_tendrils);
-    RegisterSpellScript(spell_pri_void_tendrils_grasp);
-    RegisterSpellScript(spell_pri_phantasm_proc);
-    RegisterSpellScript(spell_pri_item_s12_2p_heal);
-    RegisterSpellScript(spell_pri_holy_spark);
-    RegisterSpellScript(spell_pri_item_s12_2p_shadow);
-    RegisterSpellScript(spell_pri_power_word_solace);
-    RegisterSpellScript(spell_pri_solace_and_insanity);
-    RegisterSpellScript(spell_pri_prayer_of_healing);
-    RegisterSpellScript(spell_pri_greater_heal);
-    RegisterSpellScript(spell_pri_flash_heal);
-    RegisterSpellScript(spell_pri_shadowfiend);
-    RegisterSpellScript(spell_pri_strength_of_soul);
-    RegisterSpellScript(spell_pri_spirit_shell);
-    RegisterSpellScript(spell_pri_phantasm);
-    RegisterSpellScript(spell_pri_inner_fire_or_will);
-    RegisterSpellScript(spell_pri_leap_of_faith);
-    RegisterSpellScript(spell_pri_psychic_horror);
-    RegisterSpellScript(spell_pri_guardian_spirit);
-    RegisterSpellScript(spell_pri_penance);
-    RegisterSpellScript(spell_pri_prayer_of_mending_heal);
-    RegisterSpellScript(spell_pri_rapid_renewal);
-    RegisterSpellScript(spell_pri_shadowform);
-    RegisterSpellScript(spell_pri_glyph_of_shadow);
-    RegisterSpellScript(spell_pri_evangelism);
-    RegisterSpellScript(spell_pri_archangel);
-    RegisterSpellScript(spell_pri_levitate);
-    RegisterSpellScript(spell_pri_divine_aegis);
-    RegisterSpellScript(spell_pri_power_word_shield);
-    RegisterSpellScript(spell_pri_mass_dispel);
-    RegisterSpellScript(spell_pri_mind_blast);
-    RegisterSpellScript(spell_pri_confession);
-    RegisterSpellScript(spell_pri_glyph_of_confession);
-    RegisterSpellScript(spell_pri_devouring_plague);
-    RegisterSpellScript(spell_pri_devouring_plague_heal);
-    RegisterSpellScript(spell_pri_twist_of_fate);
-    RegisterSpellScript(spell_pri_echo_of_light);
-    RegisterSpellScript(spell_pri_holy_word_sanctuary);
-    RegisterSpellScript(spell_pri_shadowy_recall);
-    RegisterSpellScript(spell_pri_spirit_of_redemption);
-    RegisterSpellScript(spell_pri_spirit_of_redemption_form);
-    RegisterSpellScript(spell_pri_shadow_word_death);
-    RegisterSpellScript(spell_pri_shadow_word_death_glyphed);
-    RegisterSpellScript(spell_pri_shadow_orbs);
-    RegisterSpellScript(spell_pri_shadow_orb_visual);
-    RegisterSpellScript(spell_pri_angelic_bulwark);
-    RegisterSpellScript(spell_pri_divine_insight_talent);
-    RegisterSpellScript(spell_pri_divine_insight_shadow);
-    RegisterSpellScript(spell_pri_divine_insight_holy);
-    RegisterSpellScript(spell_pri_prayer_of_mending_divine_insight);
-    RegisterSpellScript(spell_pri_focused_will);
-    RegisterSpellScript(spell_pri_mind_fly_selector);
-    RegisterSpellScript(spell_pri_mind_flay);
-    RegisterSpellScript(spell_pri_mind_flay_insanity);
-    RegisterSpellScript(spell_pri_mind_flay_shadowy_recall);
-    RegisterSpellScript(spell_pri_vampiric_embrace);
-    RegisterSpellScript(spell_pri_vampiric_embrace_heal);
-    RegisterSpellScript(spell_pri_mind_spike);
-    RegisterSpellScript(spell_pri_surge_of_light_consumer);
-    RegisterSpellScript(spell_pri_from_darkness_comes_light);
-    RegisterSpellScript(spell_pri_vampiric_touch);
-    RegisterSpellScript(spell_pri_surge_of);
-    RegisterSpellScript(spell_pri_train_of_thought);
-    RegisterSpellScript(spell_pri_glyph_of_mind_spike);
-    RegisterSpellScript(spell_pri_void_shift);
-    RegisterSpellScript(spell_pri_devouring_plague_shadowy_recall);
-    RegisterSpellScript(spell_pri_psychic_scream);
-    RegisterSpellScript(spell_pri_divine_star);
-    RegisterSpellScript(spell_pri_divine_star_dummy);
-    RegisterSpellScript(spell_pri_divine_star_damage_heal);
-    RegisterSpellScript(spell_pri_atonement);
-    RegisterSpellScript(spell_pri_atonement_heal);
-    RegisterSpellScript(spell_pri_chakra_serenity);
-    RegisterSpellScript(spell_pri_spectral_guise);
-    RegisterSpellScript(spell_pri_spectral_guise_remove);
-    RegisterSpellScript(spell_pri_spectral_guise_stacks);
-    RegisterSpellScript(spell_pri_glyph_of_purify);
-    RegisterSpellScript(spell_pri_glyph_of_dispel_magic);
-    RegisterSpellScript(spell_pri_mana_leech);
-    RegisterSpellScript(spell_pri_shadowy_appartions);
-    RegisterSpellScript(spell_pri_shadowy_appartion);
-    RegisterCreatureAI(npc_pri_lightwell);
-    RegisterCreatureAI(npc_pri_lightwell_periodic);
-    RegisterSpellScript(spell_pri_lightwell_charges);
-    RegisterSpellScript(spell_pri_lightwell_renew_trigger);
-    RegisterSpellScript(spell_pri_lightwell_renew);
-    RegisterSpellScript(spell_pri_lightwell_renew_hot);
-    RegisterCreatureAI(npc_pri_psy_fiend);
-    RegisterSpellScript(spell_pri_psychic_terror);
-    RegisterSpellScript(spell_pri_psychic_terror_aura);
-    RegisterSpellScript(spell_pri_psyfiend_hit_me_driver);
-    RegisterSpellScript(spell_pri_mind_sear_check);
-    RegisterSpellScript(spell_pri_mind_sear);
-    RegisterSpellScript(spell_pri_halo);
-    RegisterSpellScript(spell_pri_halo_visual);
-    RegisterSpellScript(spell_pri_halo_effect);
+    new spell_pri_power_word_fortitude();
+    new spell_script<spell_pri_void_tendrils>("spell_pri_void_tendrils");
+    new aura_script<spell_pri_void_tendrils_grasp>("spell_pri_void_tendrils_grasp");
+    new spell_pri_phantasm_proc();
+    new spell_script<spell_pri_item_s12_2p_heal>("spell_pri_item_s12_2p_heal");
+    new aura_script<spell_pri_holy_spark>("spell_pri_holy_spark");
+    new spell_pri_item_s12_2p_shadow();
+    new spell_script<spell_pri_power_word_solace>("spell_pri_power_word_solace");
+    new aura_script<spell_pri_solace_and_insanity>("spell_pri_solace_and_insanity");
+    new spell_pri_shadowfiend();
+    new spell_pri_strength_of_soul();
+    new spell_script<spell_pri_spirit_shell>("spell_pri_spirit_shell");
+    new spell_pri_devouring_plague();
+    new spell_pri_phantasm();
+    new spell_pri_inner_fire_or_will();
+    new spell_script<spell_pri_leap_of_faith>("spell_pri_leap_of_faith");
+    new spell_script<spell_pri_psychic_horror>("spell_pri_psychic_horror");
+    new spell_pri_guardian_spirit();
+    new spell_script<spell_pri_penance>("spell_pri_penance");
+    new spell_pri_prayer_of_mending_heal();
+    new aura_script<spell_pri_rapid_renewal>("spell_pri_rapid_renewal");
+    new aura_script<spell_pri_shadowform>("spell_pri_shadowform");
+    new aura_script<spell_pri_glyph_of_shadow>("spell_pri_glyph_of_shadow");
+    new aura_script<spell_pri_evangelism>("spell_pri_evangelism");
+    new spell_script<spell_pri_archangel>("spell_pri_archangel");
+    new spell_pri_levitate();
+    new aura_script<spell_pri_divine_aegis>("spell_pri_divine_aegis");
+    new aura_script<spell_pri_power_word_shield>("spell_pri_power_word_shield");
+    new spell_pri_mass_dispel();
+    new spell_pri_mind_blast();
+    new spell_pri_confession();
+    new spell_pri_glyph_of_confession();
+    new spell_script<spell_pri_devouring_plague>("spell_pri_devouring_plague");
+    new aura_script<spell_pri_devouring_plague_heal>("spell_pri_devouring_plague_heal");
+    new aura_script<spell_pri_twist_of_fate>("spell_pri_twist_of_fate");
+    new aura_script<spell_pri_echo_of_light>("spell_pri_echo_of_light");
+    new aura_script<spell_pri_holy_word_sanctuary>("spell_pri_holy_word_sanctuary");
+    new aura_script<spell_pri_shadowy_recall>("spell_pri_shadowy_recall");
+    new aura_script<spell_pri_spirit_of_redemption>("spell_pri_spirit_of_redemption");
+    new aura_script<spell_pri_spirit_of_redemption_form>("spell_pri_spirit_of_redemption_form");
+    new spell_script<spell_pri_shadow_word_death>("spell_pri_shadow_word_death");
+    new spell_script<spell_pri_shadow_word_death_glyphed>("spell_pri_shadow_word_death_glyphed");
+    new aura_script<spell_pri_shadow_orbs>("spell_pri_shadow_orbs");
+    new aura_script<spell_pri_angelic_bulwark>("spell_pri_angelic_bulwark");
+    new aura_script<spell_pri_divine_insight_talent>("spell_pri_divine_insight_talent");
+    new spell_script<spell_pri_divine_insight_shadow>("spell_pri_divine_insight_shadow");
+    new spell_script<spell_pri_divine_insight_holy>("spell_pri_divine_insight_holy");
+    new aura_script<spell_pri_prayer_of_mending_divine_insight>("spell_pri_prayer_of_mending_divine_insight");
+    new aura_script<spell_pri_focused_will>("spell_pri_focused_will");
+    new spell_script<spell_pri_mind_fly_selector>("spell_pri_mind_fly_selector");
+    new aura_script<spell_pri_mind_flay>("spell_pri_mind_flay");
+    new aura_script<spell_pri_mind_flay_insanity>("spell_pri_mind_flay_insanity");
+    new spell_script<spell_pri_mind_flay_shadowy_recall>("spell_pri_mind_flay_shadowy_recall");
+    new aura_script<spell_pri_vampiric_embrace>("spell_pri_vampiric_embrace");
+    new spell_script<spell_pri_vampiric_embrace_heal>("spell_pri_vampiric_embrace_heal");
+    new spell_script<spell_pri_mind_spike>("spell_pri_mind_spike");
+    new spell_script<spell_pri_surge_of_light_consumer>("spell_pri_surge_of_light_consumer");
+    new aura_script<spell_pri_from_darkness_comes_light>("spell_pri_from_darkness_comes_light");
+    new aura_script<spell_pri_vampiric_touch>("spell_pri_vampiric_touch");
+    new aura_script<spell_pri_surge_of>("spell_pri_surge_of");
+    new aura_script<spell_pri_train_of_thought>("spell_pri_train_of_thought");
+    new aura_script<spell_pri_glyph_of_mind_spike>("spell_pri_glyph_of_mind_spike");
+    new spell_script<spell_pri_void_shift>("spell_pri_void_shift");
+    new spell_script<spell_pri_devouring_plague_shadowy_recall>("spell_pri_devouring_plague_shadowy_recall");
+    new aura_script<spell_pri_psychic_scream>("spell_pri_psychic_scream");
+    new aura_script<spell_pri_divine_star>("spell_pri_divine_star");
+    new spell_script<spell_pri_divine_star_dummy>("spell_pri_divine_star_dummy");
+    new spell_script<spell_pri_divine_star_damage_heal>("spell_pri_divine_star_damage_heal");
+    new aura_script<spell_pri_atonement>("spell_pri_atonement");
+    new spell_script<spell_pri_atonement_heal>("spell_pri_atonement_heal");
+    new aura_script<spell_pri_chakra_serenity>("spell_pri_chakra_serenity");
+    new spell_script<spell_pri_spectral_guise>("spell_pri_spectral_guise");
+    new aura_script<spell_pri_spectral_guise_remove>("spell_pri_spectral_guise_remove");
+    new aura_script<spell_pri_spectral_guise_stacks>("spell_pri_spectral_guise_stacks");
+    new spell_script<spell_pri_glyph_of_purify>("spell_pri_glyph_of_purify");
+    new spell_script<spell_pri_glyph_of_dispel_magic>("spell_pri_glyph_of_dispel_magic");
+    new aura_script<spell_pri_mana_leech>("spell_pri_mana_leech");
+    new aura_script<spell_pri_shadowy_appartions>("spell_pri_shadowy_appartions");
+    new spell_script<spell_pri_shadowy_appartion>("spell_pri_shadowy_appartion");
+    new creature_script<npc_pri_lightwell>("npc_pri_lightwell");
+    new creature_script<npc_pri_lightwell_periodic>("npc_pri_lightwell_periodic");
+    new aura_script<spell_pri_lightwell_charges>("spell_pri_lightwell_charges");
+    new spell_script<spell_pri_lightwell_renew_trigger>("spell_pri_lightwell_renew_trigger");
+    new spell_script<spell_pri_lightwell_renew>("spell_pri_lightwell_renew");
+    new aura_script<spell_pri_lightwell_renew_hot>("spell_pri_lightwell_renew_hot");
+    new creature_script<npc_pri_psy_fiend>("npc_pri_psy_fiend");
+    new spell_script<spell_pri_psychic_terror>("spell_pri_psychic_terror");
+    new aura_script<spell_pri_psychic_terror_aura>("spell_pri_psychic_terror_aura");
+    new aura_script<spell_pri_psyfiend_hit_me_driver>("spell_pri_psyfiend_hit_me_driver");
+    new spell_script<spell_pri_mind_sear_check>("spell_pri_mind_sear_check");
+    new spell_script<spell_pri_mind_sear>("spell_pri_mind_sear");
+    new spell_script<spell_pri_halo>("spell_pri_halo");
+    new spell_script<spell_pri_halo_visual>("spell_pri_halo_visual");
+    new spell_script<spell_pri_halo_effect>("spell_pri_halo_effect");
     new atrigger_script<sat_pri_halo>("sat_pri_halo");
     new atrigger_script<sat_priest_power_word_barrier>("sat_priest_power_word_barrier");
-    RegisterSpellScript(spell_pri_glyph_of_prayer_of_mending);
-    RegisterSpellScript(spell_pri_cascade);
-    RegisterSpellScript(spell_pri_cascade_missile);
-    RegisterSpellScript(spell_pri_cascade_selector);
-    RegisterSpellScript(spell_pri_prayer_of_mending);
-    RegisterSpellScript(spell_pri_t15_healer_2p_bonus);
-    RegisterSpellScript(spell_pri_t15_healer_4p_bonus);
-    RegisterSpellScript(spell_pri_t15_shadow_2p_bonus);
-    RegisterSpellScriptWithArgs(spell_pri_shadowy_appartions, "spell_pri_t15_shadow_p4_bonus");
-    RegisterSpellScript(spell_pri_t16_healer_2p_bonus);
-    RegisterSpellScript(spell_pri_t16_healer_4p_bonus);
-    RegisterSpellScript(spell_pri_absolution);
-    RegisterSpellScript(spell_pri_t16_shadow_4p_bonus);
-    RegisterSpellScript(spell_pri_glyph_of_smite);
-    RegisterSpellScript(spell_pri_angelic_feather);
+    new spell_script<spell_pri_glyph_of_prayer_of_mending>("spell_pri_glyph_of_prayer_of_mending");
+    new spell_script<spell_pri_cascade>("spell_pri_cascade");
+    new spell_script<spell_pri_cascade_missile>("spell_pri_cascade_missile");
+    new spell_script<spell_pri_cascade_selector>("spell_pri_cascade_selector");
+    new spell_script<spell_pri_prayer_of_mending>("spell_pri_prayer_of_mending");
+    new spell_script<spell_pri_t15_healer_2p_bonus>("spell_pri_t15_healer_2p_bonus");
+    new aura_script<spell_pri_t15_healer_4p_bonus>("spell_pri_t15_healer_4p_bonus");
+    new spell_script<spell_pri_t15_shadow_2p_bonus>("spell_pri_t15_shadow_2p_bonus");
+    new aura_script<spell_pri_shadowy_appartions>("spell_pri_t15_shadow_p4_bonus");
+    new aura_script<spell_pri_t16_healer_2p_bonus>("spell_pri_t16_healer_2p_bonus");
+    new aura_script<spell_pri_t16_healer_4p_bonus>("spell_pri_t16_healer_4p_bonus");
+    new aura_script<spell_pri_absolution>("spell_pri_absolution");
+    new aura_script<spell_pri_t16_shadow_4p_bonus>("spell_pri_t16_shadow_4p_bonus");
+    new spell_script<spell_pri_glyph_of_smite>("spell_pri_glyph_of_smite");
+    new spell_script<spell_pri_angelic_feather>("spell_pri_angelic_feather");
     new atrigger_script<sat_pri_angelic_feather>("sat_pri_angelic_feather");
-    RegisterSpellScript(spell_pri_glyph_of_inner_sanctum);
-    RegisterSpellScript(spell_pri_glyph_of_leap_of_faith);
-    RegisterSpellScript(spell_pri_desperate_prayer);
-    RegisterSpellScript(spell_pri_circle_of_healing);
-    RegisterSpellScript(spell_pri_binding_heal);
-    RegisterSpellScript(spell_pri_fear_ward);
-    RegisterSpellScript(spell_pri_glyph_of_heavens);
-    RegisterSpellScript(spell_pri_glyph_of_levitate);
-    RegisterSpellScript(spell_pri_prayer_of_mending_proc);
-    RegisterSpellScript(spell_pri_chakra_chastise);
-    RegisterSpellScript(spell_pri_glyph_of_inspired_hymns);
-    RegisterSpellScript(spell_mastery_shield_discipline);
+    new spell_script<spell_pri_glyph_of_inner_sanctum>("spell_pri_glyph_of_inner_sanctum");
+    new spell_script<spell_pri_glyph_of_leap_of_faith>("spell_pri_glyph_of_leap_of_faith");
+    new spell_script<spell_pri_desperate_prayer>("spell_pri_desperate_prayer");
+    new spell_script<spell_pri_circle_of_healing>("spell_pri_circle_of_healing");
+    new spell_script<spell_pri_binding_heal>("spell_pri_binding_heal");
+    new aura_script<spell_pri_fear_ward>("spell_pri_fear_ward");
+    new aura_script<spell_pri_glyph_of_heavens>("spell_pri_glyph_of_heavens");
+    new aura_script<spell_pri_glyph_of_levitate>("spell_pri_glyph_of_levitate");
+    new aura_script<spell_pri_prayer_of_mending_proc>("spell_pri_prayer_of_mending_proc");
+    new aura_script<spell_pri_chakra_chastise>("spell_pri_chakra_chastise");
+    new aura_script<spell_pri_glyph_of_inspired_hymns>("spell_pri_glyph_of_inspired_hymns");
+    new aura_script<spell_mastery_shield_discipline>("spell_mastery_shield_discipline");
 }

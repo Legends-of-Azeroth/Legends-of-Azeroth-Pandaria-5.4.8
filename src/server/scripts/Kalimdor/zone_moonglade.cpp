@@ -1,5 +1,5 @@
 /*
-* This file is part of the Legends of Azeroth Pandaria Project. See THANKS file for Copyright information
+* This file is part of the Pandaria 5.4.8 Project. See THANKS file for Copyright information
 *
 * This program is free software; you can redistribute it and/or modify it
 * under the terms of the GNU General Public License as published by the
@@ -88,7 +88,7 @@ public:
             DoCast(SPELL_OMEN_SUMMON_SPOTLIGHT);
         }
 
-        void SpellHit(WorldObject* /*caster*/, const SpellInfo* spell) override
+        void SpellHit(Unit* /*caster*/, const SpellInfo* spell) override
         {
             if (spell->Id == SPELL_ELUNE_CANDLE)
             {
@@ -178,43 +178,26 @@ class npc_bunthen_plainswind : public CreatureScript
     public:
         npc_bunthen_plainswind() : CreatureScript("npc_bunthen_plainswind") { }
 
-    
-
-        
-        struct npc_bunthen_plainswindAI : public ScriptedAI
+        bool OnGossipSelect(Player* player, Creature* creature, uint32 /*sender*/, uint32 action) override
         {
-            npc_bunthen_plainswindAI(Creature* creature) : ScriptedAI(creature) { }
+            player->PlayerTalkClass->ClearMenus();
 
-            bool OnGossipHello(Player* player) override
+            if (action == GOSSIP_ACTION_INFO_DEF + 1)
             {
-
-                if (player->GetClass() == CLASS_DRUID && (me->GetEntry() == 11798 && player->GetTeam() == HORDE || me->GetEntry() == 11800 && player->GetTeam() != HORDE))
-                    player->ADD_GOSSIP_ITEM_DB(player->GetDefaultGossipMenuForSource(me), 0, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 1);
-
-                player->SEND_GOSSIP_MENU(player->GetGossipTextId(me), me->GetGUID());
-                return true;
-        
+                player->CLOSE_GOSSIP_MENU();
+                player->ActivateTaxiPathTo(player->GetTeam() == HORDE ? 316 : 315);
             }
-        
-            bool OnGossipSelect(Player* player, uint32 sender, uint32 action) override
-            {
 
-                        player->PlayerTalkClass->ClearMenus();
+            return true;
+        }
 
-                        if (action == GOSSIP_ACTION_INFO_DEF + 1)
-                        {
-                            player->CLOSE_GOSSIP_MENU();
-                            player->ActivateTaxiPathTo(player->GetTeam() == HORDE ? 316 : 315);
-                        }
-
-                        return true;
-        
-            }
-};
-
-        CreatureAI* GetAI(Creature* creature) const override
+        bool OnGossipHello(Player* player, Creature* creature) override
         {
-            return new npc_bunthen_plainswindAI(creature);
+            if (player->GetClass() == CLASS_DRUID && (creature->GetEntry() == 11798 && player->GetTeam() == HORDE || creature->GetEntry() == 11800 && player->GetTeam() != HORDE))
+                player->ADD_GOSSIP_ITEM_DB(player->GetDefaultGossipMenuForSource(creature), 0, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 1);
+
+            player->SEND_GOSSIP_MENU(player->GetGossipTextId(creature), creature->GetGUID());
+            return true;
         }
 };
 

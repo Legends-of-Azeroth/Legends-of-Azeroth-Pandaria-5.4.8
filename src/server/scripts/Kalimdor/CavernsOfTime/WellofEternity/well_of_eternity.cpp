@@ -16,7 +16,6 @@
 */
 
 #include "ScriptPCH.h"
-#include "GameObjectAI.h"
 #include "Vehicle.h"
 #include "well_of_eternity.h"
 
@@ -676,20 +675,16 @@ class npc_well_of_eternity_legion_demon : public CreatureScript
                     DoCastAOE(SPELL_AGGRO_ILLIDAN, true);
             }
 
-            void SpellHit(WorldObject* caster, const SpellInfo* spell) override
+            void SpellHit(Unit* caster, const SpellInfo* spell) override
             {
-                Unit* unitCaster = caster ? caster->ToUnit() : nullptr;
-                if (!unitCaster)
-                    return;
-
                 if (me->HasFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE))
                     return;
                 if (spell->Id == SPELL_ARCHIVED_DEMON_1)
-                    DoCast(unitCaster, SPELL_ARCHIVED_DEMON_2, true);
+                    DoCast(caster, SPELL_ARCHIVED_DEMON_2, true);
                 else if (spell->Id == SPELL_SHADOWCLOAK_AGGRO)
                 {
-                    unitCaster->RemoveAura(SPELL_SHADOW_WALK_AURA);
-                    AttackStart(unitCaster);
+                    caster->RemoveAura(SPELL_SHADOW_WALK_AURA);
+                    AttackStart(caster);
                 }
             }
 
@@ -837,9 +832,78 @@ class npc_well_of_eternity_illidan_1 : public CreatureScript
     public:
         npc_well_of_eternity_illidan_1() : CreatureScript("npc_well_of_eternity_illidan_1") { }
 
-        
+        bool OnGossipHello(Player* player, Creature* creature) override
+        {
+            if (InstanceScript* instance = creature->GetInstanceScript())
+            {
+                if (instance->GetBossState(DATA_PEROTHARN) == DONE)
+                {
+                    player->ADD_GOSSIP_ITEM_DB(13163, 1, 0, 0);
+                    player->SEND_GOSSIP_MENU(18958, creature->GetGUID());
+                }
+                else
+                {
+                    creature->AI()->DoAction(ACTION_ILLIDAN_1_STOP_NAGGING);
+                    if (!creature->HasAura(SPELL_SHADOWCLOAK_ILLIDAN))
+                    {
+                        player->ADD_GOSSIP_ITEM_DB(13162, 0, 0, 0);
+                        player->SEND_GOSSIP_MENU(18550, creature->GetGUID());
+                    }
+                    else
+                    {
+                        player->ADD_GOSSIP_ITEM_DB(13163, 0, 0, 0);
+                        if (player->IsGameMaster())
+                            player->ADD_GOSSIP_ITEM(GOSSIP_ICON_DOT, "Skip to boss.", 0, 100);
+                        player->SEND_GOSSIP_MENU(18551, creature->GetGUID());
+                    }
+                }
+            }
+            return true;
+        }
 
-    
+        bool OnGossipSelect(Player* player, Creature* creature, uint32 /*sender*/, uint32 action) override
+        {
+            player->PlayerTalkClass->ClearMenus();
+            player->CLOSE_GOSSIP_MENU();
+            
+            if (InstanceScript* instance = creature->GetInstanceScript())
+            {
+                if (instance->GetBossState(DATA_PEROTHARN) == DONE)
+                {
+                    creature->RemoveFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP);
+                    creature->AI()->DoAction(ACTION_ILLIDAN_1_OUTRO_RESUME);
+                }
+                else
+                {
+                    if (!creature->HasAura(SPELL_SHADOWCLOAK_ILLIDAN))
+                    {
+                        creature->AI()->DoAction(ACTION_ILLIDAN_1_PRESTART);
+                    }
+                    else
+                    {
+                        if (action == 100)
+                        {
+                            // Preevent skip for GMs
+                            if (InstanceScript* instance = creature->GetInstanceScript())
+                            {
+                                instance->SetData(DATA_EVENT_ILLIDAN_1, DONE);
+                                instance->SetData(DATA_LEGION_DEMON_BLOCKED_PATH_LEFT, 1);
+                                instance->SetData(DATA_LEGION_DEMON_BLOCKED_PATH_RIGHT, 1);
+                                instance->SetData(DATA_LEGION_DEMON_BLOCKED_PATH_FORWARD, 1);
+                            }
+                            creature->AI()->DoAction(ACTION_ILLIDAN_1_SKIP);
+                        }
+                        else
+                        {
+                            creature->AI()->DoAction(ACTION_ILLIDAN_1_START);
+                            if (InstanceScript* instance = creature->GetInstanceScript())
+                                instance->SetData(DATA_EVENT_ILLIDAN_1, IN_PROGRESS);
+                        }
+                    }
+                }
+            }
+            return true;
+        }
 
         struct npc_well_of_eternity_illidan_1AI : public ScriptedAI
         {
@@ -1026,16 +1090,12 @@ class npc_well_of_eternity_illidan_1 : public CreatureScript
                 }
             }
 
-            void SpellHit(WorldObject* caster, const SpellInfo* spell) override
+            void SpellHit(Unit* caster, const SpellInfo* spell) override
             {
-                Unit* unitCaster = caster ? caster->ToUnit() : nullptr;
-                if (!unitCaster)
-                    return;
-
                 if (spell->Id == SPELL_AGGRO_ILLIDAN)
                 {
                     me->RemoveAura(SPELL_SHADOWCLOAK_ILLIDAN);
-                    AttackStart(unitCaster);
+                    AttackStart(caster);
                     if (!aggroTalkCooldown)
                     {
                         Talk(RAND(SAY_ILLIDAN_1_AGGRO_1, SAY_ILLIDAN_1_AGGRO_2));
@@ -1257,12 +1317,28 @@ class npc_well_of_eternity_illidan_1 : public CreatureScript
                 if (timerSpawnLegionDemon <= diff)
                 {
                     timerSpawnLegionDemon += 2500;
+                    // #905: cap the live pre-event demons. Unblocked paths (a harness skipping the release, or players
+                    // standing aside) let this add 6 every 2.5 s forever; w104 had ~1100 alive around Peroth'arn's spot,
+                    // which made his Drain Essence an N^2 knockback fan-out and hung the map thread.
+                    preEventDemons.remove_if([this](ObjectGuid const& guid)
+                    {
+                        Creature* d = ObjectAccessor::GetCreature(*me, guid);
+                        return !d || !d->IsAlive();
+                    });
+                    if (preEventDemons.size() >= 48)
+                        return;
+                    // #905 (W1 lane): the third Portal Energy Focus sets DATA_EVENT_ILLIDAN_1 DONE (go_npc_well_of_eternity_portal_
+                    // energy_focus, GO 209448): the portals are shut and no more demons march. The path-block datas below say the
+                    // same on the real escort; this also holds when the event is completed any other way (GM skip, a harness).
+                    if (instance && instance->GetData(DATA_EVENT_ILLIDAN_1) == DONE)
+                        return;
                     if (instance && (!instance->GetData(DATA_LEGION_DEMON_BLOCKED_PATH_LEFT) || !instance->GetData(DATA_LEGION_DEMON_BLOCKED_PATH_RIGHT) || !instance->GetData(DATA_LEGION_DEMON_BLOCKED_PATH_FORWARD)))
                     {
                         for (LegionDemonFormationPosition pos = FORMATION_LEGION_DEMON_FORE_LEFT; pos <= FORMATION_LEGION_DEMON_BACK_RIGHT; pos = LegionDemonFormationPosition(pos + 1))
                         {
                             if (Creature* demon = me->SummonCreature(NPC_LEGION_DEMON_PREEVENT, legionDemonScenePathForward[0], TEMPSUMMON_MANUAL_DESPAWN))
                             {
+                                preEventDemons.push_back(demon->GetGUID());
                                 LegionDemonPathDirection dir;
                                 switch (pos)
                                 {
@@ -1379,87 +1455,12 @@ class npc_well_of_eternity_illidan_1 : public CreatureScript
             uint32 waypointMovementDelay;
             int32 waypointIndex;
             uint32 timerSpawnLegionDemon;
+            GuidList preEventDemons;   // #905: live pre-event Legion Demons summoned here (capped, see SpawnDemons)
             uint32 aggroTalkCooldown;
             uint32 victimCheckTimer;
             EventMap events;
             InstanceScript* instance;
-                    bool OnGossipHello(Player* player) override
-            {
-
-                if (InstanceScript* instance = me->GetInstanceScript())
-                {
-                    if (instance->GetBossState(DATA_PEROTHARN) == DONE)
-                    {
-                        player->ADD_GOSSIP_ITEM_DB(13163, 1, 0, 0);
-                        player->SEND_GOSSIP_MENU(18958, me->GetGUID());
-                    }
-                    else
-                    {
-                        me->AI()->DoAction(ACTION_ILLIDAN_1_STOP_NAGGING);
-                        if (!me->HasAura(SPELL_SHADOWCLOAK_ILLIDAN))
-                        {
-                            player->ADD_GOSSIP_ITEM_DB(13162, 0, 0, 0);
-                            player->SEND_GOSSIP_MENU(18550, me->GetGUID());
-                        }
-                        else
-                        {
-                            player->ADD_GOSSIP_ITEM_DB(13163, 0, 0, 0);
-                            if (player->IsGameMaster())
-                                player->ADD_GOSSIP_ITEM(GOSSIP_ICON_DOT, "Skip to boss.", 0, 100);
-                            player->SEND_GOSSIP_MENU(18551, me->GetGUID());
-                        }
-                    }
-                }
-                return true;
-        
-            }
-        
-            bool OnGossipSelect(Player* player, uint32 sender, uint32 action) override
-            {
-
-                        player->PlayerTalkClass->ClearMenus();
-                        player->CLOSE_GOSSIP_MENU();
-            
-                        if (InstanceScript* instance = me->GetInstanceScript())
-                        {
-                            if (instance->GetBossState(DATA_PEROTHARN) == DONE)
-                            {
-                                me->RemoveFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP);
-                                me->AI()->DoAction(ACTION_ILLIDAN_1_OUTRO_RESUME);
-                            }
-                            else
-                            {
-                                if (!me->HasAura(SPELL_SHADOWCLOAK_ILLIDAN))
-                                {
-                                    me->AI()->DoAction(ACTION_ILLIDAN_1_PRESTART);
-                                }
-                                else
-                                {
-                                    if (action == 100)
-                                    {
-                                        // Preevent skip for GMs
-                                        if (InstanceScript* instance = me->GetInstanceScript())
-                                        {
-                                            instance->SetData(DATA_EVENT_ILLIDAN_1, DONE);
-                                            instance->SetData(DATA_LEGION_DEMON_BLOCKED_PATH_LEFT, 1);
-                                            instance->SetData(DATA_LEGION_DEMON_BLOCKED_PATH_RIGHT, 1);
-                                            instance->SetData(DATA_LEGION_DEMON_BLOCKED_PATH_FORWARD, 1);
-                                        }
-                                        me->AI()->DoAction(ACTION_ILLIDAN_1_SKIP);
-                                    }
-                                    else
-                                    {
-                                        me->AI()->DoAction(ACTION_ILLIDAN_1_START);
-                                        if (InstanceScript* instance = me->GetInstanceScript())
-                                            instance->SetData(DATA_EVENT_ILLIDAN_1, IN_PROGRESS);
-                                    }
-                                }
-                            }
-                        }
-                        return true;
-        
-            }
-};
+        };
 
         CreatureAI* GetAI(Creature* creature) const override
         {
@@ -1484,17 +1485,13 @@ class npc_well_of_eternity_legion_demon_preevent : CreatureScript
                 pos = FORMATION_LEGION_DEMON_NOT_SET;
             }
 
-            void SpellHit(WorldObject* caster, const SpellInfo* spell) override
+            void SpellHit(Unit* caster, const SpellInfo* spell) override
             {
-                Unit* unitCaster = caster ? caster->ToUnit() : nullptr;
-                if (!unitCaster)
-                    return;
-
                 if (spell->Id == SPELL_SHADOWCLOAK_AGGRO)
                 {
-                    unitCaster->RemoveAura(SPELL_SHADOW_WALK_AURA);
+                    caster->RemoveAura(SPELL_SHADOW_WALK_AURA);
                     if (Creature* guardian = GetClosestCreatureWithEntry(me, NPC_GUARDIAN_DEMON, 200))
-                        guardian->AI()->SetGUID(unitCaster->GetGUID());
+                        guardian->AI()->SetGUID(caster->GetGUID());
                 }
             }
 
@@ -1722,16 +1719,12 @@ class npc_well_of_eternity_guardian_demon : CreatureScript
                 Talk(RAND(2,3,4));
             }
 
-            void SpellHit(WorldObject* caster, const SpellInfo* spell) override
+            void SpellHit(Unit* caster, const SpellInfo* spell) override
             {
-                Unit* unitCaster = caster ? caster->ToUnit() : nullptr;
-                if (!unitCaster)
-                    return;
-
                 if (spell->Id == SPELL_SHADOWCLOAK_AGGRO)
                 {
-                    unitCaster->RemoveAura(SPELL_SHADOW_WALK_AURA);
-                    SetGUID(unitCaster->GetGUID(), 0);
+                    caster->RemoveAura(SPELL_SHADOW_WALK_AURA);
+                    SetGUID(caster->GetGUID(), 0);
                 }
             }
 
@@ -2175,18 +2168,14 @@ class npc_well_of_eternity_portal_trash : public CreatureScript
                     DoCastAOE(SPELL_AGGRO_ILLIDAN, true);
             }
 
-            void SpellHit(WorldObject* caster, const SpellInfo* spell) override
+            void SpellHit(Unit* caster, const SpellInfo* spell) override
             {
-                Unit* unitCaster = caster ? caster->ToUnit() : nullptr;
-                if (!unitCaster)
-                    return;
-
                 if (me->HasFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE))
                     return;
                 if (spell->Id == SPELL_SHADOWCLOAK_AGGRO)
                 {
-                    unitCaster->RemoveAura(SPELL_SHADOW_WALK_AURA);
-                    AttackStart(unitCaster);
+                    caster->RemoveAura(SPELL_SHADOW_WALK_AURA);
+                    AttackStart(caster);
                 }
             }
 
@@ -2473,73 +2462,62 @@ class go_npc_well_of_eternity_portal_energy_focus : public GameObjectScript
     public:
         go_npc_well_of_eternity_portal_energy_focus() : GameObjectScript("go_npc_well_of_eternity_portal_energy_focus") { }
 
-                struct go_npc_well_of_eternity_portal_energy_focusAI : public GameObjectAI
+        void OnLootStateChanged(GameObject* go, uint32 state, Unit* /*unit*/) override
         {
-            go_npc_well_of_eternity_portal_energy_focusAI(GameObject* go) : GameObjectAI(go) { }
+            if (state != GO_JUST_DEACTIVATED)
+                return;
+            if (go->HasFlag(GAMEOBJECT_FIELD_FLAGS, GO_FLAG_NOT_SELECTABLE))
+                return;
+            go->SetFlag(GAMEOBJECT_FIELD_FLAGS, GO_FLAG_NOT_SELECTABLE);
 
-    void OnLootStateChanged(uint32 state, Unit* /*unit*/) override
+            if (Creature* stalker = GetClosestCreatureWithEntry(go, NPC_FEL_CRYSTAL_STALKER, 10))
+                stalker->GetAI()->DoAction(ACTION_FEL_CRYSTAL_STALKER_MELTDOWN);
+
+            uint32 guardianPath = 0;
+            uint32 guardianDbGuid1 = 0, guardianDbGuid2 = 0;
+            uint32 creditEntry = 0;
+
+            switch (go->GetEntry())
             {
-                if (state != GO_JUST_DEACTIVATED)
+                case GO_PORTAL_ENERGY_FOCUS_1:
+                    if (InstanceScript* instance = go->GetInstanceScript())
+                        instance->SetData(DATA_LEGION_DEMON_BLOCKED_PATH_LEFT, 1);
+                    guardianDbGuid1 = guardianDbGuid2 = GUID_GUARDIAN_LEFT;
+                    guardianPath = 1;
+                    creditEntry = 58239;
+                    break;
+                case GO_PORTAL_ENERGY_FOCUS_2:
+                    if (InstanceScript* instance = go->GetInstanceScript())
+                        instance->SetData(DATA_LEGION_DEMON_BLOCKED_PATH_RIGHT, 1);
+                    guardianDbGuid1 = guardianDbGuid2 = GUID_GUARDIAN_RIGHT;
+                    guardianPath = 2;
+                    creditEntry = 58240;
+                    break;
+                case GO_PORTAL_ENERGY_FOCUS_3:
+                    if (InstanceScript* instance = go->GetInstanceScript())
+                    {
+                        instance->SetData(DATA_LEGION_DEMON_BLOCKED_PATH_FORWARD, 1);
+                        instance->SetData(DATA_EVENT_ILLIDAN_1, DONE);
+                    }
+                    guardianDbGuid1 = GUID_GUARDIAN_CENTER_1;
+                    guardianDbGuid2 = GUID_GUARDIAN_CENTER_2;
+                    guardianPath = 3;
+                    creditEntry = 58241;
+                    break;
+                default:
                     return;
-                if (me->HasFlag(GAMEOBJECT_FIELD_FLAGS, GO_FLAG_NOT_SELECTABLE))
-                    return;
-                me->SetFlag(GAMEOBJECT_FIELD_FLAGS, GO_FLAG_NOT_SELECTABLE);
-
-                if (Creature* stalker = GetClosestCreatureWithEntry(me, NPC_FEL_CRYSTAL_STALKER, 10))
-                    stalker->GetAI()->DoAction(ACTION_FEL_CRYSTAL_STALKER_MELTDOWN);
-
-                uint32 guardianPath = 0;
-                uint32 guardianDbGuid1 = 0, guardianDbGuid2 = 0;
-                uint32 creditEntry = 0;
-
-                switch (me->GetEntry())
-                {
-                    case GO_PORTAL_ENERGY_FOCUS_1:
-                        if (InstanceScript* instance = me->GetInstanceScript())
-                            instance->SetData(DATA_LEGION_DEMON_BLOCKED_PATH_LEFT, 1);
-                        guardianDbGuid1 = guardianDbGuid2 = GUID_GUARDIAN_LEFT;
-                        guardianPath = 1;
-                        creditEntry = 58239;
-                        break;
-                    case GO_PORTAL_ENERGY_FOCUS_2:
-                        if (InstanceScript* instance = me->GetInstanceScript())
-                            instance->SetData(DATA_LEGION_DEMON_BLOCKED_PATH_RIGHT, 1);
-                        guardianDbGuid1 = guardianDbGuid2 = GUID_GUARDIAN_RIGHT;
-                        guardianPath = 2;
-                        creditEntry = 58240;
-                        break;
-                    case GO_PORTAL_ENERGY_FOCUS_3:
-                        if (InstanceScript* instance = me->GetInstanceScript())
-                        {
-                            instance->SetData(DATA_LEGION_DEMON_BLOCKED_PATH_FORWARD, 1);
-                            instance->SetData(DATA_EVENT_ILLIDAN_1, DONE);
-                        }
-                        guardianDbGuid1 = GUID_GUARDIAN_CENTER_1;
-                        guardianDbGuid2 = GUID_GUARDIAN_CENTER_2;
-                        guardianPath = 3;
-                        creditEntry = 58241;
-                        break;
-                    default:
-                        return;
-                }
-
-                std::list<Creature*> guardians;
-                GetCreatureListWithEntryInGrid(guardians, me, NPC_GUARDIAN_DEMON, 200);
-                for (std::list<Creature*>::iterator itr = guardians.begin(); itr != guardians.end(); ++itr)
-                    if (Creature* guardian = *itr)
-                        if (guardian->GetDBTableGUIDLow() == guardianDbGuid1 || guardian->GetDBTableGUIDLow() == guardianDbGuid2)
-                            guardian->AI()->SetData(1, guardianPath++);
-
-                if (InstanceScript* instance = me->GetInstanceScript())
-                    instance->DoKilledMonsterKredit(QUEST_IN_UNENDING_NUMBERS, creditEntry);
             }
-        };
 
-        GameObjectAI* GetAI(GameObject* go) const override
-        {
-            return new go_npc_well_of_eternity_portal_energy_focusAI(go);
+            std::list<Creature*> guardians;
+            GetCreatureListWithEntryInGrid(guardians, go, NPC_GUARDIAN_DEMON, 200);
+            for (std::list<Creature*>::iterator itr = guardians.begin(); itr != guardians.end(); ++itr)
+                if (Creature* guardian = *itr)
+                    if (guardian->GetDBTableGUIDLow() == guardianDbGuid1 || guardian->GetDBTableGUIDLow() == guardianDbGuid2)
+                        guardian->AI()->SetData(1, guardianPath++);
+
+            if (InstanceScript* instance = go->GetInstanceScript())
+                instance->DoKilledMonsterKredit(QUEST_IN_UNENDING_NUMBERS, creditEntry);
         }
-
 };
 
 class at_well_of_eternity_intro : public AreaTriggerScript
@@ -2981,14 +2959,10 @@ class npc_well_of_eternity_royal_handmaiden : public CreatureScript
                 events.ScheduleEvent(EVENT_SWEET_LULLABY, urand(7000, 12000));
             }
 
-            void SpellHit(WorldObject* caster, const SpellInfo* spell) override
+            void SpellHit(Unit* caster, const SpellInfo* spell) override
             {
-                Unit* unitCaster = caster ? caster->ToUnit() : nullptr;
-                if (!unitCaster)
-                    return;
-
                 if (spell->Id == SPELL_ARCHIVED_HANDMAIDEN_1)
-                    DoCast(unitCaster, SPELL_ARCHIVED_HANDMAIDEN_2, true);
+                    DoCast(caster, SPELL_ARCHIVED_HANDMAIDEN_2, true);
             }
 
             void JustDied(Unit* /*killer*/) override
@@ -3378,7 +3352,7 @@ class npc_well_of_eternity_tyrande : public CreatureScript
 
             void EnterEvadeMode(EvadeReason why = EVADE_REASON_OTHER) override { }
 
-            void SpellHit(WorldObject* /*caster*/, const SpellInfo* spell) override
+            void SpellHit(Unit* /*caster*/, const SpellInfo* spell) override
             {
                 if (spell->Id == 104678/*SPELL_DEBILITATING_FLAY*/)
                     if (!bDebilitating)

@@ -17,6 +17,7 @@
 
 #include "BattlefieldMgr.h"
 #include "Zones/BattlefieldWG.h"
+#include "Zones/BattlefieldTB.h"
 #include "ObjectMgr.h"
 #include "Player.h"
 
@@ -54,19 +55,22 @@ void BattlefieldMgr::InitBattlefield()
         TC_LOG_INFO("misc", "Battlefield : Wintergrasp successfully initiated.");
     }
 
-    /* For Cataclysm: Tol Barad
-       pBf = new BattlefieldTB;
-       // respawn, init variables
-       if (!pBf->SetupBattlefield())
-       {
-       TC_LOG_DEBUG("bg.battlefield", "Battlefield : Tol Barad init failed.");
-       delete pBf;
-       }
-       else
-       {
-       m_BattlefieldSet.push_back(pBf);
-       TC_LOG_DEBUG("bg.battlefield", "Battlefield : Tol Barad successfully initiated.");
-       } */
+    // Tol Barad (Cataclysm outdoor battlefield) - only created when TolBarad.Enable = 1
+    if (sWorld->getBoolConfig(CONFIG_TOLBARAD_ENABLE))
+    {
+        pBf = new BattlefieldTB;
+        // respawn, init variables
+        if (!pBf->SetupBattlefield())
+        {
+            TC_LOG_INFO("misc", "Battlefield : Tol Barad init failed.");
+            delete pBf;
+        }
+        else
+        {
+            m_BattlefieldSet.push_back(pBf);
+            TC_LOG_INFO("misc", "Battlefield : Tol Barad successfully initiated.");
+        }
+    }
 }
 
 void BattlefieldMgr::AddZone(uint32 zoneid, Battlefield *handle)
@@ -85,7 +89,7 @@ void BattlefieldMgr::HandlePlayerEnterZone(Player* player, uint32 zoneid)
         return;
 
     bf->HandlePlayerEnterZone(player, zoneid);
-    TC_LOG_DEBUG("bg.battlefield", "Player {} entered outdoorpvp id {}", player->GetGUID().GetCounter(), bf->GetTypeId());
+    TC_LOG_DEBUG("bg.battlefield", "Player %u entered outdoorpvp id %u", player->GetGUID().GetCounter(), bf->GetTypeId());
 }
 
 void BattlefieldMgr::HandlePlayerLeaveZone(Player* player, uint32 zoneid)
@@ -98,7 +102,7 @@ void BattlefieldMgr::HandlePlayerLeaveZone(Player* player, uint32 zoneid)
     if (!itr->second->HasPlayer(player))
         return;
     itr->second->HandlePlayerLeaveZone(player, zoneid);
-    TC_LOG_DEBUG("bg.battlefield", "Player {} left outdoorpvp id {}", player->GetGUID().GetCounter(), itr->second->GetTypeId());
+    TC_LOG_DEBUG("bg.battlefield", "Player %u left outdoorpvp id %u", player->GetGUID().GetCounter(), itr->second->GetTypeId());
 }
 
 Battlefield *BattlefieldMgr::GetBattlefieldToZoneId(uint32 zoneid)

@@ -56,9 +56,9 @@ class boss_ambassador_hellmaw : public CreatureScript
     public:
         boss_ambassador_hellmaw() : CreatureScript("boss_ambassador_hellmaw") { }
 
-        struct boss_ambassador_hellmawAI : public EscortAI
+        struct boss_ambassador_hellmawAI : public npc_escortAI
         {
-            boss_ambassador_hellmawAI(Creature* creature) : EscortAI(creature)
+            boss_ambassador_hellmawAI(Creature* creature) : npc_escortAI(creature)
             {
                 _instance = creature->GetInstanceScript();
                 _intro = false;
@@ -85,10 +85,10 @@ class boss_ambassador_hellmaw : public CreatureScript
                 if (me->HasAura(SPELL_BANISH))
                     return;
 
-                EscortAI::MoveInLineOfSight(who);
+                npc_escortAI::MoveInLineOfSight(who);
             }
 
-            void WaypointReached(uint32 waypointId, uint32 pathId) override
+            void WaypointReached(uint32 /*waypointId*/) override
             {
             }
 
@@ -114,7 +114,7 @@ class boss_ambassador_hellmaw : public CreatureScript
                     me->RemoveAurasDueToSpell(SPELL_BANISH);
 
                 Talk(SAY_INTRO);
-                Start(true, ObjectGuid::Empty, NULL, false, true);
+                Start(true, false, ObjectGuid::Empty, NULL, false, true);
             }
 
             void JustEngagedWith(Unit* /*who*/) override

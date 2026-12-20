@@ -24,14 +24,31 @@
 #include "UpdateMask.h"
 #include "Path.h"
 #include "WaypointMovementGenerator.h"
-#include "TaxiPackets.h"
 
-void WorldSession::HandleTaxiNodeStatusQueryOpcode(WorldPackets::Taxi::TaxiNodeStatusQuery& packet)
+void WorldSession::HandleTaxiNodeStatusQueryOpcode(WorldPacket& recvData)
 {
     TC_LOG_DEBUG("network", "WORLD: Received CMSG_TAXI_NODE_STATUS_QUERY");
 
-    ObjectGuid guid = packet.Guid;
+    ObjectGuid guid;
 
+    guid[7] = recvData.ReadBit();
+    guid[4] = recvData.ReadBit();
+    guid[1] = recvData.ReadBit();
+    guid[3] = recvData.ReadBit();
+    guid[0] = recvData.ReadBit();
+    guid[5] = recvData.ReadBit();
+    guid[2] = recvData.ReadBit();
+    guid[6] = recvData.ReadBit();
+
+    recvData.ReadByteSeq(guid[7]);
+    recvData.ReadByteSeq(guid[1]);
+    recvData.ReadByteSeq(guid[5]);
+    recvData.ReadByteSeq(guid[2]);
+    recvData.ReadByteSeq(guid[4]);
+    recvData.ReadByteSeq(guid[0]);
+    recvData.ReadByteSeq(guid[6]);
+    recvData.ReadByteSeq(guid[3]);
+    
     SendTaxiStatus(guid);
 }
 
@@ -41,7 +58,7 @@ void WorldSession::SendTaxiStatus(ObjectGuid guid)
     Creature* unit = GetPlayer()->GetMap()->GetCreature(guid);
     if (!unit)
     {
-        TC_LOG_DEBUG("network", "WorldSession::SendTaxiStatus - Unit (GUID: {}) not found.", guid.GetCounter());
+        TC_LOG_DEBUG("network", "WorldSession::SendTaxiStatus - Unit (GUID: %u) not found.", guid.GetCounter());
         return;
     }
 
@@ -51,7 +68,7 @@ void WorldSession::SendTaxiStatus(ObjectGuid guid)
     if (curloc == 0)
         return;
 
-    TC_LOG_DEBUG("network", "WORLD: current location {} ", curloc);
+    TC_LOG_DEBUG("network", "WORLD: current location %u ", curloc);
 
     ObjectGuid Guid = guid;
     WorldPacket data(SMSG_TAXI_NODE_STATUS, 9);
@@ -82,17 +99,35 @@ void WorldSession::SendTaxiStatus(ObjectGuid guid)
     TC_LOG_DEBUG("network", "WORLD: Sent SMSG_TAXI_NODE_STATUS");
 }
 
-void WorldSession::HandleTaxiQueryAvailableNodes(WorldPackets::Taxi::TaxiQueryAvailableNodes& packet)
+void WorldSession::HandleTaxiQueryAvailableNodes(WorldPacket& recvData)
 {
     TC_LOG_DEBUG("network", "WORLD: Received CMSG_TAXI_QUERY_AVAILABLE_NODES");
 
-    ObjectGuid guid = packet.Guid;
+    ObjectGuid guid;
+
+    guid[7] = recvData.ReadBit();
+    guid[1] = recvData.ReadBit();
+    guid[0] = recvData.ReadBit();
+    guid[4] = recvData.ReadBit();
+    guid[2] = recvData.ReadBit();
+    guid[5] = recvData.ReadBit();
+    guid[6] = recvData.ReadBit();
+    guid[3] = recvData.ReadBit();
+
+    recvData.ReadByteSeq(guid[0]);
+    recvData.ReadByteSeq(guid[3]);
+    recvData.ReadByteSeq(guid[7]);
+    recvData.ReadByteSeq(guid[5]);
+    recvData.ReadByteSeq(guid[2]);
+    recvData.ReadByteSeq(guid[6]);
+    recvData.ReadByteSeq(guid[4]);
+    recvData.ReadByteSeq(guid[1]);
 
     // cheating checks
     Creature* unit = GetPlayer()->GetNPCIfCanInteractWith(guid, UNIT_NPC_FLAG_FLIGHTMASTER);
     if (!unit)
     {
-        TC_LOG_DEBUG("network", "WORLD: HandleTaxiQueryAvailableNodes - Unit (GUID: {}) not found or you can't interact with him.", guid.GetCounter());
+        TC_LOG_DEBUG("network", "WORLD: HandleTaxiQueryAvailableNodes - Unit (GUID: %u) not found or you can't interact with him.", guid.GetCounter());
         return;
     }
 
@@ -108,14 +143,30 @@ void WorldSession::HandleTaxiQueryAvailableNodes(WorldPackets::Taxi::TaxiQueryAv
     SendTaxiMenu(unit);
 }
 
-void WorldSession::HandleEnableTaxi(WorldPackets::Taxi::EnableTaxiNode& packet)
+void WorldSession::HandleEnableTaxi(WorldPacket& recvPacket)
 {
-    ObjectGuid guid = packet.Guid;
+    ObjectGuid guid;
+    guid[3] = recvPacket.ReadBit();
+    guid[1] = recvPacket.ReadBit();
+    guid[6] = recvPacket.ReadBit();
+    guid[0] = recvPacket.ReadBit();
+    guid[4] = recvPacket.ReadBit();
+    guid[7] = recvPacket.ReadBit();
+    guid[2] = recvPacket.ReadBit();
+    guid[5] = recvPacket.ReadBit();
+    recvPacket.ReadByteSeq(guid[1]);
+    recvPacket.ReadByteSeq(guid[6]);
+    recvPacket.ReadByteSeq(guid[3]);
+    recvPacket.ReadByteSeq(guid[0]);
+    recvPacket.ReadByteSeq(guid[4]);
+    recvPacket.ReadByteSeq(guid[5]);
+    recvPacket.ReadByteSeq(guid[7]);
+    recvPacket.ReadByteSeq(guid[2]);
 
     Creature* unit = GetPlayer()->GetNPCIfCanInteractWith(guid, UNIT_NPC_FLAG_FLIGHTMASTER);
     if (!unit)
     {
-        TC_LOG_DEBUG("network", "HandleEnableTaxi - Unit (GUID: {}) not found or player (GUID: {}) can't interact with him.", guid.GetCounter(), GetPlayer()->GetGUID().GetCounter());
+        TC_LOG_DEBUG("network", "HandleEnableTaxi - Unit (GUID: %u) not found or player (GUID: %u) can't interact with him.", guid.GetCounter(), GetPlayer()->GetGUID().GetCounter());
         return;
     }
     SendLearnNewTaxiNode(unit);
@@ -132,7 +183,7 @@ void WorldSession::SendTaxiMenu(Creature* unit)
     if (unit->GetEntry() == 29480)
         GetPlayer()->SetTaxiCheater(true); // Grimwing in Ebon Hold, special case. NOTE: Not perfect, Zul'Aman should not be included according to WoWhead, and I think taxicheat includes it.
 
-    TC_LOG_DEBUG("network", "WORLD: CMSG_TAXI_NODE_STATUS_QUERY {} ", curloc);
+    TC_LOG_DEBUG("network", "WORLD: CMSG_TAXI_NODE_STATUS_QUERY %u ", curloc);
     ObjectGuid Guid = unit->GetGUID();
 
     WorldPacket data(SMSG_SHOW_TAXI_NODES, (4 + 8 + 4 + 8 * 4));
@@ -176,7 +227,17 @@ void WorldSession::SendDoFlight(uint32 mountDisplayId, uint32 path, uint32 pathN
         GetPlayer()->GetMotionMaster()->MovementExpired(false);
 
     if (mountDisplayId)
+    {
+        // #252: a taxi flight puts the pet away for the flight, like AC (Unit::Mount -> UnsummonPetTemporaryIfAny,
+        // AC Unit.cpp:10255-10265) and like this core's own Unit::Mount rule for flying mounts (Unit.cpp:11563-11581).
+        // The taxi mount carries no SPELL_AURA_MOUNTED, so Unit::Mount alone kept the pet out (stunned) and the
+        // follow re-anchor had to drag it along the whole route; any tick where it fell behind by more than the
+        // visibility range dropped it for good (Player.cpp:1520-1523, PET_REMOVE_FLAG_RESET_CURRENT). Landing
+        // (FlightPathMovementGenerator::DoFinalize -> Dismount, Unit.cpp:11615-11627) brings it back. Only when a
+        // mount is set: Dismount() returns early for an unmounted player, so it would never be resummoned.
+        GetPlayer()->UnsummonPetTemporaryIfAny();
         GetPlayer()->Mount(mountDisplayId);
+    }
 
     GetPlayer()->GetMotionMaster()->MoveTaxiFlight(path, pathNode);
 }
@@ -235,24 +296,52 @@ void WorldSession::SendDiscoverNewTaxiNode(uint32 nodeid)
     }
 }
 
-void WorldSession::HandleActivateTaxiExpressOpcode(WorldPackets::Taxi::ActivateTaxiExpress& packet)
+void WorldSession::HandleActivateTaxiExpressOpcode(WorldPacket& recvData)
 {
     TC_LOG_DEBUG("network", "WORLD: Received CMSG_ACTIVATE_TAXI_EXPRESS");
 
-    ObjectGuid Guid = packet.Guid;
-    std::vector<uint32> nodes = packet.Nodes;
+    ObjectGuid Guid;
+
+    Guid[6] = recvData.ReadBit();
+    Guid[7] = recvData.ReadBit();
+    uint32 node_count = recvData.ReadBits(22);
+    Guid[2] = recvData.ReadBit();
+    Guid[0] = recvData.ReadBit();
+    Guid[4] = recvData.ReadBit();
+    Guid[3] = recvData.ReadBit();
+    Guid[1] = recvData.ReadBit();
+    Guid[5] = recvData.ReadBit();
+
+    recvData.ReadByteSeq(Guid[2]);
+    recvData.ReadByteSeq(Guid[7]);
+    recvData.ReadByteSeq(Guid[1]);
+
+    std::vector<uint32> nodes;
+
+    for (uint32 i = 0; i < node_count; i++)
+    {
+        uint32 node;
+        recvData >> node;
+        nodes.push_back(node);
+    }
 
     if (nodes.empty())
         return;
 
+    recvData.ReadByteSeq(Guid[0]);
+    recvData.ReadByteSeq(Guid[5]);
+    recvData.ReadByteSeq(Guid[3]);
+    recvData.ReadByteSeq(Guid[6]);
+    recvData.ReadByteSeq(Guid[4]);
+
     Creature* npc = GetPlayer()->GetNPCIfCanInteractWith(Guid, UNIT_NPC_FLAG_FLIGHTMASTER);
     if (!npc)
     {
-        TC_LOG_DEBUG("network", "WORLD: HandleActivateTaxiExpressOpcode - Unit (GUID: {}) not found or you can't interact with it.", Guid.GetCounter());
+        TC_LOG_DEBUG("network", "WORLD: HandleActivateTaxiExpressOpcode - Unit (GUID: %u) not found or you can't interact with it.", Guid.GetCounter());
         return;
     }
 
-    TC_LOG_DEBUG("network", "WORLD: Received CMSG_ACTIVATE_TAXI_EXPRESS from {} to {}", nodes.front(), nodes.back());
+    TC_LOG_DEBUG("network", "WORLD: Received CMSG_ACTIVATE_TAXI_EXPRESS from %d to %d", nodes.front(), nodes.back());
 
     GetPlayer()->ActivateTaxiPathTo(nodes, npc);
 }
@@ -298,7 +387,13 @@ void WorldSession::HandleMoveSplineDoneOpcode(WorldPacket& recvData)
             TaxiPathNodeEntry const& node = flight->GetPath()[flight->GetCurrentNode()];
             flight->SkipCurrentNode();
 
-            GetPlayer()->TeleportTo(curDestNode->map_id, node.LocX, node.LocY, node.LocZ, GetPlayer()->GetOrientation());
+            // issue #101: this hop must keep the taxi state (TELE_TO_NOT_LEAVE_TAXI) or the flight
+            // generator is torn down mid-map-change - the bot then appears in mid-air and falls.
+            TC_LOG_DEBUG("playerbots", "[TAXI] %s continues its taxi across a map boundary to node %u (map %u)",
+                         GetPlayer()->GetName().c_str(), curDest, curDestNode->map_id);
+
+            GetPlayer()->TeleportTo(curDestNode->map_id, node.LocX, node.LocY, node.LocZ, GetPlayer()->GetOrientation(),
+                                     TELE_TO_NOT_LEAVE_TAXI);
         }
         return;
     }
@@ -319,7 +414,7 @@ void WorldSession::HandleMoveSplineDoneOpcode(WorldPacket& recvData)
             }
         }
 
-        TC_LOG_DEBUG("network", "WORLD: Taxi has to go from {} to {}", sourcenode, destinationnode);
+        TC_LOG_DEBUG("network", "WORLD: Taxi has to go from %u to %u", sourcenode, destinationnode);
 
         uint32 mountDisplayId = sObjectMgr->GetTaxiMountDisplayId(sourcenode, GetPlayer()->GetTeam());
 
@@ -341,18 +436,39 @@ void WorldSession::HandleMoveSplineDoneOpcode(WorldPacket& recvData)
         GetPlayer()->CastSpell(GetPlayer(), 2479, true);
 }
 
-void WorldSession::HandleActivateTaxiOpcode(WorldPackets::Taxi::ActivateTaxi& packet)
+void WorldSession::HandleActivateTaxiOpcode(WorldPacket& recvData)
 {
     TC_LOG_DEBUG("network", "WORLD: Received CMSG_ACTIVATE_TAXI");
 
-    std::vector<uint32> nodes = packet.Nodes;
-    ObjectGuid guid = packet.Guid;
+    ObjectGuid guid;
+    std::vector<uint32> nodes;
+    nodes.resize(2);
 
-    TC_LOG_DEBUG("network", "WORLD: Received CMSG_ACTIVATE_TAXI from {} to {}", nodes[0], nodes[1]);
+    recvData >> nodes[1] >> nodes[0];
+
+    guid[4] = recvData.ReadBit();
+    guid[0] = recvData.ReadBit();
+    guid[1] = recvData.ReadBit();
+    guid[2] = recvData.ReadBit();
+    guid[5] = recvData.ReadBit();
+    guid[6] = recvData.ReadBit();
+    guid[7] = recvData.ReadBit();
+    guid[3] = recvData.ReadBit();
+
+    recvData.ReadByteSeq(guid[1]);
+    recvData.ReadByteSeq(guid[0]);
+    recvData.ReadByteSeq(guid[6]);
+    recvData.ReadByteSeq(guid[5]);
+    recvData.ReadByteSeq(guid[2]);
+    recvData.ReadByteSeq(guid[4]);
+    recvData.ReadByteSeq(guid[3]);
+    recvData.ReadByteSeq(guid[7]);
+
+    TC_LOG_DEBUG("network", "WORLD: Received CMSG_ACTIVATE_TAXI from %d to %d", nodes[0], nodes[1]);
     Creature* npc = GetPlayer()->GetNPCIfCanInteractWith(guid, UNIT_NPC_FLAG_FLIGHTMASTER);
     if (!npc)
     {
-        TC_LOG_DEBUG("network", "WORLD: HandleActivateTaxiOpcode - Unit (GUID: {}) not found or you can't interact with it.", guid.GetCounter());
+        TC_LOG_DEBUG("network", "WORLD: HandleActivateTaxiOpcode - Unit (GUID: %u) not found or you can't interact with it.", guid.GetCounter());
         return;
     }
 

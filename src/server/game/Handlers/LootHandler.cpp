@@ -16,6 +16,7 @@
 */
 
 #include "Common.h"
+#include "AutoBalanceLevelScaling.h"  // #829: AutoBalance money scaling (off unless AutoBalance.Enable.Global = 1)
 #include "Log.h"
 #include "Corpse.h"
 #include "Creature.h"
@@ -37,7 +38,7 @@
 #include "HookMgr.h"
 #endif
 
-void WorldSession::HandleAutostoreLootItemOpcode(WorldPackets::Loot::LootItem& packet)
+void WorldSession::HandleAutostoreLootItemOpcode(WorldPacket& recvData)
 {
     TC_LOG_DEBUG("network", "WORLD: CMSG_AUTOSTORE_LOOT_ITEM");
     Player* player = GetPlayer();
@@ -47,14 +48,37 @@ void WorldSession::HandleAutostoreLootItemOpcode(WorldPackets::Loot::LootItem& p
     auto& lootView = GetPlayer()->GetLootView();
     AELootResult* aoeLoot = lootView.size() > 1 ? &result : nullptr;
 
-    int32 lootCount = static_cast<int32>(packet.guids.size());
+    int32 lootCount = recvData.ReadBits(23);
+    std::vector<ObjectGuid> guids;
+    guids.resize(lootCount);
 
     for (int i = 0; i < lootCount; i++)
     {
-        uint8 lootSlot = packet.lootSlots[i];
+        (guids[i])[2] = recvData.ReadBit();
+        (guids[i])[7] = recvData.ReadBit();
+        (guids[i])[0] = recvData.ReadBit();
+        (guids[i])[6] = recvData.ReadBit();
+        (guids[i])[5] = recvData.ReadBit();
+        (guids[i])[3] = recvData.ReadBit();
+        (guids[i])[1] = recvData.ReadBit();
+        (guids[i])[4] = recvData.ReadBit();
+    }
+
+    for (int i = 0; i < lootCount; i++)
+    {
+        recvData.ReadByteSeq((guids[i])[0]);
+        recvData.ReadByteSeq((guids[i])[4]);
+        recvData.ReadByteSeq((guids[i])[1]);
+        recvData.ReadByteSeq((guids[i])[7]);
+        recvData.ReadByteSeq((guids[i])[6]);
+        recvData.ReadByteSeq((guids[i])[5]);
+        recvData.ReadByteSeq((guids[i])[3]);
+        recvData.ReadByteSeq((guids[i])[2]);
+        uint8 lootSlot;
+        recvData >> lootSlot;
 
         Loot* loot = nullptr;
-        auto it = lootView.find(packet.guids[i]);
+        auto it = lootView.find(guids[i]);
         if (it == lootView.end())
             continue;
 
@@ -135,7 +159,7 @@ void WorldSession::HandleAutostoreLootItemOpcode(WorldPackets::Loot::LootItem& p
     }
 }
 
-void WorldSession::HandleLootMoneyOpcode(WorldPackets::Loot::LootMoney& /*packet*/)
+void WorldSession::HandleLootMoneyOpcode(WorldPacket& /*recvData*/)
 {
     TC_LOG_DEBUG("network", "WORLD: CMSG_LOOT_MONEY");
 
@@ -207,6 +231,11 @@ void WorldSession::HandleLootMoneyOpcode(WorldPackets::Loot::LootMoney& /*packet
 
         if (!loot)
             continue;
+
+        // #829: AutoBalance money scaling (AC PlayerScript::OnPlayerBeforeLootMoney, same place; no-op unless
+        // AutoBalance.Enable.Global = 1 in a scaled instance)
+        if (AutoBalance::IsActive())
+            AutoBalance::OnPlayerBeforeLootMoney(player, loot, guid);
 
         loot->NotifyMoneyRemoved();
         if (shareMoney && player->GetGroup())      //item, pickpocket and players can be looted only single player
@@ -309,11 +338,29 @@ struct AELootCreatureCheck
 
 float AELootCreatureCheck::LootDistance = 30.0f;
 
-void WorldSession::HandleLootOpcode(WorldPackets::Loot::LootUnit& packet)
+void WorldSession::HandleLootOpcode(WorldPacket& recvData)
 {
     TC_LOG_DEBUG("network", "WORLD: CMSG_LOOT");
 
-    ObjectGuid const guid = packet.Unit;
+    ObjectGuid guid;
+
+    guid[4] = recvData.ReadBit();
+    guid[5] = recvData.ReadBit();
+    guid[2] = recvData.ReadBit();
+    guid[7] = recvData.ReadBit();
+    guid[0] = recvData.ReadBit();
+    guid[1] = recvData.ReadBit();
+    guid[3] = recvData.ReadBit();
+    guid[6] = recvData.ReadBit();
+
+    recvData.ReadByteSeq(guid[3]);
+    recvData.ReadByteSeq(guid[5]);
+    recvData.ReadByteSeq(guid[0]);
+    recvData.ReadByteSeq(guid[6]);
+    recvData.ReadByteSeq(guid[4]);
+    recvData.ReadByteSeq(guid[1]);
+    recvData.ReadByteSeq(guid[7]);
+    recvData.ReadByteSeq(guid[2]);
 
     // Check possible cheat
     if (!_player->IsAlive())
@@ -338,14 +385,31 @@ void WorldSession::HandleLootOpcode(WorldPackets::Loot::LootUnit& packet)
         GetPlayer()->InterruptNonMeleeSpells(false);
 }
 
-void WorldSession::HandleLootReleaseOpcode(WorldPackets::Loot::LootRelease& packet)
+void WorldSession::HandleLootReleaseOpcode(WorldPacket& recvData)
 {
     TC_LOG_DEBUG("network", "WORLD: CMSG_LOOT_RELEASE");
 
     // cheaters can modify lguid to prevent correct apply loot release code and re-loot
     // use internal stored guid
 
-    ObjectGuid const guid = packet.Unit;
+    ObjectGuid guid;
+    guid[7] = recvData.ReadBit();
+    guid[4] = recvData.ReadBit();
+    guid[2] = recvData.ReadBit();
+    guid[3] = recvData.ReadBit();
+    guid[0] = recvData.ReadBit();
+    guid[5] = recvData.ReadBit();
+    guid[6] = recvData.ReadBit();
+    guid[1] = recvData.ReadBit();
+
+    recvData.ReadByteSeq(guid[0]);
+    recvData.ReadByteSeq(guid[6]);
+    recvData.ReadByteSeq(guid[4]);
+    recvData.ReadByteSeq(guid[2]);
+    recvData.ReadByteSeq(guid[5]);
+    recvData.ReadByteSeq(guid[3]);
+    recvData.ReadByteSeq(guid[7]);
+    recvData.ReadByteSeq(guid[1]);
 
     for (auto&& it : GetPlayer()->GetLootView())
     {
@@ -521,23 +585,79 @@ void WorldSession::DoLootReleaseAll()
         DoLootRelease(lootView.begin()->second);
 }
 
-void WorldSession::HandleLootMasterGiveOpcode(WorldPackets::Loot::MasterLootItem& packet)
+void WorldSession::HandleLootMasterGiveOpcode(WorldPacket& recvData)
 {
-    if (!GetPlayer()->GetGroup() || GetPlayer()->GetGroup()->GetLooterGuid() != GetPlayer()->GetGUID())
+    // AC LootHandler.cpp HandleLootMasterGiveOpcode also requires MASTER_LOOT: GetLooterGuid() is the
+    // round-robin looter under the other loot methods, who must not be able to master-give.
+    if (!GetPlayer()->GetGroup() || GetPlayer()->GetGroup()->GetLooterGuid() != GetPlayer()->GetGUID()
+        || GetPlayer()->GetGroup()->GetLootMethod() != MASTER_LOOT)
     {
         GetPlayer()->SendLootRelease(GetPlayer()->GetLootGUID());
         return;
     }
 
-    ObjectGuid targetGuid = packet.Target;
-    auto& lootViews = packet.lootViews;
-    auto& slots = packet.slots;
+    ObjectGuid targetGuid;
+    targetGuid[0] = recvData.ReadBit();
+    targetGuid[2] = recvData.ReadBit();
+    targetGuid[4] = recvData.ReadBit();
+    targetGuid[1] = recvData.ReadBit();
+    targetGuid[7] = recvData.ReadBit();
+    targetGuid[6] = recvData.ReadBit();
+    uint32 size = recvData.ReadBits(23);
+
+    std::vector<ObjectGuid> lootViews;
+    std::vector<uint8> slots;
+    for (uint32 i = 0; i < size; ++i)
+    {
+        lootViews.emplace_back();
+        auto& g = lootViews.back();
+        g[6] = recvData.ReadBit();
+        g[1] = recvData.ReadBit();
+        g[7] = recvData.ReadBit();
+        g[0] = recvData.ReadBit();
+        g[3] = recvData.ReadBit();
+        g[4] = recvData.ReadBit();
+        g[5] = recvData.ReadBit();
+        g[2] = recvData.ReadBit();
+    }
+    targetGuid[3] = recvData.ReadBit();
+    targetGuid[5] = recvData.ReadBit();
+    for (auto&& g : lootViews)
+    {
+        uint8 slot;
+        recvData >> slot;
+        slots.push_back(slot);
+        recvData.ReadByteSeq(g[3]);
+        recvData.ReadByteSeq(g[0]);
+        recvData.ReadByteSeq(g[6]);
+        recvData.ReadByteSeq(g[7]);
+        recvData.ReadByteSeq(g[1]);
+        recvData.ReadByteSeq(g[4]);
+        recvData.ReadByteSeq(g[2]);
+        recvData.ReadByteSeq(g[5]);
+    }
+    recvData.ReadByteSeq(targetGuid[4]);
+    recvData.ReadByteSeq(targetGuid[5]);
+    recvData.ReadByteSeq(targetGuid[2]);
+    recvData.ReadByteSeq(targetGuid[3]);
+    recvData.ReadByteSeq(targetGuid[6]);
+    recvData.ReadByteSeq(targetGuid[0]);
+    recvData.ReadByteSeq(targetGuid[7]);
+    recvData.ReadByteSeq(targetGuid[1]);
 
     Player* target = ObjectAccessor::FindPlayer(targetGuid);
     if (!target)
         return;
 
-    TC_LOG_DEBUG("network", "WorldSession::HandleLootMasterGiveOpcode (CMSG_LOOT_MASTER_GIVE, 0x1DE1) Target = [{}].", target->GetName().c_str());
+    // AC parity (LootHandler.cpp HandleLootMasterGiveOpcode: IsInRaidWith): only a member of the master
+    // looter's group can receive the item.
+    if (!GetPlayer()->IsInSameRaidWith(target))
+    {
+        TC_LOG_INFO("loot", "MasterLootItem: %s tried to give loot to %s, who is not in the group", GetPlayer()->GetName().c_str(), target->GetName().c_str());
+        return;
+    }
+
+    TC_LOG_DEBUG("network", "WorldSession::HandleLootMasterGiveOpcode (CMSG_LOOT_MASTER_GIVE, 0x1DE1) Target = [%s].", target->GetName().c_str());
 
     auto& lootView = GetPlayer()->GetLootView();
 
@@ -545,7 +665,12 @@ void WorldSession::HandleLootMasterGiveOpcode(WorldPackets::Loot::MasterLootItem
     {
         auto it = lootView.find(lootViews[i]);
         if (it == lootView.end())
+        {
+            // #192: every early return below used to be silent, so a lost give left no trace.
+            TC_LOG_INFO("loot", "MasterLootItem: %s gave slot %u of loot " UI64FMTD " that is not in their loot view",
+                GetPlayer()->GetName().c_str(), uint32(slots[i]), lootViews[i].GetRawValue());
             continue;
+        }
 
         Loot* loot = nullptr;
 
@@ -555,7 +680,13 @@ void WorldSession::HandleLootMasterGiveOpcode(WorldPackets::Loot::MasterLootItem
         {
             Creature* creature = GetPlayer()->GetMap()->GetCreature(lootguid);
             if (!creature)
+            {
+                // #192: the corpse decayed (Corpse.Decay.*, 60 s for a normal creature) or was unsummoned
+                // while the loot window was still open.
+                TC_LOG_INFO("loot", "MasterLootItem: %s gave slot %u of creature " UI64FMTD " which is no longer in the map",
+                    GetPlayer()->GetName().c_str(), uint32(slots[i]), lootguid.GetRawValue());
                 return;
+            }
 
             lootedObject = creature;
             loot = &creature->loot;
@@ -564,7 +695,11 @@ void WorldSession::HandleLootMasterGiveOpcode(WorldPackets::Loot::MasterLootItem
         {
             GameObject* pGO = GetPlayer()->GetMap()->GetGameObject(lootguid);
             if (!pGO)
+            {
+                TC_LOG_INFO("loot", "MasterLootItem: %s gave slot %u of gameobject " UI64FMTD " which is no longer in the map",
+                    GetPlayer()->GetName().c_str(), uint32(slots[i]), lootguid.GetRawValue());
                 return;
+            }
 
             lootedObject = pGO;
             loot = &pGO->loot;
@@ -576,7 +711,7 @@ void WorldSession::HandleLootMasterGiveOpcode(WorldPackets::Loot::MasterLootItem
         uint8 slotId = slots[i];
         if (slots[i] >= loot->items.size() + loot->quest_items.size())
         {
-            TC_LOG_DEBUG("loot", "MasterLootItem: Player {} might be using a hack! (slot {}, size {})",
+            TC_LOG_INFO("loot", "MasterLootItem: Player %s might be using a hack! (slot %d, size %lu)",
                 GetPlayer()->GetName().c_str(), slotId, (unsigned long)loot->items.size());
             return;
         }
@@ -634,10 +769,14 @@ void WorldSession::HandleLootMasterGiveOpcode(WorldPackets::Loot::MasterLootItem
     }
 }
 
-void WorldSession::HandleChangeCurrencyFlags(WorldPackets::Loot::SetCurrencyFlags& packet)
+void WorldSession::HandleChangeCurrencyFlags(WorldPacket& recvPacket)
 {
     TC_LOG_DEBUG("network", "CHARACTER: CMSG_SET_CURRENCY_FLAGS");
 
+    uint32 currencyId, flags;
+
+    recvPacket >> flags >> currencyId;
+
     if (GetPlayer())
-        GetPlayer()->ModifyCurrencyFlag(packet.CurrencyId, uint8(packet.Flags));
+        GetPlayer()->ModifyCurrencyFlag(currencyId, uint8(flags));
 }

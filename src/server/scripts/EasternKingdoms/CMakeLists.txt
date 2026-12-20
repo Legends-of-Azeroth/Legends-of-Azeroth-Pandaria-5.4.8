@@ -120,6 +120,10 @@ set(scripts_STAT_SRCS
   EasternKingdoms/ScarletEnclave/chapter1.cpp
   EasternKingdoms/ScarletEnclave/zone_the_scarlet_enclave.cpp
   EasternKingdoms/zone_eastern_plaguelands.cpp
+  EasternKingdoms/zone_eastern_plaguelands_caravan.cpp
+  EasternKingdoms/zone_eastern_plaguelands_chapel.cpp
+  EasternKingdoms/zone_eastern_plaguelands_darrowshire.cpp
+  EasternKingdoms/zone_eastern_plaguelands_finale.cpp
   EasternKingdoms/Stratholme/boss_baroness_anastari.cpp
   EasternKingdoms/Stratholme/boss_nerubenkan.cpp
   EasternKingdoms/Stratholme/instance_stratholme.cpp
@@ -175,7 +179,6 @@ set(scripts_STAT_SRCS
   EasternKingdoms/Deadmines/instance_deadmines.cpp
   EasternKingdoms/zone_duskwood.cpp
   EasternKingdoms/ScarletMonastery/boss_brother_korloff.cpp
-  EasternKingdoms/ScarletMonastery/boss_herod.cpp
   EasternKingdoms/ScarletMonastery/boss_high_inqusitior_whitemane.cpp
   EasternKingdoms/ScarletMonastery/boss_thalnos_the_soulrender.cpp
   EasternKingdoms/ScarletMonastery/boss_headless_horseman.cpp
@@ -201,6 +204,7 @@ set(scripts_STAT_SRCS
   EasternKingdoms/zone_burning_steppes.cpp
   EasternKingdoms/zone_blasted_lands.cpp
   EasternKingdoms/zone_stormwind_city.cpp
+  EasternKingdoms/zone_tol_barad.cpp
   EasternKingdoms/ZulAman/boss_halazzi.cpp
   EasternKingdoms/ZulAman/boss_hexlord.cpp
   EasternKingdoms/ZulAman/boss_daakara.cpp
@@ -214,6 +218,12 @@ set(scripts_STAT_SRCS
   EasternKingdoms/zone_western_plaguelands.cpp
   EasternKingdoms/zone_westfall.cpp
   EasternKingdoms/zone_silverpine_forest.cpp
+  EasternKingdoms/zone_hillsbrad_azurelode.cpp
+  EasternKingdoms/zone_hillsbrad_brazie.cpp
+  EasternKingdoms/zone_hillsbrad_durnholde.cpp
+  EasternKingdoms/zone_hillsbrad_headland.cpp
+  EasternKingdoms/zone_hillsbrad_purgation.cpp
+  EasternKingdoms/zone_hillsbrad_sludge_stormpike.cpp
   EasternKingdoms/Karazhan/instance_karazhan.cpp
   EasternKingdoms/Karazhan/boss_nightbane.cpp
   EasternKingdoms/Karazhan/karazhan.cpp

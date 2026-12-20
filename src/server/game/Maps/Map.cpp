@@ -16,6 +16,7 @@
 */
 
 #include "Map.h"
+#include "AutoBalanceLevelScaling.h"  // #702: instance level scaling (off unless AutoBalance.Enable.Global = 1)
 #include "Battleground.h"
 #include "BattlePetSpawnMgr.h"
 #include "CellImpl.h"
@@ -34,7 +35,6 @@
 #include "MMapFactory.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
-#include "OutdoorPvPMgr.h"
 #include "Pet.h"
 #include "PoolMgr.h"
 #include "ScriptMgr.h"
@@ -45,6 +45,53 @@
 #include "Weather.h"
 #include "WeatherMgr.h"
 #include "G3D/Plane.h"
+#include "Config.h"
+#include "TemporarySummon.h"
+#include <mutex>
+#include <unordered_map>
+
+// #850 perf gate (build 95): the AC updatable-object list costs ~400 ms/tick on this core with 1000 bots (build 94,
+// AI relocation + visibility + waypoint pathing of ~7k patrols per old-world continent). Off by default until the
+// AC-side cost savings are ported (lag first); Map.UpdatableObjectList = 1 turns it on.
+static bool UpdatableObjectListEnabled()
+{
+    static bool const enabled = sConfigMgr->GetBoolDefault("Map.UpdatableObjectList", false);
+    return enabled;
+}
+
+// #850 cost savings for list creatures outside the cells players visit this tick ("unmarked cells"):
+//  - relocation of a same-cell move skips the AI notify / visibility task and the full terrain status (AC Map.cpp:847-865
+//    lazy status; here the next relocation inside a marked cell, or any cell change, refreshes it)
+//  - Map::UpdateNonPlayerObjects updates them every ~400 ms with the accumulated diff (staggered by guid)
+// Combat, evade, temp summons, active objects and transport passengers always keep the full per-tick path.
+static bool Map850NeedsFullRate(Creature* c)
+{
+    return c->IsInCombat() || c->HasUnitState(UNIT_STATE_EVADE) || c->ToTempSummon() || c->isActiveObject() || c->GetTransport();
+}
+
+static bool Map850InMarkedCell(Map* map, float x, float y)
+{
+    CellCoord const cc = Trinity::ComputeCellCoord(x, y);
+    return map->isCellMarked(cc.y_coord * TOTAL_NUMBER_OF_CELLS_PER_MAP + cc.x_coord);
+}
+
+static uint32 const MAP850_THROTTLE_MS = 400;
+static std::mutex sMap850ThrottleLock;
+static std::unordered_map<Map const*, std::unordered_map<ObjectGuid, uint32>> sMap850Throttle;
+
+static std::unordered_map<ObjectGuid, uint32>& Map850ThrottleOf(Map const* map)
+{
+    std::lock_guard<std::mutex> guard(sMap850ThrottleLock); // outer table only; the inner one is touched by the map's own thread
+    return sMap850Throttle[map];
+}
+
+static void Map850ThrottleErase(Map const* map, ObjectGuid guid)
+{
+    std::lock_guard<std::mutex> guard(sMap850ThrottleLock);
+    auto itr = sMap850Throttle.find(map);
+    if (itr != sMap850Throttle.end())
+        itr->second.erase(guid);
+}
 
 u_map_magic MapMagic        = { {'M','A','P','S'} };
 uint32 MapVersionMagic      = 10;
@@ -68,11 +115,24 @@ Map::~Map()
 {
     sBattlePetSpawnMgr->DepopulateMap(i_mapEntry->MapID);
 
-    sOutdoorPvPMgr->DestroyOutdoorPvPForMap(this);
-
     sScriptMgr->OnDestroyMap(this);
 
-    UnloadAll();
+    {
+        std::lock_guard<std::mutex> guard(sMap850ThrottleLock); // #850
+        sMap850Throttle.erase(this);
+    }
+
+    // Do NOT unload here: UnloadAll() must be called (explicitly) before
+    // deleting a map. Calling it from the destructor as well leads to a
+    // double unload, where a second pass may still touch grids/ngrid
+    // references that the (already executed) parent teardown invalidated
+    // (see issue #13). All deletion sites unload explicitly first:
+    //  - MapInstanced::UnloadAll       (child maps + parent placeholder grids)
+    //  - MapInstanced::DestroyInstance (child UnloadAll + parent Map::UnloadAll)
+    //  - MapManager::UnloadAll         (base maps)
+    if (getFirst())
+        TC_LOG_ERROR("maps", "Map::~Map: map %u (instance %u) still has %u loaded grids at destruction - unloading was missed before delete",
+            GetId(), i_InstanceId, getSize());
 
     while (!i_worldObjects.empty())
     {
@@ -99,14 +159,14 @@ bool Map::ExistMap(uint32 mapid, int gx, int gy)
     FILE* pf = fopen(fileName, "rb");
 
     if (!pf)
-        TC_LOG_ERROR("maps", "Map file '{}': does not exist!", fileName);
+        TC_LOG_ERROR("maps", "Map file '%s': does not exist!", fileName);
     else
     {
         map_fileheader header;
         if (fread(&header, sizeof(header), 1, pf) == 1)
         {
             /*if (header.mapMagic.asUInt != MapMagic.asUInt || header.versionMagic.asUInt != MapVersionMagic.asUInt)
-                TC_LOG_ERROR("maps", "Map file '{}' is from an incompatible map version ({} {}), {} {} is expected. Please recreate using the mapextractor.",
+                TC_LOG_ERROR("maps", "Map file '%s' is from an incompatible map version (%.*s %.*s), %.*s %.*s is expected. Please recreate using the mapextractor.",
                     fileName, 4, header.mapMagic.asChar, 4, header.versionMagic.asChar, 4, MapMagic.asChar, 4, MapVersionMagic.asChar);
             else*/
                 ret = true;
@@ -131,11 +191,11 @@ bool Map::ExistVMap(uint32 mapid, int gx, int gy)
                 case VMAP::LoadResult::Success:
                     break;
                 case VMAP::LoadResult::FileNotFound:
-                    TC_LOG_ERROR("maps", "VMap file '{}' does not exist", (sWorld->GetDataPath() + "vmaps/" + name).c_str());
-                    TC_LOG_ERROR("maps", "Please place VMAP files (*.vmtree and *.vmtile) in the vmap directory ({}), or correct the DataDir setting in your worldserver.conf file.", (sWorld->GetDataPath() + "vmaps/").c_str());
+                    TC_LOG_ERROR("maps", "VMap file '%s' does not exist", (sWorld->GetDataPath() + "vmaps/" + name).c_str());
+                    TC_LOG_ERROR("maps", "Please place VMAP files (*.vmtree and *.vmtile) in the vmap directory (%s), or correct the DataDir setting in your worldserver.conf file.", (sWorld->GetDataPath() + "vmaps/").c_str());
                     return false;
                 case VMAP::LoadResult::VersionMismatch:
-                    TC_LOG_ERROR("maps", "VMap file '{}' couldn't be loaded", (sWorld->GetDataPath() + "vmaps/" + name).c_str());
+                    TC_LOG_ERROR("maps", "VMap file '%s' couldn't be loaded", (sWorld->GetDataPath() + "vmaps/" + name).c_str());
                     TC_LOG_ERROR("maps", "This is because the version of the VMap file and the version of this module are different, please re-extract the maps with the tools compiled with this module.");
                     return false;
             }
@@ -153,9 +213,9 @@ void Map::LoadMMap(int gx, int gy)
     bool mmapLoadResult = MMAP::MMapFactory::createOrGetMMapManager()->loadMap(GetId(), gx, gy);
 
     if (mmapLoadResult)
-        TC_LOG_DEBUG("maps", "MMAP loaded name:{}, id:{}, x:{}, y:{} (mmap rep.: x:{}, y:{})", GetMapName(), GetId(), gx, gy, gx, gy);
+        TC_LOG_DEBUG("maps", "MMAP loaded name:%s, id:%d, x:%d, y:%d (mmap rep.: x:%d, y:%d)", GetMapName(), GetId(), gx, gy, gx, gy);
     else 
-        TC_LOG_WARN("maps", "Could not load MMAP name:{}, id:{}, x:{}, y:{} (mmap rep.: x:{}, y:{})", GetMapName(), GetId(), gx, gy, gx, gy);
+        TC_LOG_WARN("maps", "Could not load MMAP name:%s, id:%d, x:%d, y:%d (mmap rep.: x:%d, y:%d)", GetMapName(), GetId(), gx, gy, gx, gy);
 }
 
 void Map::LoadVMap(int gx, int gy)
@@ -165,13 +225,13 @@ void Map::LoadVMap(int gx, int gy)
     switch (vmapLoadResult)
     {
         case VMAP::VMAP_LOAD_RESULT_OK:
-            TC_LOG_DEBUG("maps", "VMAP loaded name:{}, id:{}, x:{}, y:{} (vmap rep.: x:{}, y:{})", GetMapName(), GetId(), gx, gy, gx, gy);
+            TC_LOG_DEBUG("maps", "VMAP loaded name:%s, id:%d, x:%d, y:%d (vmap rep.: x:%d, y:%d)", GetMapName(), GetId(), gx, gy, gx, gy);
             break;
         case VMAP::VMAP_LOAD_RESULT_ERROR:
-            TC_LOG_ERROR("maps", "Could not load VMAP name:{}, id:{}, x:{}, y:{} (vmap rep.: x:{}, y:{})", GetMapName(), GetId(), gx, gy, gx, gy);
+            TC_LOG_ERROR("maps", "Could not load VMAP name:%s, id:%d, x:%d, y:%d (vmap rep.: x:%d, y:%d)", GetMapName(), GetId(), gx, gy, gx, gy);
             break;
         case VMAP::VMAP_LOAD_RESULT_IGNORED:
-            TC_LOG_DEBUG("maps", "Ignored VMAP name:{}, id:{}, x:{}, y:{} (vmap rep.: x:{}, y:{})", GetMapName(), GetId(), gx, gy, gx, gy);
+            TC_LOG_DEBUG("maps", "Ignored VMAP name:%s, id:%d, x:%d, y:%d (vmap rep.: x:%d, y:%d)", GetMapName(), GetId(), gx, gy, gx, gy);
             break;
     }
 }
@@ -198,7 +258,7 @@ void Map::LoadMap(int gx, int gy, bool reload)
     //map already load, delete it before reloading (Is it necessary? Do we really need the ability the reload maps during runtime?)
     if (GridMaps[gx][gy])
     {
-        TC_LOG_DEBUG("maps", "Unloading previously loaded map {} before reloading.", GetId());
+        TC_LOG_DEBUG("maps", "Unloading previously loaded map %u before reloading.", GetId());
         sScriptMgr->OnUnloadGridMap(this, GridMaps[gx][gy], gx, gy);
 
         delete (GridMaps[gx][gy]);
@@ -210,11 +270,11 @@ void Map::LoadMap(int gx, int gy, bool reload)
     int len = sWorld->GetDataPath().length() + strlen("maps/%04u_%02u_%02u.map") + 1;
     tmp = new char[len];
     snprintf(tmp, len, (char *)(sWorld->GetDataPath() + "maps/%04u_%02u_%02u.map").c_str(), GetId(), gx, gy);
-    TC_LOG_DEBUG("maps", "Loading map {}", tmp);
+    TC_LOG_DEBUG("maps", "Loading map %s", tmp);
     // loading data
     GridMaps[gx][gy] = new GridMap();
     if (!GridMaps[gx][gy]->loadData(tmp))
-        TC_LOG_ERROR("maps", "Error loading map file: \n {}\n", tmp);
+        TC_LOG_ERROR("maps", "Error loading map file: \n %s\n", tmp);
     delete [] tmp;
 
     sScriptMgr->OnLoadGridMap(this, GridMaps[gx][gy], gx, gy);
@@ -257,12 +317,14 @@ i_gridExpiry(expiry), debugFlexPlayersCount(0),
 i_scriptLock(false), _defaultLight(sDBCManager.GetDefaultMapLight(id))
 {
     m_parentMap = (_parent ? _parent : this);
+    _updatableObjectListRecheckTimer.SetInterval(UPDATABLE_OBJECT_LIST_RECHECK_TIMER); // #850: AC Map.cpp:77
     for (unsigned int idx=0; idx < MAX_NUMBER_OF_GRIDS; ++idx)
     {
         for (unsigned int j=0; j < MAX_NUMBER_OF_GRIDS; ++j)
         {
             //z code
             GridMaps[idx][j] =NULL;
+            _gridCollisionLoaded[idx][j] = false;
             setNGrid(NULL, idx, j);
         }
     }
@@ -273,8 +335,6 @@ i_scriptLock(false), _defaultLight(sDBCManager.GetDefaultMapLight(id))
     _weatherUpdateTimer.SetInterval(time_t(1 * IN_MILLISECONDS));
 
     _poolData = sPoolMgr->InitPoolsForMap(this);
-
-    sOutdoorPvPMgr->CreateOutdoorPvPForMap(this);
 
     sScriptMgr->OnCreateMap(this);
 }
@@ -327,6 +387,25 @@ void Map::AddToGrid(DynamicObject* obj, Cell const& cell)
     obj->SetCurrentCell(cell);
 }
 
+// #775: corpses and bones are owned by _corpsesByCell (Map::AddCorpse) and ObjectWorldLoader::Visit(CorpseMapType&)
+// links every one of them into the grid when the grid's object data is loaded. Map::AddToMap only creates (not loads)
+// the grid of a non-active object, so a corpse/bones added to a created-but-unloaded grid was linked here AND again by
+// the loader later (GridObject::AddToGrid ASSERT). Link it here only when the grid is already loaded; otherwise the
+// loader links it exactly once. RemoveCorpse already handles a corpse that is in world but not in a grid.
+// TrinityCore 8c9ea7782a (#15684) + ec1583df67 (#15808, bones); AC Map.cpp:154-165.
+template<>
+void Map::AddToGrid(Corpse* obj, Cell const& cell)
+{
+    NGridType* grid = getNGrid(cell.GridX(), cell.GridY());
+    if (grid->isGridObjectDataLoaded())
+    {
+        if (obj->IsWorldObject())
+            grid->GetGridType(cell.CellX(), cell.CellY()).AddWorldObject(obj);
+        else
+            grid->GetGridType(cell.CellX(), cell.CellY()).AddGridObject(obj);
+    }
+}
+
 template<class T>
 void Map::SwitchGridContainers(T* /*obj*/, bool /*on*/) { }
 
@@ -337,7 +416,7 @@ void Map::SwitchGridContainers(Creature* obj, bool on)
     CellCoord p = Trinity::ComputeCellCoord(obj->GetPositionX(), obj->GetPositionY());
     if (!p.IsCoordValid())
     {
-        TC_LOG_ERROR("maps", "Map::SwitchGridContainers: Object " "{}" " has invalid coordinates X:{} Y:{} grid cell [{}:{}]", obj->GetGUID().GetRawValue(), obj->GetPositionX(), obj->GetPositionY(), p.x_coord, p.y_coord);
+        TC_LOG_ERROR("maps", "Map::SwitchGridContainers: Object " UI64FMTD " has invalid coordinates X:%f Y:%f grid cell [%u:%u]", obj->GetGUID().GetRawValue(), obj->GetPositionX(), obj->GetPositionY(), p.x_coord, p.y_coord);
         return;
     }
 
@@ -347,7 +426,7 @@ void Map::SwitchGridContainers(Creature* obj, bool on)
 
     uint32 const grid_x = cell.data.Part.grid_x;
     uint32 const grid_y = cell.data.Part.grid_y;
-    TC_LOG_DEBUG("maps", "Switch object " "{}" " from grid[{}, {}] {}", obj->GetGUID().GetRawValue(), grid_x, grid_y, on);
+    TC_LOG_DEBUG("maps", "Switch object " UI64FMTD " from grid[%u, %u] %u", obj->GetGUID().GetRawValue(), grid_x, grid_y, on);
     NGridType *ngrid = getNGrid(cell.GridX(), cell.GridY());
     ASSERT(ngrid != NULL);
 
@@ -376,7 +455,7 @@ void Map::SwitchGridContainers(GameObject* obj, bool on)
     CellCoord p = Trinity::ComputeCellCoord(obj->GetPositionX(), obj->GetPositionY());
     if (!p.IsCoordValid())
     {
-        TC_LOG_ERROR("maps", "Map::SwitchGridContainers: Object " "{}" " has invalid coordinates X:{} Y:{} grid cell [{}:{}]", obj->GetGUID().GetRawValue(), obj->GetPositionX(), obj->GetPositionY(), p.x_coord, p.y_coord);
+        TC_LOG_ERROR("maps", "Map::SwitchGridContainers: Object " UI64FMTD " has invalid coordinates X:%f Y:%f grid cell [%u:%u]", obj->GetGUID().GetRawValue(), obj->GetPositionX(), obj->GetPositionY(), p.x_coord, p.y_coord);
         return;
     }
 
@@ -386,7 +465,7 @@ void Map::SwitchGridContainers(GameObject* obj, bool on)
 
     uint32 const grid_x = cell.data.Part.grid_x;
     uint32 const grid_y = cell.data.Part.grid_y;
-    TC_LOG_DEBUG("maps", "Switch object " "{}" " from grid[{}, {}] {}", obj->GetGUID().GetRawValue(), grid_x, grid_y, on);
+    TC_LOG_DEBUG("maps", "Switch object " UI64FMTD " from grid[%u, %u] %u", obj->GetGUID().GetRawValue(), grid_y, on);
     NGridType *ngrid = getNGrid(cell.GridX(), cell.GridY());
     ASSERT(ngrid != NULL);
 
@@ -433,7 +512,7 @@ void Map::EnsureGridCreated_i(const GridCoord &p)
 {
     if (!getNGrid(p.x_coord, p.y_coord))
     {
-        TC_LOG_DEBUG("maps", "Creating grid[{}, {}] for map {} instance {}", p.x_coord, p.y_coord, GetId(), i_InstanceId);
+        TC_LOG_DEBUG("maps", "Creating grid[%u, %u] for map %u instance %u", p.x_coord, p.y_coord, GetId(), i_InstanceId);
 
         setNGrid(new NGridType(p.x_coord*MAX_NUMBER_OF_GRIDS + p.y_coord, p.x_coord, p.y_coord, i_gridExpiry, sWorld->getBoolConfig(CONFIG_GRID_UNLOAD)),
             p.x_coord, p.y_coord);
@@ -447,8 +526,16 @@ void Map::EnsureGridCreated_i(const GridCoord &p)
         int gx = (MAX_NUMBER_OF_GRIDS - 1) - p.x_coord;
         int gy = (MAX_NUMBER_OF_GRIDS - 1) - p.y_coord;
 
+        // #924: the terrain tile may already be loaded by a terrain lookup (Map::GetGrid); the vmap and navmesh tiles
+        // are loaded here, once per grid, as LoadMapAndVMap did.
         if (!GridMaps[gx][gy])
-            LoadMapAndVMap(gx, gy);
+            LoadMap(gx, gy);
+        if (i_InstanceId == 0 && !_gridCollisionLoaded[gx][gy])
+        {
+            LoadVMap(gx, gy);
+            LoadMMap(gx, gy);
+            _gridCollisionLoaded[gx][gy] = true;
+        }
     }
 }
 
@@ -462,7 +549,7 @@ void Map::EnsureGridLoadedForActiveObject(Cell const& cell, WorldObject const* o
     // refresh grid state & timer
     if (grid->GetGridState() != GRID_STATE_ACTIVE)
     {
-        TC_LOG_DEBUG("maps", "Active object " "{}" " triggers loading of grid [{}, {}] on map {}", object->GetGUID().GetRawValue(), cell.GridX(), cell.GridY(), GetId());
+        TC_LOG_DEBUG("maps", "Active object " UI64FMTD " triggers loading of grid [%u, %u] on map %u", object->GetGUID().GetRawValue(), cell.GridX(), cell.GridY(), GetId());
         ResetGridExpiry(*grid, 0.1f);
         grid->SetGridState(GRID_STATE_ACTIVE);
     }
@@ -471,24 +558,54 @@ void Map::EnsureGridLoadedForActiveObject(Cell const& cell, WorldObject const* o
 //Create NGrid and load the object data in it
 bool Map::EnsureGridLoaded(const Cell &cell)
 {
+    // #72 perf fast path: Map::Visit (Map.h) calls this for every visited cell of an already loaded grid - every grid
+    // search, AI relocation notify, visibility pass and VisitNearbyCellsOf - and the two GridLock round trips below cost
+    // 2.1% of the Pandaria map update in the w15 profile (AC 0.5%: AC Map::Visit, Map.h:778-788, only tests
+    // IsGridLoaded and never locks on that path). Once a grid is created and its object data is claimed, nothing below
+    // can change, so return before locking. The flag only goes false -> true under GridLock (claim below), and a caller
+    // that sees it set is in the same state as one that took the lock after the claim (issue #104 race unchanged).
+    if (NGridType* loaded = getNGrid(cell.GridX(), cell.GridY()))
+        if (loaded->isGridObjectDataLoaded())
+            return false;
+
     EnsureGridCreated(GridCoord(cell.GridX(), cell.GridY()));
     NGridType *grid = getNGrid(cell.GridX(), cell.GridY());
 
     ASSERT(grid != NULL);
-    if (!isGridObjectDataLoaded(cell.GridX(), cell.GridY()))
+
+    // issue #104: two threads can reach this function for the same cell at once - a MapUpdater
+    // worker thread inside Map::Update (Player::UpdateVisibilityForPlayer -> Map::Visit -> here)
+    // and the main world thread handling a synchronous teleport/login (Map::AddToMap ->
+    // EnsureGridLoadedForActiveObject -> here, e.g. a GM using .appear). The check-then-act on
+    // isGridObjectDataLoaded/setGridObjectDataLoaded used to run unprotected, so both threads could
+    // observe "not loaded yet" and both call ObjectGridLoader::LoadN(), spawning the same creature
+    // GUID twice (see Creature::AddToWorld's [DUP] guard, which stops the crash but not the
+    // duplicate load). Claim the load atomically under GridLock, the same mutex EnsureGridCreated
+    // already uses for grid creation - setGridObjectDataLoaded has no other writer (grep-verified),
+    // so this fully closes the race. The lock is released before LoadN() runs: a creature's AI
+    // summoning another creature during LoadN() (Map::AddToMap -> EnsureGridCreated/
+    // EnsureGridLoadedForActiveObject on the same thread) would otherwise deadlock, since GridLock
+    // is a plain, non-recursive std::mutex.
+    bool needsLoad = false;
     {
-        TC_LOG_DEBUG("maps", "Loading grid[{}, {}] for map {} instance {}", cell.GridX(), cell.GridY(), GetId(), i_InstanceId);
-
-        setGridObjectDataLoaded(true, cell.GridX(), cell.GridY());
-
-        ObjectGridLoader loader(*grid, this, cell);
-        loader.LoadN();
-
-        Balance();
-        return true;
+        std::lock_guard<std::mutex> guard(GridLock);
+        if (!isGridObjectDataLoaded(cell.GridX(), cell.GridY()))
+        {
+            setGridObjectDataLoaded(true, cell.GridX(), cell.GridY());
+            needsLoad = true;
+        }
     }
 
-    return false;
+    if (!needsLoad)
+        return false;
+
+    TC_LOG_DEBUG("maps", "Loading grid[%u, %u] for map %u instance %u", cell.GridX(), cell.GridY(), GetId(), i_InstanceId);
+
+    ObjectGridLoader loader(*grid, this, cell);
+    loader.LoadN();
+
+    Balance();
+    return true;
 }
 
 void Map::LoadGrid(float x, float y)
@@ -506,7 +623,7 @@ bool Map::AddPlayerToMap(Player* player)
     CellCoord cellCoord = Trinity::ComputeCellCoord(player->GetPositionX(), player->GetPositionY());
     if (!cellCoord.IsCoordValid())
     {
-        TC_LOG_ERROR("maps", "Map::Add: Player (GUID: {}) has invalid coordinates X:{} Y:{} grid cell [{}:{}]", player->GetGUID().GetCounter(), player->GetPositionX(), player->GetPositionY(), cellCoord.x_coord, cellCoord.y_coord);
+        TC_LOG_ERROR("maps", "Map::Add: Player (GUID: %u) has invalid coordinates X:%f Y:%f grid cell [%u:%u]", player->GetGUID().GetCounter(), player->GetPositionX(), player->GetPositionY(), cellCoord.x_coord, cellCoord.y_coord);
         return false;
     }
 
@@ -570,7 +687,7 @@ bool Map::AddToMap(T* obj)
     ASSERT(cellCoord.IsCoordValid());
     if (!cellCoord.IsCoordValid())
     {
-        TC_LOG_ERROR("maps", "Map::Add: Object " "{}" " has invalid coordinates X:{} Y:{} grid cell [{}:{}]", obj->GetGUID().GetRawValue(), obj->GetPositionX(), obj->GetPositionY(), cellCoord.x_coord, cellCoord.y_coord);
+        TC_LOG_ERROR("maps", "Map::Add: Object " UI64FMTD " has invalid coordinates X:%f Y:%f grid cell [%u:%u]", obj->GetGUID().GetRawValue(), obj->GetPositionX(), obj->GetPositionY(), cellCoord.x_coord, cellCoord.y_coord);
         return false; //Should delete object
     }
 
@@ -580,7 +697,7 @@ bool Map::AddToMap(T* obj)
     else
         EnsureGridCreated(GridCoord(cell.GridX(), cell.GridY()));
     AddToGrid(obj, cell);
-    TC_LOG_DEBUG("maps", "Object {} enters grid[{}, {}]", obj->GetGUID().GetCounter(), cell.GridX(), cell.GridY());
+    TC_LOG_DEBUG("maps", "Object %u enters grid[%u, %u]", obj->GetGUID().GetCounter(), cell.GridX(), cell.GridY());
 
     //Must already be set before AddToMap. Usually during obj->Create.
     //obj->SetMap(this);
@@ -621,7 +738,7 @@ bool Map::AddToMap(Transport* obj)
     CellCoord cellCoord = Trinity::ComputeCellCoord(obj->GetPositionX(), obj->GetPositionY());
     if (!cellCoord.IsCoordValid())
     {
-        TC_LOG_ERROR("maps", "Map::Add: Object " "{}" " has invalid coordinates X:{} Y:{} grid cell [{}:{}]", obj->GetGUID().GetRawValue(), obj->GetPositionX(), obj->GetPositionY(), cellCoord.x_coord, cellCoord.y_coord);
+        TC_LOG_ERROR("maps", "Map::Add: Object " UI64FMTD " has invalid coordinates X:%f Y:%f grid cell [%u:%u]", obj->GetGUID().GetRawValue(), obj->GetPositionX(), obj->GetPositionY(), cellCoord.x_coord, cellCoord.y_coord);
         return false; //Should delete object
     }
 
@@ -635,6 +752,14 @@ bool Map::AddToMap(Transport* obj)
         {
             if (itr->GetSource()->GetTransport() != obj && itr->GetSource()->IsInWorld())
             {
+                // a transport with a phase rule only to the players of its phase
+                if (obj->HasPhaseRule())
+                {
+                    if (!obj->CanBeSeenByPhase(itr->GetSource()))
+                        continue;
+                    obj->SetPhaseSeenBy(itr->GetSource(), true);
+                }
+
                 UpdateData data(GetId());
                 obj->BuildCreateUpdateBlockForPlayer(&data, itr->GetSource());
                 WorldPacket packet;
@@ -676,40 +801,207 @@ void Map::VisitNearbyCellsOf(WorldObject* obj, TypeContainerVisitor<Trinity::Obj
             Cell cell(pair);
             cell.SetNoCreate();
             TimeValue start = TimeValue::Now();
-            //DiffCounter c{ "Map::VisitNearbyCellsOf objguid=" "{}" " mapid=%u instance=%u cellx=%u celly=%u (grid[%u,%u]cell[%u,%u])", obj->GetGUID(), GetId(), GetInstanceId(), x, y, x / MAX_NUMBER_OF_CELLS, y / MAX_NUMBER_OF_CELLS, x % MAX_NUMBER_OF_CELLS, y % MAX_NUMBER_OF_CELLS };
+            //DiffCounter c{ "Map::VisitNearbyCellsOf objguid=" UI64FMTD " mapid=%u instance=%u cellx=%u celly=%u (grid[%u,%u]cell[%u,%u])", obj->GetGUID(), GetId(), GetInstanceId(), x, y, x / MAX_NUMBER_OF_CELLS, y / MAX_NUMBER_OF_CELLS, x % MAX_NUMBER_OF_CELLS, y % MAX_NUMBER_OF_CELLS };
             Visit(cell, gridVisitor);
             Visit(cell, worldVisitor);
             uint32 diff = (TimeValue::Now() - start).ToMilliseconds();
             if (diff > sWorld->getIntConfig(CONFIG_MIN_LOG_UPDATE))
             {
                 char str[8192];
-                snprintf(str, sizeof(str), "Map::VisitNearbyCellsOf objguid=" "{}" " mapid=%u instance=%u cellx=%u celly=%u (grid[%u,%u]cell[%u,%u])", obj->GetGUID().GetRawValue(), GetId(), GetInstanceId(), x, y, x / MAX_NUMBER_OF_CELLS, y / MAX_NUMBER_OF_CELLS, x % MAX_NUMBER_OF_CELLS, y % MAX_NUMBER_OF_CELLS);
-                TC_LOG_INFO("diff", "Difftime {}: {}.", str, diff);
+                snprintf(str, sizeof(str), "Map::VisitNearbyCellsOf objguid=" UI64FMTD " mapid=%u instance=%u cellx=%u celly=%u (grid[%u,%u]cell[%u,%u])", obj->GetGUID().GetRawValue(), GetId(), GetInstanceId(), x, y, x / MAX_NUMBER_OF_CELLS, y / MAX_NUMBER_OF_CELLS, x % MAX_NUMBER_OF_CELLS, y % MAX_NUMBER_OF_CELLS);
+                TC_LOG_INFO("diff", "Difftime %s: %u.", str, diff);
             }
         }
     }
 }
 
-void Map::Update(const uint32 t_diff)
+// #850: AC Map.cpp:540-581 UpdateNonPlayerObjects. AC replaced the per-cell creature visit with this list; this core keeps
+// the cell visit (VisitNearbyCellsOf, runs first) and uses the list for objects that must update outside the visited
+// cells (waypoint patrols, combat, evade, summons, formation followers, active objects). Double-update guard: an object
+// whose current cell was visited (marked) this tick was already updated by ObjectUpdater, so the list skips its Update.
+// The marked-cell set is the one VisitNearbyCellsOf/markCell built this tick; it stands in for AC's MarkNearbyCellsOf
+// pass (AC marks only on the recheck tick, here every visited cell is marked every tick).
+bool Map::WasUpdatedByCellVisit(WorldObject* obj)
+{
+    Creature* creature = obj->ToCreature();
+    if (!creature || !creature->IsInGrid())
+        return false;
+
+    CellCoord const cellCoord = creature->GetCurrentCell().GetCellCoord();
+    return isCellMarked(cellCoord.y_coord * TOTAL_NUMBER_OF_CELLS_PER_MAP + cellCoord.x_coord);
+}
+
+void Map::UpdateNonPlayerObjects(uint32 const diff)
+{
+    std::unordered_map<ObjectGuid, uint32>& throttle = Map850ThrottleOf(this);
+    // #850: update one list object. Creatures in unmarked cells that need no full rate run every MAP850_THROTTLE_MS with
+    // the accumulated diff (the accumulator starts staggered by guid so the 7k patrols do not all fall on one tick).
+    auto updateListObject = [&](WorldObject* obj)
+    {
+        if (WasUpdatedByCellVisit(obj))
+            return;
+
+        Creature* creature = obj->ToCreature();
+        if (creature && !Map850NeedsFullRate(creature))
+        {
+            auto itr = throttle.find(creature->GetGUID());
+            if (itr == throttle.end())
+                itr = throttle.emplace(creature->GetGUID(), uint32((creature->GetGUID().GetCounter() % 8) * (MAP850_THROTTLE_MS / 8))).first;
+            itr->second += diff;
+            if (itr->second < MAP850_THROTTLE_MS)
+                return;
+            uint32 const accumulated = itr->second;
+            itr->second = 0;
+            obj->Update(accumulated);
+            return;
+        }
+
+        obj->Update(diff);
+    };
+
+    for (WorldObject* obj : _pendingAddUpdatableObjectList)
+        _AddObjectToUpdateList(obj);
+    _pendingAddUpdatableObjectList.clear();
+
+    if (_updatableObjectListRecheckTimer.Passed())
+    {
+        for (uint32 i = 0; i < _updatableObjectList.size();)
+        {
+            WorldObject* obj = _updatableObjectList[i];
+            if (!obj->IsInWorld())
+            {
+                ++i;
+                continue;
+            }
+
+            updateListObject(obj);
+
+            // Update() removed obj from the world (and so from the list, swap-remove): the element now at i is
+            // a different, not yet updated object - look at the same index again (AC does not guard this).
+            if (i >= _updatableObjectList.size() || _updatableObjectList[i] != obj)
+                continue;
+
+            if (!obj->IsUpdateNeeded())
+            {
+                _RemoveObjectFromUpdateList(obj);
+                // Intentional no iteration here, obj is swapped with last element in
+                // _updatableObjectList so next loop will update that object at the same index
+            }
+            else
+                ++i;
+        }
+        _updatableObjectListRecheckTimer.Reset();
+    }
+    else
+    {
+        for (uint32 i = 0; i < _updatableObjectList.size();)
+        {
+            WorldObject* obj = _updatableObjectList[i];
+            if (!obj->IsInWorld())
+            {
+                ++i;
+                continue;
+            }
+
+            updateListObject(obj);
+
+            if (i < _updatableObjectList.size() && _updatableObjectList[i] == obj)
+                ++i;
+        }
+    }
+}
+
+// #850: AC Map.cpp:583-593
+void Map::AddObjectToPendingUpdateList(WorldObject* obj)
+{
+    if (!UpdatableObjectListEnabled())
+        return;
+
+    if (!obj->CanBeAddedToMapUpdateList())
+        return;
+
+    UpdatableMapObject* mapUpdatableObject = dynamic_cast<UpdatableMapObject*>(obj);
+    if (!mapUpdatableObject || mapUpdatableObject->GetUpdateState() != UpdatableMapObject::UpdateState::NotUpdating)
+        return;
+
+    _pendingAddUpdatableObjectList.insert(obj);
+    mapUpdatableObject->SetUpdateState(UpdatableMapObject::UpdateState::PendingAdd);
+}
+
+// Internal use only. #850: AC Map.cpp:596-605
+void Map::_AddObjectToUpdateList(WorldObject* obj)
+{
+    UpdatableMapObject* mapUpdatableObject = dynamic_cast<UpdatableMapObject*>(obj);
+    ASSERT(mapUpdatableObject && mapUpdatableObject->GetUpdateState() == UpdatableMapObject::UpdateState::PendingAdd);
+
+    mapUpdatableObject->SetUpdateState(UpdatableMapObject::UpdateState::Updating);
+    mapUpdatableObject->SetMapUpdateListOffset(_updatableObjectList.size());
+    _updatableObjectList.push_back(obj);
+}
+
+// Internal use only. #850: AC Map.cpp:607-621
+void Map::_RemoveObjectFromUpdateList(WorldObject* obj)
+{
+    UpdatableMapObject* mapUpdatableObject = dynamic_cast<UpdatableMapObject*>(obj);
+    ASSERT(mapUpdatableObject && mapUpdatableObject->GetUpdateState() == UpdatableMapObject::UpdateState::Updating);
+
+    if (obj != _updatableObjectList.back())
+    {
+        dynamic_cast<UpdatableMapObject*>(_updatableObjectList.back())->SetMapUpdateListOffset(mapUpdatableObject->GetMapUpdateListOffset());
+        std::swap(_updatableObjectList[mapUpdatableObject->GetMapUpdateListOffset()], _updatableObjectList.back());
+    }
+
+    _updatableObjectList.pop_back();
+    mapUpdatableObject->SetUpdateState(UpdatableMapObject::UpdateState::NotUpdating);
+    Map850ThrottleErase(this, obj->GetGUID()); // #850: drop the throttle accumulator
+}
+
+// #850: AC Map.cpp:623-632
+void Map::RemoveObjectFromMapUpdateList(WorldObject* obj)
+{
+    if (!obj->CanBeAddedToMapUpdateList())
+        return;
+
+    UpdatableMapObject* mapUpdatableObject = dynamic_cast<UpdatableMapObject*>(obj);
+    if (!mapUpdatableObject)
+        return;
+
+    if (mapUpdatableObject->GetUpdateState() == UpdatableMapObject::UpdateState::PendingAdd)
+        _pendingAddUpdatableObjectList.erase(obj);
+    else if (mapUpdatableObject->GetUpdateState() == UpdatableMapObject::UpdateState::Updating)
+        _RemoveObjectFromUpdateList(obj);
+}
+
+void Map::Update(const uint32 t_diff, const uint32 s_diff)
 {
     uint32 updateTimeMark;
     if (!Instanceable()) // Map update time for instanced maps is handled in InstanceMap::Update
         updateTimeMark = getMSTime();
 
-    _dynamicTree.update(t_diff);
-    /// update worldsessions for existing players
+    // #935 (AC Map.cpp:436-466, pussywizard's split): every world tick updates the sessions and the players of every map
+    // with the world tick (s_diff); everything below (creatures and grid objects, scripts, relocations, object update
+    // packets) runs only on this map's turn of MapManager's step cycle (t_diff = time since its last full update).
+    if (t_diff)
+        _dynamicTree.update(t_diff);
     for (m_mapRefIter = m_mapRefManager.begin(); m_mapRefIter != m_mapRefManager.end(); ++m_mapRefIter)
     {
         Player* player = m_mapRefIter->GetSource();
         if (player && player->IsInWorld())
         {
-            //player->Update(t_diff);
             WorldSession* session = player->GetSession();
             MapSessionFilter updater(session);
-            session->Update(t_diff, updater);
+            session->Update(s_diff, updater);
+
+            // update players at tick (AC): on a full tick they are updated in the loop below
+            if (!t_diff)
+                player->Update(s_diff);
         }
     }
+
+    if (!t_diff)
+        return;
     /// update active cells around players and active objects
+    _updatableObjectListRecheckTimer.Update(t_diff); // #850: AC Map.cpp:478
     resetMarkedCells();
 
     Trinity::ObjectUpdater updater(t_diff);
@@ -727,8 +1019,8 @@ void Map::Update(const uint32 t_diff)
         if (!player || !player->IsInWorld())
             continue;
 
-        // update players at tick
-        player->Update(t_diff);
+        // update players at tick (#935: by the world tick on every tick, AC)
+        player->Update(s_diff);
 
         VisitNearbyCellsOf(player, grid_object_update, world_object_update);
 
@@ -748,6 +1040,10 @@ void Map::Update(const uint32 t_diff)
 
         VisitNearbyCellsOf(obj, grid_object_update, world_object_update);
     }
+
+    // #850: AC Map.cpp:507 UpdateNonPlayerObjects - runs after the cell visits so it can skip what they already updated
+    if (UpdatableObjectListEnabled())
+        UpdateNonPlayerObjects(t_diff);
 
     for (_transportsUpdateIter = _transports.begin(); _transportsUpdateIter != _transports.end();)
     {
@@ -797,6 +1093,13 @@ void Map::Update(const uint32 t_diff)
         WorldPacket packet(SMSG_UPDATE_OBJECT, 4096);
         for (auto&& it : updatePlayers)
         {
+            // Bots read no object updates (AzerothCore's playerbots filter)
+            if (!sScriptMgr->OnPlayerbotCheckUpdatesToSend(it.first))
+            {
+                it.second.Clear();
+                continue;
+            }
+
             it.second.BuildPacket(&packet);
             it.first->GetSession()->SendPacket(&packet);
             packet.clear();
@@ -818,9 +1121,10 @@ void Map::RemovePlayerFromMap(Player* player, bool remove)
     sScriptMgr->OnPlayerLeaveMap(this, player);
 
     player->CombatStop();
-    // CombatStop() only suppresses PvP combat. A PvP reference that survives a far teleport times out later in
-    // CombatManager::Update on the thread of the NEW map and then modifies the other player (combat, threat, auras)
-    // while that player is being updated by the thread of the OLD map. End it here, while both are still on this map.
+    // LoA upstream #454 (ab1a77b): CombatStop() only suppresses PvP combat. A PvP reference that survives a far teleport
+    // times out later in CombatManager::Update on the thread of the NEW map and then modifies the other player (combat,
+    // threat, auras) while that player is being updated by the thread of the OLD map. End it here, while both are still
+    // on this map.
     player->GetCombatManager().EndAllPvPCombat();
 
     bool const inWorld = player->IsInWorld();
@@ -883,6 +1187,8 @@ void Map::RemoveFromMap(Transport* obj, bool remove)
                 itr->GetSource()->SendDirectMessage(&packet);
     }
 
+    obj->ClearPhaseSeen();
+
     if (_transportsUpdateIter != _transports.end())
     {
         TransportsContainer::iterator itr = _transports.find(obj);
@@ -919,7 +1225,7 @@ void Map::PlayerRelocation(Player* player, float x, float y, float z, float orie
 
     if (old_cell.DiffGrid(new_cell) || old_cell.DiffCell(new_cell))
     {
-        TC_LOG_DEBUG("maps", "Player {} relocation grid[{}, {}]cell[{}, {}]->grid[{}, {}]cell[{}, {}]", player->GetName().c_str(), old_cell.GridX(), old_cell.GridY(), old_cell.CellX(), old_cell.CellY(), new_cell.GridX(), new_cell.GridY(), new_cell.CellX(), new_cell.CellY());
+        TC_LOG_DEBUG("maps", "Player %s relocation grid[%u, %u]cell[%u, %u]->grid[%u, %u]cell[%u, %u]", player->GetName().c_str(), old_cell.GridX(), old_cell.GridY(), old_cell.CellX(), old_cell.CellY(), new_cell.GridX(), new_cell.GridY(), new_cell.CellX(), new_cell.CellY());
 
         player->RemoveFromGrid();
 
@@ -948,7 +1254,7 @@ void Map::CreatureRelocation(Creature* creature, float x, float y, float z, floa
     if (old_cell.DiffCell(new_cell) || old_cell.DiffGrid(new_cell))
     {
         #ifdef TRINITY_DEBUG
-            TC_LOG_DEBUG("maps", "Creature (GUID: {} Entry: {}) added to moving list from grid[{}, {}]cell[{}, {}] to grid[{}, {}]cell[{}, {}].", creature->GetGUID().GetCounter(), creature->GetEntry(), old_cell.GridX(), old_cell.GridY(), old_cell.CellX(), old_cell.CellY(), new_cell.GridX(), new_cell.GridY(), new_cell.CellX(), new_cell.CellY());
+            TC_LOG_DEBUG("maps", "Creature (GUID: %u Entry: %u) added to moving list from grid[%u, %u]cell[%u, %u] to grid[%u, %u]cell[%u, %u].", creature->GetGUID().GetCounter(), creature->GetEntry(), old_cell.GridX(), old_cell.GridY(), old_cell.CellX(), old_cell.CellY(), new_cell.GridX(), new_cell.GridY(), new_cell.CellX(), new_cell.CellY());
         #endif
         AddCreatureToMoveList(creature, x, y, z, ang);
         // in diffcell/diffgrid case notifiers called at finishing move creature in Map::MoveAllCreaturesInMoveList
@@ -958,8 +1264,14 @@ void Map::CreatureRelocation(Creature* creature, float x, float y, float z, floa
         creature->Relocate(x, y, z, ang);
         if (creature->IsVehicle())
             creature->GetVehicleKit()->RelocatePassengers();
-        creature->OnRelocated();
-        creature->UpdatePositionData();
+        // #850 (item 2/3): a same-cell move of a creature in an unmarked cell (no player visit this tick) out of combat skips
+        // the AI relocation notify / visibility task and the full terrain status (AC lazy status, Map.cpp:847-865). Only
+        // list creatures reach here in unmarked cells (cell visits mark theirs), so with the list off nothing changes.
+        if (!UpdatableObjectListEnabled() || Map850NeedsFullRate(creature) || Map850InMarkedCell(this, x, y))
+        {
+            creature->OnRelocated();
+            creature->UpdatePositionData();
+        }
         RemoveCreatureFromMoveList(creature);
     }
 
@@ -982,7 +1294,7 @@ void Map::GameObjectRelocation(GameObject* go, float x, float y, float z, float 
     if (old_cell.DiffCell(new_cell) || old_cell.DiffGrid(new_cell))
     {
 #ifdef TRINITY_DEBUG
-        TC_LOG_DEBUG("maps", "GameObject (GUID: {} Entry: {}) added to moving list from grid[{}, {}]cell[{}, {}] to grid[{}, {}]cell[{}, {}].", go->GetGUID().GetCounter(), go->GetEntry(), old_cell.GridX(), old_cell.GridY(), old_cell.CellX(), old_cell.CellY(), new_cell.GridX(), new_cell.GridY(), new_cell.CellX(), new_cell.CellY());
+        TC_LOG_DEBUG("maps", "GameObject (GUID: %u Entry: %u) added to moving list from grid[%u, %u]cell[%u, %u] to grid[%u, %u]cell[%u, %u].", go->GetGUID().GetCounter(), go->GetEntry(), old_cell.GridX(), old_cell.GridY(), old_cell.CellX(), old_cell.CellY(), new_cell.GridX(), new_cell.GridY(), new_cell.CellX(), new_cell.CellY());
 #endif
         AddGameObjectToMoveList(go, x, y, z, orientation);
         // in diffcell/diffgrid case notifiers called at finishing move dynObj in Map::MoveAllGameObjectsInMoveList
@@ -1017,7 +1329,7 @@ void Map::DynamicObjectRelocation(DynamicObject* dynObj, float x, float y, float
     if (old_cell.DiffCell(new_cell) || old_cell.DiffGrid(new_cell))
     {
 #ifdef TRINITY_DEBUG
-        TC_LOG_DEBUG("maps", "GameObject (GUID: {}) added to moving list from grid[{}, {}]cell[{}, {}] to grid[{}, {}]cell[{}, {}].", dynObj->GetGUID().GetCounter(), old_cell.GridX(), old_cell.GridY(), old_cell.CellX(), old_cell.CellY(), new_cell.GridX(), new_cell.GridY(), new_cell.CellX(), new_cell.CellY());
+        TC_LOG_DEBUG("maps", "GameObject (GUID: %u) added to moving list from grid[%u, %u]cell[%u, %u] to grid[%u, %u]cell[%u, %u].", dynObj->GetGUID().GetCounter(), old_cell.GridX(), old_cell.GridY(), old_cell.CellX(), old_cell.CellY(), new_cell.GridX(), new_cell.GridY(), new_cell.CellX(), new_cell.CellY());
 #endif
         AddDynamicObjectToMoveList(dynObj, x, y, z, orientation);
         // in diffcell/diffgrid case notifiers called at finishing move dynObj in Map::MoveAllGameObjectsInMoveList
@@ -1173,7 +1485,9 @@ void Map::MoveAllCreaturesInMoveList()
                 c->GetVehicleKit()->RelocatePassengers();
             //CreatureRelocationNotify(c, new_cell, new_cell.cellCoord());
             c->UpdatePositionData();
-            c->UpdateObjectVisibility(false);
+            // #850: unmarked destination cell, out of combat: no player can see it, skip the visibility/AI notify task
+            if (!UpdatableObjectListEnabled() || Map850NeedsFullRate(c) || Map850InMarkedCell(this, c->GetPositionX(), c->GetPositionY()))
+                c->UpdateObjectVisibility(false);
         }
         else
         {
@@ -1183,7 +1497,7 @@ void Map::MoveAllCreaturesInMoveList()
             {
                 // ... or unload (if respawn grid also not loaded)
                 #ifdef TRINITY_DEBUG
-                    TC_LOG_DEBUG("maps", "Creature (GUID: {} Entry: {}) cannot be move to unloaded respawn grid.", c->GetGUID().GetCounter(), c->GetEntry());
+                    TC_LOG_DEBUG("maps", "Creature (GUID: %u Entry: %u) cannot be move to unloaded respawn grid.", c->GetGUID().GetCounter(), c->GetEntry());
                 #endif
                 //AddObjectToRemoveList(Pet*) should only be called in Pet::Remove
                 //This may happen when a player just logs in and a pet moves to a nearby unloaded cell
@@ -1238,7 +1552,7 @@ void Map::MoveAllGameObjectsInMoveList()
             {
                 // ... or unload (if respawn grid also not loaded)
 #ifdef TRINITY_DEBUG
-                TC_LOG_DEBUG("maps", "GameObject (GUID: {} Entry: {}) cannot be move to unloaded respawn grid.", go->GetGUID().GetCounter(), go->GetEntry());
+                TC_LOG_DEBUG("maps", "GameObject (GUID: %u Entry: %u) cannot be move to unloaded respawn grid.", go->GetGUID().GetCounter(), go->GetEntry());
 #endif
                 AddObjectToRemoveList(go);
             }
@@ -1278,7 +1592,7 @@ void Map::MoveAllDynamicObjectsInMoveList()
         else
         {
 #ifdef TRINITY_DEBUG
-            TC_LOG_DEBUG("maps", "DynamicObject (GUID: {}) cannot be moved to unloaded grid.", dynObj->GetGUID().GetCounter());
+            TC_LOG_DEBUG("maps", "DynamicObject (GUID: %u) cannot be moved to unloaded grid.", dynObj->GetGUID().GetCounter());
 #endif
         }
     }
@@ -1330,7 +1644,7 @@ bool Map::CreatureCellRelocation(Creature* c, Cell new_cell)
         if (old_cell.DiffCell(new_cell))
         {
             #ifdef TRINITY_DEBUG
-                TC_LOG_DEBUG("maps", "Creature (GUID: {} Entry: {}) moved in grid[{}, {}] from cell[{}, {}] to cell[{}, {}].", c->GetGUID().GetCounter(), c->GetEntry(), old_cell.GridX(), old_cell.GridY(), old_cell.CellX(), old_cell.CellY(), new_cell.CellX(), new_cell.CellY());
+                TC_LOG_DEBUG("maps", "Creature (GUID: %u Entry: %u) moved in grid[%u, %u] from cell[%u, %u] to cell[%u, %u].", c->GetGUID().GetCounter(), c->GetEntry(), old_cell.GridX(), old_cell.GridY(), old_cell.CellX(), old_cell.CellY(), new_cell.CellX(), new_cell.CellY());
             #endif
 
             c->RemoveFromGrid();
@@ -1339,7 +1653,7 @@ bool Map::CreatureCellRelocation(Creature* c, Cell new_cell)
         else
         {
             #ifdef TRINITY_DEBUG
-                TC_LOG_DEBUG("maps", "Creature (GUID: {} Entry: {}) moved in same grid[{}, {}]cell[{}, {}].", c->GetGUID().GetCounter(), c->GetEntry(), old_cell.GridX(), old_cell.GridY(), old_cell.CellX(), old_cell.CellY());
+                TC_LOG_DEBUG("maps", "Creature (GUID: %u Entry: %u) moved in same grid[%u, %u]cell[%u, %u].", c->GetGUID().GetCounter(), c->GetEntry(), old_cell.GridX(), old_cell.GridY(), old_cell.CellX(), old_cell.CellY());
             #endif
         }
 
@@ -1352,7 +1666,7 @@ bool Map::CreatureCellRelocation(Creature* c, Cell new_cell)
         EnsureGridLoadedForActiveObject(new_cell, c);
 
         #ifdef TRINITY_DEBUG
-            TC_LOG_DEBUG("maps", "Active creature (GUID: {} Entry: {}) moved from grid[{}, {}]cell[{}, {}] to grid[{}, {}]cell[{}, {}].", c->GetGUID().GetCounter(), c->GetEntry(), old_cell.GridX(), old_cell.GridY(), old_cell.CellX(), old_cell.CellY(), new_cell.GridX(), new_cell.GridY(), new_cell.CellX(), new_cell.CellY());
+            TC_LOG_DEBUG("maps", "Active creature (GUID: %u Entry: %u) moved from grid[%u, %u]cell[%u, %u] to grid[%u, %u]cell[%u, %u].", c->GetGUID().GetCounter(), c->GetEntry(), old_cell.GridX(), old_cell.GridY(), old_cell.CellX(), old_cell.CellY(), new_cell.GridX(), new_cell.GridY(), new_cell.CellX(), new_cell.CellY());
         #endif
 
         c->RemoveFromGrid();
@@ -1365,7 +1679,7 @@ bool Map::CreatureCellRelocation(Creature* c, Cell new_cell)
     if (IsGridLoaded(GridCoord(new_cell.GridX(), new_cell.GridY())))
     {
         #ifdef TRINITY_DEBUG
-            TC_LOG_DEBUG("maps", "Creature (GUID: {} Entry: {}) moved from grid[{}, {}]cell[{}, {}] to grid[{}, {}]cell[{}, {}].", c->GetGUID().GetCounter(), c->GetEntry(), old_cell.GridX(), old_cell.GridY(), old_cell.CellX(), old_cell.CellY(), new_cell.GridX(), new_cell.GridY(), new_cell.CellX(), new_cell.CellY());
+            TC_LOG_DEBUG("maps", "Creature (GUID: %u Entry: %u) moved from grid[%u, %u]cell[%u, %u] to grid[%u, %u]cell[%u, %u].", c->GetGUID().GetCounter(), c->GetEntry(), old_cell.GridX(), old_cell.GridY(), old_cell.CellX(), old_cell.CellY(), new_cell.GridX(), new_cell.GridY(), new_cell.CellX(), new_cell.CellY());
         #endif
 
         c->RemoveFromGrid();
@@ -1377,7 +1691,7 @@ bool Map::CreatureCellRelocation(Creature* c, Cell new_cell)
 
     // fail to move: normal creature attempt move to unloaded grid
     #ifdef TRINITY_DEBUG
-        TC_LOG_DEBUG("maps", "Creature (GUID: {} Entry: {}) attempted to move from grid[{}, {}]cell[{}, {}] to unloaded grid[{}, {}]cell[{}, {}].", c->GetGUID().GetCounter(), c->GetEntry(), old_cell.GridX(), old_cell.GridY(), old_cell.CellX(), old_cell.CellY(), new_cell.GridX(), new_cell.GridY(), new_cell.CellX(), new_cell.CellY());
+        TC_LOG_DEBUG("maps", "Creature (GUID: %u Entry: %u) attempted to move from grid[%u, %u]cell[%u, %u] to unloaded grid[%u, %u]cell[%u, %u].", c->GetGUID().GetCounter(), c->GetEntry(), old_cell.GridX(), old_cell.GridY(), old_cell.CellX(), old_cell.CellY(), new_cell.GridX(), new_cell.GridY(), new_cell.CellX(), new_cell.CellY());
     #endif
     return false;
 }
@@ -1391,7 +1705,7 @@ bool Map::GameObjectCellRelocation(GameObject* go, Cell new_cell)
         if (old_cell.DiffCell(new_cell))
         {
             #ifdef TRINITY_DEBUG
-                TC_LOG_DEBUG("maps", "GameObject (GUID: {} Entry: {}) moved in grid[{}, {}] from cell[{}, {}] to cell[{}, {}].", go->GetGUID().GetCounter(), go->GetEntry(), old_cell.GridX(), old_cell.GridY(), old_cell.CellX(), old_cell.CellY(), new_cell.CellX(), new_cell.CellY());
+                TC_LOG_DEBUG("maps", "GameObject (GUID: %u Entry: %u) moved in grid[%u, %u] from cell[%u, %u] to cell[%u, %u].", go->GetGUID().GetCounter(), go->GetEntry(), old_cell.GridX(), old_cell.GridY(), old_cell.CellX(), old_cell.CellY(), new_cell.CellX(), new_cell.CellY());
             #endif
 
             go->RemoveFromGrid();
@@ -1400,7 +1714,7 @@ bool Map::GameObjectCellRelocation(GameObject* go, Cell new_cell)
         else
         {
             #ifdef TRINITY_DEBUG
-                TC_LOG_DEBUG("maps", "GameObject (GUID: {} Entry: {}) moved in same grid[{}, {}]cell[{}, {}].", go->GetGUID().GetCounter(), go->GetEntry(), old_cell.GridX(), old_cell.GridY(), old_cell.CellX(), old_cell.CellY());
+                TC_LOG_DEBUG("maps", "GameObject (GUID: %u Entry: %u) moved in same grid[%u, %u]cell[%u, %u].", go->GetGUID().GetCounter(), go->GetEntry(), old_cell.GridX(), old_cell.GridY(), old_cell.CellX(), old_cell.CellY());
             #endif
         }
 
@@ -1413,7 +1727,7 @@ bool Map::GameObjectCellRelocation(GameObject* go, Cell new_cell)
         EnsureGridLoadedForActiveObject(new_cell, go);
 
         #ifdef TRINITY_DEBUG
-            TC_LOG_DEBUG("maps", "Active GameObject (GUID: {} Entry: {}) moved from grid[{}, {}]cell[{}, {}] to grid[{}, {}]cell[{}, {}].", go->GetGUID().GetCounter(), go->GetEntry(), old_cell.GridX(), old_cell.GridY(), old_cell.CellX(), old_cell.CellY(), new_cell.GridX(), new_cell.GridY(), new_cell.CellX(), new_cell.CellY());
+            TC_LOG_DEBUG("maps", "Active GameObject (GUID: %u Entry: %u) moved from grid[%u, %u]cell[%u, %u] to grid[%u, %u]cell[%u, %u].", go->GetGUID().GetCounter(), go->GetEntry(), old_cell.GridX(), old_cell.GridY(), old_cell.CellX(), old_cell.CellY(), new_cell.GridX(), new_cell.GridY(), new_cell.CellX(), new_cell.CellY());
         #endif
 
         go->RemoveFromGrid();
@@ -1426,7 +1740,7 @@ bool Map::GameObjectCellRelocation(GameObject* go, Cell new_cell)
     if (IsGridLoaded(GridCoord(new_cell.GridX(), new_cell.GridY())))
     {
         #ifdef TRINITY_DEBUG
-            TC_LOG_DEBUG("maps", "GameObject (GUID: {} Entry: {}) moved from grid[{}, {}]cell[{}, {}] to grid[{}, {}]cell[{}, {}].", go->GetGUID().GetCounter(), go->GetEntry(), old_cell.GridX(), old_cell.GridY(), old_cell.CellX(), old_cell.CellY(), new_cell.GridX(), new_cell.GridY(), new_cell.CellX(), new_cell.CellY());
+            TC_LOG_DEBUG("maps", "GameObject (GUID: %u Entry: %u) moved from grid[%u, %u]cell[%u, %u] to grid[%u, %u]cell[%u, %u].", go->GetGUID().GetCounter(), go->GetEntry(), old_cell.GridX(), old_cell.GridY(), old_cell.CellX(), old_cell.CellY(), new_cell.GridX(), new_cell.GridY(), new_cell.CellX(), new_cell.CellY());
         #endif
 
         go->RemoveFromGrid();
@@ -1438,7 +1752,7 @@ bool Map::GameObjectCellRelocation(GameObject* go, Cell new_cell)
 
     // fail to move: normal GameObject attempt move to unloaded grid
     #ifdef TRINITY_DEBUG
-        TC_LOG_DEBUG("maps", "GameObject (GUID: {} Entry: {}) attempted to move from grid[{}, {}]cell[{}, {}] to unloaded grid[{}, {}]cell[{}, {}].", go->GetGUID().GetCounter(), go->GetEntry(), old_cell.GridX(), old_cell.GridY(), old_cell.CellX(), old_cell.CellY(), new_cell.GridX(), new_cell.GridY(), new_cell.CellX(), new_cell.CellY());
+        TC_LOG_DEBUG("maps", "GameObject (GUID: %u Entry: %u) attempted to move from grid[%u, %u]cell[%u, %u] to unloaded grid[%u, %u]cell[%u, %u].", go->GetGUID().GetCounter(), go->GetEntry(), old_cell.GridX(), old_cell.GridY(), old_cell.CellX(), old_cell.CellY(), new_cell.GridX(), new_cell.GridY(), new_cell.CellX(), new_cell.CellY());
     #endif
     return false;
 }
@@ -1550,7 +1864,7 @@ bool Map::CreatureRespawnRelocation(Creature* c, bool diffGridOnly)
     c->GetMotionMaster()->Clear();
 
     #ifdef TRINITY_DEBUG
-        TC_LOG_DEBUG("maps", "Creature (GUID: {} Entry: {}) moved from grid[{}, {}]cell[{}, {}] to respawn grid[{}, {}]cell[{}, {}].", c->GetGUID().GetCounter(), c->GetEntry(), c->GetCurrentCell().GridX(), c->GetCurrentCell().GridY(), c->GetCurrentCell().CellX(), c->GetCurrentCell().CellY(), resp_cell.GridX(), resp_cell.GridY(), resp_cell.CellX(), resp_cell.CellY());
+        TC_LOG_DEBUG("maps", "Creature (GUID: %u Entry: %u) moved from grid[%u, %u]cell[%u, %u] to respawn grid[%u, %u]cell[%u, %u].", c->GetGUID().GetCounter(), c->GetEntry(), c->GetCurrentCell().GridX(), c->GetCurrentCell().GridY(), c->GetCurrentCell().CellX(), c->GetCurrentCell().CellY(), resp_cell.GridX(), resp_cell.GridY(), resp_cell.CellX(), resp_cell.CellY());
     #endif
 
     // teleport it to respawn point (like normal respawn if player see)
@@ -1577,7 +1891,7 @@ bool Map::GameObjectRespawnRelocation(GameObject* go, bool diffGridOnly)
         return true;
 
     #ifdef TRINITY_DEBUG
-        TC_LOG_DEBUG("maps", "GameObject (GUID: {} Entry: {}) moved from grid[{}, {}]cell[{}, {}] to respawn grid[{}, {}]cell[{}, {}].", go->GetGUID().GetCounter(), go->GetEntry(), go->GetCurrentCell().GridX(), go->GetCurrentCell().GridY(), go->GetCurrentCell().CellX(), go->GetCurrentCell().CellY(), resp_cell.GridX(), resp_cell.GridY(), resp_cell.CellX(), resp_cell.CellY());
+        TC_LOG_DEBUG("maps", "GameObject (GUID: %u Entry: %u) moved from grid[%u, %u]cell[%u, %u] to respawn grid[%u, %u]cell[%u, %u].", go->GetGUID().GetCounter(), go->GetEntry(), go->GetCurrentCell().GridX(), go->GetCurrentCell().GridY(), go->GetCurrentCell().CellX(), go->GetCurrentCell().CellY(), resp_cell.GridX(), resp_cell.GridY(), resp_cell.CellX(), resp_cell.CellY());
     #endif
 
     // teleport it to respawn point (like normal respawn if player see)
@@ -1607,7 +1921,7 @@ bool Map::UnloadGrid(NGridType& ngrid, bool unloadAll)
                 return false;
         }
 
-        TC_LOG_DEBUG("maps", "Unloading grid[{}, {}] for map {}", x, y, GetId());
+        TC_LOG_DEBUG("maps", "Unloading grid[%u, %u] for map %u", x, y, GetId());
 
         if (!unloadAll)
         {
@@ -1662,15 +1976,19 @@ bool Map::UnloadGrid(NGridType& ngrid, bool unloadAll)
                 GridMaps[gx][gy]->unloadData();
                 delete GridMaps[gx][gy];
             }
-            VMAP::VMapFactory::createOrGetVMapManager()->unloadMap(GetId(), gx, gy);
-            MMAP::MMapFactory::createOrGetMMapManager()->unloadMap(GetId(), gx, gy);
+            if (_gridCollisionLoaded[gx][gy])
+            {
+                VMAP::VMapFactory::createOrGetVMapManager()->unloadMap(GetId(), gx, gy);
+                MMAP::MMapFactory::createOrGetMMapManager()->unloadMap(GetId(), gx, gy);
+                _gridCollisionLoaded[gx][gy] = false;
+            }
         }
         else
             ((MapInstanced*)m_parentMap)->RemoveGridMapReference(GridCoord(gx, gy));
 
         GridMaps[gx][gy] = NULL;
     }
-    TC_LOG_DEBUG("maps", "Unloading grid[{}, {}] for map {} finished", x, y, GetId());
+    TC_LOG_DEBUG("maps", "Unloading grid[%u, %u] for map %u finished", x, y, GetId());
     return true;
 }
 
@@ -1684,7 +2002,7 @@ void Map::RemoveAllPlayers()
             if (!player->IsBeingTeleportedFar())
             {
                 // this is happening for bg
-                TC_LOG_ERROR("maps", "Map::UnloadAll: player {} is still in map {} during unload, this should not happen!", player->GetName().c_str(), GetId());
+                TC_LOG_ERROR("maps", "Map::UnloadAll: player %s is still in map %u during unload, this should not happen!", player->GetName().c_str(), GetId());
                 player->TeleportTo(player->m_homebindMapId, player->m_homebindX, player->m_homebindY, player->m_homebindZ, player->GetOrientation());
             }
         }
@@ -1704,6 +2022,17 @@ void Map::UnloadAll()
         UnloadGrid(grid, true);       // deletes the grid and removes it from the GridRefManager
     }
 
+    // #924: terrain tiles loaded by terrain lookups for grids that were never created (base maps own their tiles)
+    if (i_InstanceId == 0)
+        for (int gx = 0; gx < MAX_NUMBER_OF_GRIDS; ++gx)
+            for (int gy = 0; gy < MAX_NUMBER_OF_GRIDS; ++gy)
+                if (GridMaps[gx][gy])
+                {
+                    GridMaps[gx][gy]->unloadData();
+                    delete GridMaps[gx][gy];
+                    GridMaps[gx][gy] = nullptr;
+                }
+
     for (TransportsContainer::iterator itr = _transports.begin(); itr != _transports.end();)
     {
         Transport* transport = *itr;
@@ -1711,6 +2040,23 @@ void Map::UnloadAll()
 
         RemoveFromMap<Transport>(transport, true);
     }
+
+    // #776: corpses and bones are owned by the map, not the grids (ObjectGridUnloader skips CorpseMapType, "corpses are
+    // deleted with Map"), and nothing freed them here, so every unloaded instance leaked its Corpse objects.
+    // TC / AC Map::UnloadAll (AC iterates _corpsesByGrid; this core keys them by cell).
+    for (auto& cellCorpsePair : _corpsesByCell)
+    {
+        for (Corpse* corpse : cellCorpsePair.second)
+        {
+            corpse->RemoveFromWorld();
+            corpse->ResetMap();
+            delete corpse;
+        }
+    }
+
+    _corpsesByCell.clear();
+    _corpsesByPlayer.clear();
+    _corpseBones.clear();
 }
 
 Group* Map::GetInstanceGroup() const
@@ -1844,7 +2190,7 @@ bool GridMap::loadData(char* filename)
         return true;
     }
 
-    TC_LOG_ERROR("maps", "Map file '{}' is from an incompatible map version ({} v{}), {} v{} is expected. Please pull your source, recompile tools and recreate maps using the updated mapextractor, then replace your old map files with new files. If you still have problems search on forum for error TCE00018.",
+    TC_LOG_ERROR("maps", "Map file '%s' is from an incompatible map version (%.*s v%u), %.*s v%u is expected. Please pull your source, recompile tools and recreate maps using the updated mapextractor, then replace your old map files with new files. If you still have problems search on forum for error TCE00018.",
         filename, 4, header.mapMagic.asChar, header.versionMagic, 4, MapMagic.asChar, MapVersionMagic);
     fclose(in);
     return false;
@@ -2441,12 +2787,45 @@ ZLiquidStatus GridMap::GetLiquidStatus(float x, float y, float z, uint8 ReqLiqui
 
 inline GridMap* Map::GetGrid(float x, float y)
 {
+    // issue #105: a position outside the world (corrupt quest POI data, a random offset computed near
+    // a map edge, a bad teleport target) used to produce a grid coordinate outside the array and trip
+    // the ASSERT in Map::getNGrid, taking the worldserver down. Refuse it instead and name it once so
+    // the caller can be found; the callers of GetGrid already handle a null grid.
+    // issue #435: the plain range test let NaN through (every comparison with NaN is false), so a
+    // NaN position still reached the array and tripped the same ASSERT. Trinity::IsValidMapCoord is
+    // "finite and |c| <= MAP_HALFSIZE - 0.5", which also closes the x == -limit edge (grid index 64).
+    // AC equivalent: Map::GetGridTerrainData refuses invalid grid coordinates
+    // (MapGridManager::IsValidGridCoordinates) before EnsureGridCreated.
+    constexpr float worldLimit = MAP_HALFSIZE - 0.5f;   // +-17066.17
+    if (!Trinity::IsValidMapCoord(x, y))
+    {
+        static std::atomic<uint32> refused{0};
+        uint32 const seen = refused.fetch_add(1);
+        if (seen < 25)
+            TC_LOG_ERROR("maps", "[GRID] refused an out-of-world grid lookup on map %u at (%.1f, %.1f, limit %.1f)",
+                         GetId(), x, y, worldLimit);
+        return nullptr;
+    }
+
     // half opt method
     int gx=(int)(32-x/SIZE_OF_GRIDS);                       //grid x
     int gy=(int)(32-y/SIZE_OF_GRIDS);                       //grid y
 
-    // ensure GridMap is loaded
-    EnsureGridCreated(GridCoord(63-gx, 63-gy));
+    // #924: on a base map only the terrain tile is needed here (AC Map::GetAreaId / GetZoneId do not create grids).
+    // Creating the grid also loaded its vmap and navmesh: bots asking the zone of grind spots up to 2500 yd away kept
+    // ~0.9 GB of navmesh / vmap / terrain for grids nobody was in at 3000 bots. Instances keep the old path (their
+    // terrain is a reference to the parent map's tile).
+    if (i_InstanceId == 0)
+    {
+        if (!GridMaps[gx][gy])
+        {
+            std::lock_guard<std::mutex> guard(GridLock);
+            if (!GridMaps[gx][gy])
+                LoadMap(gx, gy);
+        }
+    }
+    else
+        EnsureGridCreated(GridCoord(63-gx, 63-gy));
 
     return GridMaps[gx][gy];
 }
@@ -2475,6 +2854,41 @@ float Map::GetWaterOrGroundLevel(uint32 phaseMask, float x, float y, float z, fl
     }
 
     return VMAP_INVALID_HEIGHT_VALUE;
+}
+
+/// Ported from the mod-playerbots AzerothCore fork (Map.cpp). Finds the boat/zeppelin whose model is
+/// under the given position: first the moving transports the map keeps, then a static transport GO.
+/// Playerbots call this to decide whether a bot is standing on a transport (issue #86).
+Transport* Map::GetTransportForPos(uint32 phase, float x, float y, float z, WorldObject* worldobject)
+{
+    G3D::Vector3 v(x, y, z + 2.0f);
+    G3D::Ray r(v, G3D::Vector3(0, 0, -1));
+
+    for (TransportsContainer::const_iterator itr = _transports.begin(); itr != _transports.end(); ++itr)
+        if ((*itr)->IsInWorld() && (*itr)->GetExactDist(x, y, z) < 75.0f && (*itr)->m_model)
+        {
+            // not a transport of another phase (the object asking cannot see it), unless it already rides it
+            if (worldobject && (*itr)->HasPhaseRule() && worldobject->GetTransport() != *itr && !(*itr)->CanBeSeenByPhase(worldobject))
+                continue;
+
+            float dist = 30.0f;
+            bool hit = (*itr)->m_model->intersectRay(r, dist, false, phase, VMAP::ModelIgnoreFlags::Nothing);
+            if (hit)
+                return *itr;
+        }
+
+    if (worldobject)
+        if (GameObject* staticTrans = worldobject->FindNearestGameObjectOfType(GAMEOBJECT_TYPE_TRANSPORT, 75.0f))
+            if (staticTrans->m_model)
+            {
+                float dist = 10.0f;
+                bool hit = staticTrans->m_model->intersectRay(r, dist, false, phase, VMAP::ModelIgnoreFlags::Nothing);
+                if (hit)
+                    if (GetHeight(phase, x, y, z, true, 30.0f) < (v.z - dist + 1.0f))
+                        return staticTrans->ToTransport();
+            }
+
+    return nullptr;
 }
 
 float Map::GetHeight(float x, float y, float z, bool checkVMap /*= true*/, float maxSearchDist /*= DEFAULT_HEIGHT_SEARCH*/) const
@@ -2573,7 +2987,7 @@ bool Map::IsOutdoors(float x, float y, float z) const
     WMOAreaTableEntry const* wmoEntry = sDBCManager.GetWMOAreaTableEntryByTripple(rootId, adtId, groupId);
     if (wmoEntry)
     {
-        TC_LOG_DEBUG("maps", "Got WMOAreaTableEntry! flag {}, areaid {}", wmoEntry->Flags, wmoEntry->AreaTableID);
+        TC_LOG_DEBUG("maps", "Got WMOAreaTableEntry! flag %u, areaid %u", wmoEntry->Flags, wmoEntry->AreaTableID);
         atEntry = sAreaTableStore.LookupEntry(wmoEntry->AreaTableID);
     }
     return IsOutdoorWMO(mogpFlags, adtId, rootId, groupId, wmoEntry, atEntry);
@@ -2692,7 +3106,7 @@ ZLiquidStatus Map::GetLiquidStatus(uint32 phaseMask, float x, float y, float z, 
     if (vmgr->GetLiquidLevel(GetId(), x, y, z, ReqLiquidType, liquid_level, ground_level, liquid_type, mogpFlags))
     {
         useGridLiquid = !IsInWMOInterior(mogpFlags);
-        TC_LOG_DEBUG("maps", "getLiquidStatus(): vmap liquid level: {} ground: {} type: {}", liquid_level, ground_level, liquid_type);
+        TC_LOG_DEBUG("maps", "getLiquidStatus(): vmap liquid level: %f ground: %f type: %u", liquid_level, ground_level, liquid_type);
         // Check water level and ground level
         if (liquid_level > ground_level && G3D::fuzzyGe(z, ground_level - GROUND_HEIGHT_TOLERANCE))
         {
@@ -2960,7 +3374,7 @@ bool Map::CheckGridIntegrity(T* c, bool moved) const
     Cell xy_cell(c->GetPositionX(), c->GetPositionY());
     if (xy_cell != cur_cell)
     {
-        TC_LOG_DEBUG("maps", "{} (GUID: {}) X: {} Y: {} ({}) is in grid[{}, {}]cell[{}, {}] instead of grid[{}, {}]cell[{}, {}]",
+        TC_LOG_DEBUG("maps", "%s (GUID: %u) X: %f Y: %f (%s) is in grid[%u, %u]cell[%u, %u] instead of grid[%u, %u]cell[%u, %u]",
             c->GetTypeId() == TYPEID_UNIT ? "Creature" : c->GetTypeId() == TYPEID_GAMEOBJECT ? "GameObject" : c->GetTypeId() == TYPEID_DYNAMICOBJECT ? "DynamicObject" : "Object",
             c->GetGUID().GetCounter(),
             c->GetPositionX(), c->GetPositionY(), (moved ? "final" : "original"),
@@ -3001,7 +3415,7 @@ void Map::UpdateObjectsVisibilityFor(Player* player, Cell cell, CellCoord cellpa
 
 void Map::SendInitSelf(Player* player)
 {
-    TC_LOG_INFO("maps", "Creating player data for himself {}", player->GetGUID().GetCounter());
+    TC_LOG_INFO("maps", "Creating player data for himself %u", player->GetGUID().GetCounter());
 
     UpdateData data(player->GetMapId());
 
@@ -3030,8 +3444,19 @@ void Map::SendInitTransports(Player* player)
     // Hack to send out transports
     UpdateData transData(player->GetMapId());
     for (TransportsContainer::const_iterator i = _transports.begin(); i != _transports.end(); ++i)
+    {
+        // a transport with a phase rule only when the player is in its phase (its riders get it from SendInitSelf)
+        if ((*i)->HasPhaseRule())
+        {
+            bool const seen = *i == player->GetTransport() || (*i)->CanBeSeenByPhase(player);
+            (*i)->SetPhaseSeenBy(player, seen);
+            if (!seen)
+                continue;
+        }
+
         if (*i != player->GetTransport())
             (*i)->BuildCreateUpdateBlockForPlayer(&transData, player);
+    }
 
     WorldPacket packet;
     transData.BuildPacket(&packet);
@@ -3043,8 +3468,13 @@ void Map::SendRemoveTransports(Player* player)
     // Hack to send out transports
     UpdateData transData(player->GetMapId());
     for (TransportsContainer::const_iterator i = _transports.begin(); i != _transports.end(); ++i)
+    {
+        if ((*i)->HasPhaseRule())
+            (*i)->SetPhaseSeenBy(player, false);
+
         if (*i != player->GetTransport())
             (*i)->BuildOutOfRangeUpdateBlock(&transData);
+    }
 
     WorldPacket packet;
     transData.BuildPacket(&packet);
@@ -3055,7 +3485,7 @@ inline void Map::setNGrid(NGridType *grid, uint32 x, uint32 y)
 {
     if (x >= MAX_NUMBER_OF_GRIDS || y >= MAX_NUMBER_OF_GRIDS)
     {
-        TC_LOG_ERROR("maps", "map::setNGrid() Invalid grid coordinates found: {}, {}!", x, y);
+        TC_LOG_ERROR("maps", "map::setNGrid() Invalid grid coordinates found: %d, %d!", x, y);
         ASSERT(false);
     }
     i_grids[x][y] = grid;
@@ -3099,7 +3529,7 @@ void Map::AddObjectToRemoveList(WorldObject* obj)
     obj->CleanupsBeforeDelete(false);                            // remove or simplify at least cross referenced links
 
     i_objectsToRemove.insert(obj);
-    //TC_LOG_DEBUG("maps", "Object (GUID: {} TypeId: {}) added to removing list.", obj->GetGUID().GetCounter(), obj->GetTypeId());
+    //TC_LOG_DEBUG("maps", "Object (GUID: %u TypeId: %u) added to removing list.", obj->GetGUID().GetCounter(), obj->GetTypeId());
 }
 
 void Map::AddObjectToSwitchList(WorldObject* obj, bool on)
@@ -3156,7 +3586,7 @@ void Map::RemoveAllObjectsInRemoveList()
             {
                 Corpse* corpse = ObjectAccessor::GetCorpse(*obj, obj->GetGUID());
                 if (!corpse)
-                    TC_LOG_ERROR("maps", "Tried to delete corpse/bones {} that is not in map.", obj->GetGUID().GetCounter());
+                    TC_LOG_ERROR("maps", "Tried to delete corpse/bones %u that is not in map.", obj->GetGUID().GetCounter());
                 else
                     RemoveFromMap(corpse, true);
                 break;
@@ -3183,7 +3613,7 @@ void Map::RemoveAllObjectsInRemoveList()
             RemoveFromMap(obj->ToCreature(), true);
             break;
         default:
-            TC_LOG_ERROR("maps", "Non-grid object (TypeId: {}) is in grid object remove list, ignored.", obj->GetTypeId());
+            TC_LOG_ERROR("maps", "Non-grid object (TypeId: %u) is in grid object remove list, ignored.", obj->GetTypeId());
             break;
         }
 
@@ -3291,7 +3721,7 @@ void Map::AddToActive(Creature* c)
         else
         {
             GridCoord p2 = Trinity::ComputeGridCoord(c->GetPositionX(), c->GetPositionY());
-            TC_LOG_ERROR("maps", "Active creature (GUID: {} Entry: {}) added to grid[{}, {}] but spawn grid[{}, {}] was not loaded.",
+            TC_LOG_ERROR("maps", "Active creature (GUID: %u Entry: %u) added to grid[%u, %u] but spawn grid[%u, %u] was not loaded.",
                 c->GetGUID().GetCounter(), c->GetEntry(), p.x_coord, p.y_coord, p2.x_coord, p2.y_coord);
         }
     }
@@ -3329,7 +3759,7 @@ void Map::RemoveFromActive(Creature* c)
         else
         {
             GridCoord p2 = Trinity::ComputeGridCoord(c->GetPositionX(), c->GetPositionY());
-            TC_LOG_ERROR("maps", "Active creature (GUID: {} Entry: {}) removed from grid[{}, {}] but spawn grid[{}, {}] was not loaded.",
+            TC_LOG_ERROR("maps", "Active creature (GUID: %u Entry: %u) removed from grid[%u, %u] but spawn grid[%u, %u] was not loaded.",
                 c->GetGUID().GetCounter(), c->GetEntry(), p.x_coord, p.y_coord, p2.x_coord, p2.y_coord);
         }
     }
@@ -3386,6 +3816,8 @@ InstanceMap::~InstanceMap()
 {
     delete i_data;
     i_data = NULL;
+
+    AutoBalance::OnInstanceDestroyed(GetInstanceId());  // #702: drop the instance's level-scaling state (no-op when unused)
 }
 
 void InstanceMap::InitVisibilityDistance()
@@ -3406,7 +3838,7 @@ bool InstanceMap::CanEnter(Player* player)
     {
         if (!player->IsBeingForcedTeleportFar())
         {
-            TC_LOG_ERROR("maps", "InstanceMap::CanEnter - player {}({}) already in map {}, {}, {}!", player->GetName().c_str(), player->GetGUID().GetCounter(), GetId(), GetInstanceId(), GetSpawnMode());
+            TC_LOG_ERROR("maps", "InstanceMap::CanEnter - player %s(%u) already in map %d, %d, %d!", player->GetName().c_str(), player->GetGUID().GetCounter(), GetId(), GetInstanceId(), GetSpawnMode());
             ASSERT(false);
             return false;
         }
@@ -3421,7 +3853,7 @@ bool InstanceMap::CanEnter(Player* player)
     uint32 maxPlayers = GetMaxPlayers();
     if (GetPlayersCountExceptGMs() >= maxPlayers + (playerAlreadyInMap ? 1 : 0))
     {
-        TC_LOG_INFO("maps", "MAP: Instance '{}' of map '{}' cannot have more than '{}' players. Player '{}' rejected", GetInstanceId(), GetMapName(), maxPlayers, player->GetName().c_str());
+        TC_LOG_INFO("maps", "MAP: Instance '%u' of map '%s' cannot have more than '%u' players. Player '%s' rejected", GetInstanceId(), GetMapName(), maxPlayers, player->GetName().c_str());
         player->SendTransferAborted(GetId(), TRANSFER_ABORT_MAX_PLAYERS);
         return false;
     }
@@ -3481,10 +3913,10 @@ bool InstanceMap::AddPlayerToMap(Player* player)
         // Check for avoiding players to exploit the max instance caps by loging out
         if (!player->IsGameMaster())
         {
-            TC_LOG_INFO("maps", "{} entered in {}. Current ammount of players {}/{}.", player->GetName().c_str(), GetMapName(), GetPlayersCountExceptGMs(), ToInstanceMap()->GetMaxPlayers());
+            TC_LOG_INFO("maps", "%s entered in %s. Current ammount of players %u/%u.", player->GetName().c_str(), GetMapName(), GetPlayersCountExceptGMs(), ToInstanceMap()->GetMaxPlayers());
             if (GetPlayersCountExceptGMs() > ToInstanceMap()->GetMaxPlayers())
             {
-                TC_LOG_INFO("maps", "{} was kicked from {} for suprassing the instance player limit", player->GetName().c_str(), GetMapName());
+                TC_LOG_INFO("maps", "%s was kicked from %s for suprassing the instance player limit", player->GetName().c_str(), GetMapName());
                 return false;
             }
         }
@@ -3502,7 +3934,7 @@ bool InstanceMap::AddPlayerToMap(Player* player)
             InstanceSave* mapSave = sInstanceSaveMgr->GetInstanceSave(GetInstanceId());
             if (!mapSave)
             {
-                TC_LOG_INFO("maps", "InstanceMap::Add: creating instance save for map {} spawnmode {} with instance id {}", GetId(), GetSpawnMode(), GetInstanceId());
+                TC_LOG_INFO("maps", "InstanceMap::Add: creating instance save for map %d spawnmode %d with instance id %d", GetId(), GetSpawnMode(), GetInstanceId());
                 mapSave = sInstanceSaveMgr->AddInstanceSave(GetId(), GetInstanceId(), Difficulty(GetSpawnMode()), 0, true);
             }
 
@@ -3515,7 +3947,7 @@ bool InstanceMap::AddPlayerToMap(Player* player)
                 // cannot enter other instances if bound permanently
                 if (playerBind->save != mapSave)
                 {
-                    TC_LOG_ERROR("maps", "InstanceMap::Add: player {}({}) is permanently bound to instance {} {}, {}, {}, {}, {}, {} but he is being put into instance {} {}, {}, {}, {}, {}, {}", player->GetName().c_str(), player->GetGUID().GetCounter(), GetMapName(), playerBind->save->GetMapId(), playerBind->save->GetInstanceId(), playerBind->save->GetDifficulty(), playerBind->save->GetPlayerCount(), playerBind->save->GetGroupCount(), playerBind->save->CanReset(), GetMapName(), mapSave->GetMapId(), mapSave->GetInstanceId(), mapSave->GetDifficulty(), mapSave->GetPlayerCount(), mapSave->GetGroupCount(), mapSave->CanReset());
+                    TC_LOG_ERROR("maps", "InstanceMap::Add: player %s(%d) is permanently bound to instance %s %d, %d, %d, %d, %d, %d but he is being put into instance %s %d, %d, %d, %d, %d, %d", player->GetName().c_str(), player->GetGUID().GetCounter(), GetMapName(), playerBind->save->GetMapId(), playerBind->save->GetInstanceId(), playerBind->save->GetDifficulty(), playerBind->save->GetPlayerCount(), playerBind->save->GetGroupCount(), playerBind->save->CanReset(), GetMapName(), mapSave->GetMapId(), mapSave->GetInstanceId(), mapSave->GetDifficulty(), mapSave->GetPlayerCount(), mapSave->GetGroupCount(), mapSave->CanReset());
                     return false;
                 }
             }
@@ -3527,9 +3959,9 @@ bool InstanceMap::AddPlayerToMap(Player* player)
                     InstanceGroupBind* groupBind = group->GetBoundInstance(this);
                     if (playerBind && playerBind->save != mapSave)
                     {
-                        TC_LOG_ERROR("maps", "InstanceMap::Add: player {}({}) is being put into instance {} {}, {}, {}, {}, {}, {} but he is in group {} and is bound to instance {}, {}, {}, {}, {}, {}!", player->GetName().c_str(), player->GetGUID().GetCounter(), GetMapName(), mapSave->GetMapId(), mapSave->GetInstanceId(), mapSave->GetDifficulty(), mapSave->GetPlayerCount(), mapSave->GetGroupCount(), mapSave->CanReset(), group->GetLeaderGUID().GetCounter(), playerBind->save->GetMapId(), playerBind->save->GetInstanceId(), playerBind->save->GetDifficulty(), playerBind->save->GetPlayerCount(), playerBind->save->GetGroupCount(), playerBind->save->CanReset());
+                        TC_LOG_ERROR("maps", "InstanceMap::Add: player %s(%d) is being put into instance %s %d, %d, %d, %d, %d, %d but he is in group %d and is bound to instance %d, %d, %d, %d, %d, %d!", player->GetName().c_str(), player->GetGUID().GetCounter(), GetMapName(), mapSave->GetMapId(), mapSave->GetInstanceId(), mapSave->GetDifficulty(), mapSave->GetPlayerCount(), mapSave->GetGroupCount(), mapSave->CanReset(), group->GetLeaderGUID().GetCounter(), playerBind->save->GetMapId(), playerBind->save->GetInstanceId(), playerBind->save->GetDifficulty(), playerBind->save->GetPlayerCount(), playerBind->save->GetGroupCount(), playerBind->save->CanReset());
                         if (groupBind)
-                            TC_LOG_ERROR("maps", "InstanceMap::Add: the group is bound to the instance {} {}, {}, {}, {}, {}, {}", GetMapName(), groupBind->save->GetMapId(), groupBind->save->GetInstanceId(), groupBind->save->GetDifficulty(), groupBind->save->GetPlayerCount(), groupBind->save->GetGroupCount(), groupBind->save->CanReset());
+                            TC_LOG_ERROR("maps", "InstanceMap::Add: the group is bound to the instance %s %d, %d, %d, %d, %d, %d", GetMapName(), groupBind->save->GetMapId(), groupBind->save->GetInstanceId(), groupBind->save->GetDifficulty(), groupBind->save->GetPlayerCount(), groupBind->save->GetGroupCount(), groupBind->save->CanReset());
                         //ASSERT(false);
                         return false;
                     }
@@ -3541,10 +3973,10 @@ bool InstanceMap::AddPlayerToMap(Player* player)
                         // cannot jump to a different instance without resetting it
                         if (groupBind->save != mapSave)
                         {
-                            TC_LOG_ERROR("maps", "InstanceMap::Add: player {}({}) is being put into instance {}, {}, {} but he is in group {} which is bound to instance {}, {}, {}!", player->GetName().c_str(), player->GetGUID().GetCounter(), mapSave->GetMapId(), mapSave->GetInstanceId(), mapSave->GetDifficulty(), group->GetLeaderGUID().GetCounter(), groupBind->save->GetMapId(), groupBind->save->GetInstanceId(), groupBind->save->GetDifficulty());
-                            TC_LOG_ERROR("maps", "MapSave players: {}, group count: {}", mapSave->GetPlayerCount(), mapSave->GetGroupCount());
+                            TC_LOG_ERROR("maps", "InstanceMap::Add: player %s(%d) is being put into instance %d, %d, %d but he is in group %d which is bound to instance %d, %d, %d!", player->GetName().c_str(), player->GetGUID().GetCounter(), mapSave->GetMapId(), mapSave->GetInstanceId(), mapSave->GetDifficulty(), group->GetLeaderGUID().GetCounter(), groupBind->save->GetMapId(), groupBind->save->GetInstanceId(), groupBind->save->GetDifficulty());
+                            TC_LOG_ERROR("maps", "MapSave players: %d, group count: %d", mapSave->GetPlayerCount(), mapSave->GetGroupCount());
                             if (groupBind->save)
-                                TC_LOG_ERROR("maps", "GroupBind save players: {}, group count: {}", groupBind->save->GetPlayerCount(), groupBind->save->GetGroupCount());
+                                TC_LOG_ERROR("maps", "GroupBind save players: %d, group count: %d", groupBind->save->GetPlayerCount(), groupBind->save->GetGroupCount());
                             else
                                 TC_LOG_ERROR("maps", "GroupBind save NULL");
                             return false;
@@ -3580,7 +4012,7 @@ bool InstanceMap::AddPlayerToMap(Player* player)
         // first player enters (no players yet)
         SetResetSchedule(false);
 
-        TC_LOG_INFO("maps", "MAP: Player '{}' entered instance '{}' of map '{}'", player->GetName().c_str(), GetInstanceId(), GetMapName());
+        TC_LOG_INFO("maps", "MAP: Player '%s' entered instance '%u' of map '%s'", player->GetName().c_str(), GetInstanceId(), GetMapName());
         // initialize unload state
         m_unloadTimer = 0;
         m_resetAfterUnload = false;
@@ -3591,17 +4023,24 @@ bool InstanceMap::AddPlayerToMap(Player* player)
     // this will acquire the same mutex so it cannot be in the previous block
     Map::AddPlayerToMap(player);
 
+    // #702: AutoBalance tracks the highest player level of the instance (returns at once when the feature is off)
+    AutoBalance::OnPlayerEnterInstance(this, player);
+
     if (i_data)
         i_data->OnPlayerEnter(player);
 
     return true;
 }
 
-void InstanceMap::Update(const uint32 t_diff)
+void InstanceMap::Update(const uint32 t_diff, const uint32 s_diff)
 {
     uint32 updateTimeMark = getMSTime();
 
-    Map::Update(t_diff);
+    Map::Update(t_diff, s_diff);
+
+    // #935: the instance script runs with the full update only (AC InstanceMap::Update)
+    if (!t_diff)
+        return;
 
     if (i_data)
         i_data->Update(t_diff);
@@ -3616,10 +4055,13 @@ void InstanceMap::Update(const uint32 t_diff)
 
 void InstanceMap::RemovePlayerFromMap(Player* player, bool remove)
 {
-    TC_LOG_INFO("maps", "MAP: Removing player '{}' from instance '{}' of map '{}' before relocating to another map", player->GetName().c_str(), GetInstanceId(), GetMapName());
+    TC_LOG_INFO("maps", "MAP: Removing player '%s' from instance '%u' of map '%s' before relocating to another map", player->GetName().c_str(), GetInstanceId(), GetMapName());
 
     if (i_data)
         i_data->OnPlayerLeave(player);
+
+    // #702: AutoBalance tracks the highest player level of the instance (returns at once when the feature is off)
+    AutoBalance::OnPlayerLeaveInstance(this, player);
 
     m_stillInMapPlayers.erase(player->GetGUID());
 
@@ -3664,7 +4106,7 @@ void InstanceMap::CreateInstanceData(bool load)
             SetLFGMap(fields[2].GetUInt8());
             if (data != "")
             {
-                TC_LOG_DEBUG("maps", "Loading instance data for `{}` with id {}", sObjectMgr->GetScriptName(i_script_id).c_str(), i_InstanceId);
+                TC_LOG_DEBUG("maps", "Loading instance data for `%s` with id %u", sObjectMgr->GetScriptName(i_script_id).c_str(), i_InstanceId);
                 i_data->Load(data.c_str());
             }
         }
@@ -3729,7 +4171,7 @@ void InstanceMap::PermBindAllPlayers(Player* source)
     InstanceSave* save = sInstanceSaveMgr->GetInstanceSave(GetInstanceId());
     if (!save)
     {
-        TC_LOG_ERROR("maps", "Cannot bind player (GUID: {}, Name: {}), because no instance save is available for instance map (Name: {}, Entry: {}, InstanceId: {})!", source->GetGUID().GetCounter(), source->GetName().c_str(), source->GetMap()->GetMapName(), source->GetMapId(), GetInstanceId());
+        TC_LOG_ERROR("maps", "Cannot bind player (GUID: %u, Name: %s), because no instance save is available for instance map (Name: %s, Entry: %u, InstanceId: %u)!", source->GetGUID().GetCounter(), source->GetName().c_str(), source->GetMap()->GetMapName(), source->GetMapId(), GetInstanceId());
         return;
     }
 
@@ -3787,7 +4229,7 @@ void InstanceMap::SetResetSchedule(bool on)
         if (InstanceSave* save = sInstanceSaveMgr->GetInstanceSave(GetInstanceId()))
             sInstanceSaveMgr->ScheduleReset(on, save->GetResetTime(), InstanceSaveManager::InstResetEvent(0, GetId(), Difficulty(GetSpawnMode()), GetInstanceId()));
         else
-            TC_LOG_ERROR("maps", "InstanceMap::SetResetSchedule: cannot turn schedule {}, there is no save information for instance (map [id: {}, name: {}], instance id: {}, difficulty: {})",
+            TC_LOG_ERROR("maps", "InstanceMap::SetResetSchedule: cannot turn schedule %s, there is no save information for instance (map [id: %u, name: %s], instance id: %u, difficulty: %u)",
                 on ? "on" : "off", GetId(), GetMapName(), GetInstanceId(), Difficulty(GetSpawnMode()));
     }
 }
@@ -3849,7 +4291,7 @@ bool BattlegroundMap::CanEnter(Player* player)
 {
     if (player->GetMapRef().getTarget() == this)
     {
-        TC_LOG_ERROR("maps", "BGMap::CanEnter - player {} is already in map!", player->GetGUID().GetCounter());
+        TC_LOG_ERROR("maps", "BGMap::CanEnter - player %u is already in map!", player->GetGUID().GetCounter());
         ASSERT(false);
         return false;
     }
@@ -3877,7 +4319,7 @@ bool BattlegroundMap::AddPlayerToMap(Player* player)
 
 void BattlegroundMap::RemovePlayerFromMap(Player* player, bool remove)
 {
-    TC_LOG_INFO("maps", "MAP: Removing player '{}' from bg '{}' of map '{}' before relocating to another map", player->GetName().c_str(), GetInstanceId(), GetMapName());
+    TC_LOG_INFO("maps", "MAP: Removing player '%s' from bg '%u' of map '%s' before relocating to another map", player->GetName().c_str(), GetInstanceId(), GetMapName());
     Map::RemovePlayerFromMap(player, remove);
 }
 
@@ -4126,7 +4568,7 @@ void Map::LoadCorpseData()
         ObjectGuid::LowType guid = fields[15].GetUInt32();
         if (type >= MAX_CORPSE_TYPE || type == CORPSE_BONES)
         {
-            TC_LOG_ERROR("misc", "Corpse (guid: " "{}" ") have wrong corpse type ({}), not loading.", uint64(guid), type);
+            TC_LOG_ERROR("misc", "Corpse (guid: " UI64FMTD ") have wrong corpse type (%u), not loading.", uint64(guid), type);
             continue;
         }
 
@@ -4392,9 +4834,12 @@ void Map::SetZoneOverrideLight(uint32 zoneId, uint32 areaLightId, uint32 overrid
 
 bool Map::HasEnoughWater(WorldObject const* searcher, float x, float y, float z) const
 {
-    LiquidData* liquidData = nullptr;
-    ZLiquidStatus status = GetLiquidStatus(searcher->GetPhaseMask(), x, y, z, MAP_ALL_LIQUIDS, liquidData, searcher->GetCollisionHeight());
-    return (status & LIQUID_MAP_UNDER_WATER) != 0 && HasEnoughWater(searcher, liquidData);
+    // GetLiquidStatus only fills `data` when it is non-null, so pass a real
+    // LiquidData here. The previous null pointer was dereferenced by the
+    // overload below whenever the position was underwater (ACCESS_VIOLATION).
+    LiquidData liquidData;
+    ZLiquidStatus status = GetLiquidStatus(searcher->GetPhaseMask(), x, y, z, MAP_ALL_LIQUIDS, &liquidData, searcher->GetCollisionHeight());
+    return (status & LIQUID_MAP_UNDER_WATER) != 0 && HasEnoughWater(searcher, &liquidData);
 }
 
 bool Map::HasEnoughWater(WorldObject const* searcher, const LiquidData* liquidData) const
@@ -4511,7 +4956,7 @@ bool Map::CheckCollisionAndGetValidCoords(WorldObject const* source, float start
     // Prevent invalid coordinates here, position is unchanged
     if (!Trinity::IsValidMapCoord(startX, startY, startZ) || !Trinity::IsValidMapCoord(destX, destY, destZ))
     {
-        TC_LOG_FATAL("maps", "Map::CheckCollisionAndGetValidCoords invalid coordinates startX: {}, startY: {}, startZ: {}, destX: {}, destY: {}, destZ: {}", startX, startY, startZ, destX, destY, destZ);
+        TC_LOG_FATAL("maps", "Map::CheckCollisionAndGetValidCoords invalid coordinates startX: %f, startY: %f, startZ: %f, destX: %f, destY: %f, destZ: %f", startX, startY, startZ, destX, destY, destZ);
         return false;
     }
 
@@ -4521,7 +4966,12 @@ bool Map::CheckCollisionAndGetValidCoords(WorldObject const* source, float start
 
     // Use a detour raycast to get our first collision point
     path.SetUseRaycast(true);
-    bool result = path.CalculatePath(destX, destY, destZ, false);
+    // issue #61: this used to always ray from source->GetPosition() regardless of the startX/Y/Z
+    // this function was given, so a caller checking a specific path segment (e.g. waypoint N ->
+    // N+1, with startX/Y/Z being waypoint N, not the bot's current position) got the ray from the
+    // wrong point - crossing walls/corners the real segment never goes near in city geometry, and
+    // returning a bogus "blocked" stop point near the bot itself that made it reverse direction.
+    bool result = path.CalculatePath(startX, startY, startZ, destX, destY, destZ, false);
 
     Unit const* unit = source->ToUnit();
     bool notOnGround = path.GetPathType() & PATHFIND_NOT_USING_PATH

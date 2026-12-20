@@ -16,6 +16,7 @@
 */
 
 #include "ScriptMgr.h"
+#include "SpellMgr.h"
 #include "ScriptedCreature.h"
 #include "siege_of_orgrimmar.h"
 
@@ -548,7 +549,7 @@ class boss_paragon_of_the_klaxxi : public CreatureScript
                     {
                         if (paragonSequence.size() < 4)
                         {
-                            TC_LOG_ERROR("shitlog", "boss_paragon_of_the_klaxxi paragonSequence.size() {}, boss state {}\n", uint32(paragonSequence.size()), instance ? instance->GetBossState(DATA_PARAGONS_OF_THE_KLAXXI) : 0);
+                            TC_LOG_ERROR("shitlog", "boss_paragon_of_the_klaxxi paragonSequence.size() %u, boss state %u\n", uint32(paragonSequence.size()), instance ? instance->GetBossState(DATA_PARAGONS_OF_THE_KLAXXI) : 0);
                             return;
                         }
 
@@ -1516,7 +1517,7 @@ struct boss_korven_the_prime : public soo_paragon_typeAI
         events.ScheduleEvent(EVENT_AMBER_REGENERATION, 5 * IN_MILLISECONDS);
     }
 
-    void SpellHit(WorldObject* caster, SpellInfo const* spell) override
+    void SpellHit(Unit* caster, SpellInfo const* spell) override
     {
         if (spell->HasEffect(SPELL_EFFECT_ATTACK_ME) || spell->HasAura(SPELL_AURA_MOD_TAUNT))
             me->SetFacingTo(me->GetAngle(caster));
@@ -4724,12 +4725,13 @@ class spell_paragon_explosive_ring_visual : public SpellScript
 
     void SelectDest(SpellDestination& dest)
     {
-        dest._position.RelocateOffset(0.0f, GetSpellInfo()->Effects[EFFECT_0].MaxRadiusEntry->RadiusMax);
+        if (SpellRadiusEntry const* radius = GetSpellInfo()->Effects[EFFECT_0].MaxRadiusEntry)
+            dest._position.RelocateOffset(0.0f, radius->RadiusMax);
     }
 
     void Register() override
     {
-        OnDestinationTargetSelect += SpellDestinationTargetSelectFn(spell_paragon_explosive_ring_visual::SelectDest, EFFECT_0, TARGET_UNK_125);
+        OnDestinationTargetSelect += SpellDestinationTargetSelectFn(spell_paragon_explosive_ring_visual::SelectDest, EFFECT_0, Targets(sSpellMgr->GetSpellInfo(m_scriptSpellId)->Effects[EFFECT_0].TargetA.GetTarget()));
     }
 };
 

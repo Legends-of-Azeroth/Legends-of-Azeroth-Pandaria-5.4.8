@@ -124,3 +124,5 @@ target_link_libraries(modules
 )
 
 add_dependencies(modules revision.h)
+
+include(${CMAKE_CURRENT_SOURCE_DIR}/mod_ollama_chat/mod-ollama-chat.cmake)

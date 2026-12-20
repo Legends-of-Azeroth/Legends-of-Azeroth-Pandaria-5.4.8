@@ -288,6 +288,21 @@ class spell_common_combo_point_delayed : public SpellScript
     }
 };
 
+// Returns true if any of the first three effects of the spell uses the given implicit target type.
+// Used so that a script only binds the target hooks the spell actually has (avoids boot-time validation errors).
+static bool SpellHasImplicitTarget(uint32 spellId, Targets targetType)
+{
+    SpellInfo const* spell = sSpellMgr->GetSpellInfo(spellId);
+    if (!spell)
+        return false;
+
+    for (uint8 i = 0; i < 3; ++i)
+        if (spell->Effects[i].TargetA.GetTarget() == targetType || spell->Effects[i].TargetB.GetTarget() == targetType)
+            return true;
+
+    return false;
+}
+
 // 20167 - Seal of Insight
 // 108000 - Nick of Time
 // 109822 - Nick of Time
@@ -310,20 +325,10 @@ class spell_common_smart_heal_one_target : public spell_smart_heal
 
     void Register() override
     {
-        SpellInfo const* spell = sSpellMgr->GetSpellInfo(m_scriptSpellId);
-        if (!spell)
-            return;
-        bool found = false;
-        Targets targetType;
-        for (uint8 i = 0; i < MAX_SPELL_EFFECTS; ++i)
-        {
-            if (spell->Effects[i].TargetA.GetSelectionCategory() == TARGET_SELECT_CATEGORY_AREA)
-            { targetType = spell->Effects[i].TargetA.GetTarget(); found = true; break; }
-            if (spell->Effects[i].TargetB.GetSelectionCategory() == TARGET_SELECT_CATEGORY_AREA)
-            { targetType = spell->Effects[i].TargetB.GetTarget(); found = true; break; }
-        }
-        if (found)
-            OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_common_smart_heal_one_target::FilterTargets, EFFECT_ALL, targetType);
+        if (SpellHasImplicitTarget(m_scriptSpellId, TARGET_UNIT_CASTER_AREA_RAID))
+            OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_common_smart_heal_one_target::FilterTargets, EFFECT_ALL, TARGET_UNIT_CASTER_AREA_RAID);
+        if (SpellHasImplicitTarget(m_scriptSpellId, TARGET_UNIT_DEST_AREA_ALLY))
+            OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_common_smart_heal_one_target::FilterTargets, EFFECT_ALL, TARGET_UNIT_DEST_AREA_ALLY);
     }
 };
 
@@ -343,20 +348,10 @@ class spell_common_smart_heal_six_targets : public spell_smart_heal
 
     void Register() override
     {
-        SpellInfo const* spell = sSpellMgr->GetSpellInfo(m_scriptSpellId);
-        if (!spell)
-            return;
-        bool found = false;
-        Targets targetType;
-        for (uint8 i = 0; i < MAX_SPELL_EFFECTS; ++i)
-        {
-            if (spell->Effects[i].TargetA.GetSelectionCategory() == TARGET_SELECT_CATEGORY_AREA)
-            { targetType = spell->Effects[i].TargetA.GetTarget(); found = true; break; }
-            if (spell->Effects[i].TargetB.GetSelectionCategory() == TARGET_SELECT_CATEGORY_AREA)
-            { targetType = spell->Effects[i].TargetB.GetTarget(); found = true; break; }
-        }
-        if (found)
-            OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_common_smart_heal_six_targets::FilterTargets, EFFECT_ALL, targetType);
+        if (SpellHasImplicitTarget(m_scriptSpellId, TARGET_UNIT_DEST_AREA_ALLY))
+            OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_common_smart_heal_six_targets::FilterTargets, EFFECT_ALL, TARGET_UNIT_DEST_AREA_ALLY);
+        if (SpellHasImplicitTarget(m_scriptSpellId, TARGET_UNIT_SRC_AREA_ALLY))
+            OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_common_smart_heal_six_targets::FilterTargets, EFFECT_ALL, TARGET_UNIT_SRC_AREA_ALLY);
     }
 };
 
@@ -741,26 +736,26 @@ class spell_preparation : public AuraScript
 
 void AddSC_common_spells_script()
 {
-    RegisterSpellScript(spell_common_battle_fatigue);
-    RegisterSpellScript(spell_common_battle_fatigue_fix);
-    RegisterSpellScript(spell_common_player_damage_reduction_fix);
-    RegisterSpellScript(spell_common_player_damage_reduction_fix_90);
-    RegisterSpellScript(spell_common_vengeance);
-    RegisterSpellScript(spell_common_run_speed_marker);
-    RegisterSpellScript(spell_common_combo_point_delayed);
-    RegisterSpellScript(spell_common_smart_heal_one_target);
-    RegisterSpellScript(spell_common_smart_heal_six_targets);
-    RegisterSpellScript(spell_common_smart_heal_raid_25);
-    RegisterSpellScript(spell_common_dispel_reset_cooldown);
-    RegisterSpellScript(spell_common_raid_haste_30);
-    RegisterSpellScript(spell_common_remove_snare_root);
-    RegisterSpellScript(spell_common_inherit_masters_threat_list);
-    RegisterSpellScript(spell_common_stealth_proc);
-    RegisterSpellScript(spell_common_spell_slow_players);
-    RegisterSpellScript(spell_common_check_destination_availability);
-    RegisterSpellScript(spell_common_unlearn_talent);
-    RegisterSpellScript(spell_monk_glyph_of_paralysis);
-    RegisterSpellScript(spell_hunt_glyph_of_solace);
-    RegisterSpellScript(spell_mage_glyph_of_polymorph);
-    RegisterSpellScript(spell_preparation);
+    new aura_script<spell_common_battle_fatigue>("spell_common_battle_fatigue");
+    new aura_script<spell_common_battle_fatigue_fix>("spell_common_battle_fatigue_fix");
+    new aura_script<spell_common_player_damage_reduction_fix>("spell_common_player_damage_reduction_fix");
+    new aura_script<spell_common_player_damage_reduction_fix_90>("spell_common_player_damage_reduction_fix_90");
+    new aura_script<spell_common_vengeance>("spell_common_vengeance");
+    new aura_script<spell_common_run_speed_marker>("spell_common_run_speed_marker");
+    new spell_script<spell_common_combo_point_delayed>("spell_common_combo_point_delayed");
+    new spell_script<spell_common_smart_heal_one_target>("spell_common_smart_heal_one_target");
+    new spell_script<spell_common_smart_heal_six_targets>("spell_common_smart_heal_six_targets");
+    new spell_script<spell_common_smart_heal_raid_25>("spell_common_smart_heal_raid_25");
+    new spell_script<spell_common_dispel_reset_cooldown>("spell_common_dispel_reset_cooldown");
+    new spell_script<spell_common_raid_haste_30>("spell_common_raid_haste_30");
+    new spell_script<spell_common_remove_snare_root>("spell_common_remove_snare_root");
+    new spell_script<spell_common_inherit_masters_threat_list>("spell_common_inherit_masters_threat_list");
+    new aura_script<spell_common_stealth_proc>("spell_common_stealth_proc");
+    new aura_script<spell_common_spell_slow_players>("spell_common_spell_slow_players");
+    new spell_script<spell_common_check_destination_availability>("spell_common_check_destination_availability");
+    new spell_script<spell_common_unlearn_talent>("spell_common_unlearn_talent");
+    new spell_script<spell_monk_glyph_of_paralysis>("spell_monk_glyph_of_paralysis");
+    new spell_script<spell_hunt_glyph_of_solace>("spell_hunt_glyph_of_solace");
+    new spell_script<spell_mage_glyph_of_polymorph>("spell_mage_glyph_of_polymorph");
+    new aura_script<spell_preparation>("spell_preparation");
 }

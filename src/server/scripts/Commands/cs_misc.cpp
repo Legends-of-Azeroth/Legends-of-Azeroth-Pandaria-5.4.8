@@ -43,6 +43,7 @@
 #include "ServiceMgr.h"
 #include "SpellAuras.h"
 #include "SpellHistory.h"
+#include "Transport.h"
 #include "ChaseMovementGenerator.h"
 #include "FollowMovementGenerator.h"
 #include "WeatherMgr.h"
@@ -435,9 +436,9 @@ public:
         }
 
         handler->PSendSysMessage(LANG_MAP_POSITION,
-            mapId, (mapEntry ? mapEntry->name : "<unknown>"),
-            zoneId, (zoneEntry ? zoneEntry->area_name : "<unknown>"),
-            areaId, (areaEntry ? areaEntry->area_name : "<unknown>"),
+            mapId, (mapEntry && mapEntry->name ? mapEntry->name : "<unknown>"),
+            zoneId, (zoneEntry && zoneEntry->area_name ? zoneEntry->area_name : "<unknown>"),
+            areaId, (areaEntry && areaEntry->area_name ? areaEntry->area_name : "<unknown>"),
             object->GetPhaseMask(),
             object->GetPositionX(), object->GetPositionY(), object->GetPositionZ(), object->GetOrientation(),
             cell.GridX(), cell.GridY(), cell.CellX(), cell.CellY(), object->GetInstanceId(),
@@ -624,12 +625,49 @@ public:
             else
                 _player->SaveRecallPosition();
 
-            // to point to see at target with same orientation
-            float x, y, z;
-            target->GetContactPoint(_player, x, y, z);
+            // #585: ported 1:1 from AC cs_misc.cpp:859-884 (HandleAppearCommand). When the target
+            // rides a transport (boat, zeppelin, elevator), seat the GM on the same transport at the
+            // target's deck offset and keep it there through the teleport; otherwise the GM lands at
+            // the world position and falls off the moving deck.
+            if (Transport* transport = target->GetTransport())
+            {
+                if (Transport* oldTransport = _player->GetTransport())
+                    oldTransport->RemovePassenger(_player, true);
 
-            _player->TeleportTo(target->GetMapId(), x, y, z, _player->GetAngle(target), TELE_TO_GM_MODE);
-            _player->SetPhaseMask(target->GetPhaseMask(), true);
+                float x;
+                float y;
+                float z;
+                float o;
+                target->m_movementInfo.transport.pos.GetPosition(x, y, z, o);
+
+                _player->SetTransport(transport);
+                _player->m_movementInfo.transport.guid = transport->GetGUID();
+                _player->m_movementInfo.transport.pos.Relocate(x, y, z, o);
+                // AC also sets MOVEMENTFLAG_ONTRANSPORT here. 5.4.8 has no such movement flag: the
+                // transport guid in MovementInfo is what marks a passenger, so there is nothing to set.
+
+                float worldX = x;
+                float worldY = y;
+                float worldZ = z;
+                float worldO = o;
+                transport->CalculatePassengerPosition(worldX, worldY, worldZ, &worldO);
+
+                transport->AddPassenger(_player, false);
+
+                // AC passes targetPlayer as TeleportTo's extra target argument; the fork's TeleportTo
+                // has no such parameter. Phase update kept in the fork's form (see the else branch).
+                if (_player->TeleportTo(transport->GetMapId(), worldX, worldY, worldZ + 0.25f, worldO, TELE_TO_NOT_LEAVE_TRANSPORT | TELE_TO_GM_MODE))
+                    _player->SetPhaseMask(target->GetPhaseMask(), true);
+            }
+            else
+            {
+                // to point to see at target with same orientation
+                float x, y, z;
+                target->GetContactPoint(_player, x, y, z);
+
+                _player->TeleportTo(target->GetMapId(), x, y, z, _player->GetAngle(target), TELE_TO_GM_MODE);
+                _player->SetPhaseMask(target->GetPhaseMask(), true);
+            }
         }
         else
         {
@@ -819,6 +857,10 @@ public:
 
         if (target)
         {
+            // #837: AC cs_misc.cpp HandleReviveCommand does the same. A priest in Spirit of Redemption is alive, so
+            // ResurrectPlayer alone left the 27827 aura running and its removal (spell_pri_spirit_of_redemption_form)
+            // killed the "revived" priest up to 25 s later. End the form first (the priest dies), then resurrect.
+            target->RemoveAurasDueToSpell(27827); // Spirit of Redemption
             target->ResurrectPlayer(1.0f);
             target->SpawnCorpseBones();
             target->SaveToDB();
@@ -1439,7 +1481,7 @@ public:
         if (!playerTarget)
             playerTarget = player;
 
-        TC_LOG_DEBUG("misc", "Add item {} x {}", itemId, count);
+        TC_LOG_DEBUG("misc", handler->GetTrinityString(LANG_ADDITEM), itemId, count);
 
         ItemTemplate const* itemTemplate = sObjectMgr->GetItemTemplate(itemId);
         if (!itemTemplate)
@@ -1519,7 +1561,7 @@ public:
         if (!playerTarget)
             playerTarget = player;
 
-        TC_LOG_DEBUG("misc", "Add item set {}", itemSetId);
+        TC_LOG_DEBUG("misc", handler->GetTrinityString(LANG_ADDITEMSET), itemSetId);
 
         bool found = false;
         ItemTemplateContainer const* its = sObjectMgr->GetItemTemplateStore();
@@ -1980,7 +2022,7 @@ public:
         {
             if (onlineMuteTimer)
             {
-                QueryResult qresult = LoginDatabase.PQuery("SELECT muted_by, mute_reason FROM account_muted WHERE id = '{}' AND acc_id = '{}' AND realmid = '{}'", activeMuteId, accId, realm.Id.Realm);
+                QueryResult qresult = LoginDatabase.PQuery("SELECT muted_by, mute_reason FROM account_muted WHERE id = '%u' AND acc_id = '%u' AND realmid = '%u'", activeMuteId, accId, realm.Id.Realm);
                 if (qresult)
                 {
                     Field* fields = qresult->Fetch();
@@ -2044,11 +2086,11 @@ public:
         AreaTableEntry const* area = sAreaTableStore.LookupEntry(areaId);
         if (area)
         {
-            areaName = area->area_name[handler->GetSessionDbcLocale()];
+            areaName = area->area_name;
 
             AreaTableEntry const* zone = sAreaTableStore.LookupEntry(area->ParentAreaID);
             if (zone)
-                zoneName = zone->area_name[handler->GetSessionDbcLocale()];
+                zoneName = zone->area_name;
         }
 
         if (target)
@@ -2241,7 +2283,7 @@ public:
             if (session)
                 session->SetMute({ onlineMuteTimer, mutedBy, muteReason, publicChannelsOnly });
 
-            trans->PAppend("INSERT INTO mute_active (realmid, account, mute_id, mute_timer) VALUES ('{}', '{}', '{}', '{}')",
+            trans->PAppend("INSERT INTO mute_active (realmid, account, mute_id, mute_timer) VALUES ('%u', '%u', '%u', '%u')",
                 realm.Id.Realm, accId, muteId, onlineMuteTimer);
         }
         else
@@ -2253,7 +2295,7 @@ public:
             if (session)
                 session->m_muteTime = mutetime;
 
-            trans->PAppend("UPDATE account SET mutetime = " "{}" " WHERE id = '{}'", uint64(mutetime), accId);
+            trans->PAppend("UPDATE account SET mutetime = " UI64FMTD " WHERE id = '%u'", uint64(mutetime), accId);
         }
 
         LoginDatabase.CommitTransaction(trans);
@@ -2320,7 +2362,7 @@ public:
                 session->GetMute().Timer = 0;
             }
 
-            LoginDatabase.PExecute("DELETE FROM mute_active WHERE realmid = '{}' AND account = '{}'", realm.Id.Realm, accId);
+            LoginDatabase.PExecute("DELETE FROM mute_active WHERE realmid = '%u' AND account = '%u'", realm.Id.Realm, accId);
         }
         else
         {
@@ -2336,7 +2378,7 @@ public:
                 session->m_muteTime = 0;
             }
 
-            LoginDatabase.PExecute("UPDATE account SET mutetime = '0' WHERE id = '{}'", accId);
+            LoginDatabase.PExecute("UPDATE account SET mutetime = '0' WHERE id = '%u'", accId);
         }
 
         // Send messages
@@ -2399,7 +2441,7 @@ public:
         if (sWorld->getBoolConfig(CONFIG_GM_USE_ONLINE_MUTES))
         {
             // Get mute info
-            QueryResult result = LoginDatabase.PQuery("SELECT mute_timer, mute_id FROM mute_active WHERE account = '{}' AND realmid = '{}'", accId, realm.Id.Realm);
+            QueryResult result = LoginDatabase.PQuery("SELECT mute_timer, mute_id FROM mute_active WHERE account = '%u' AND realmid = '%u'", accId, realm.Id.Realm);
 
             if (result)
             {
@@ -2450,7 +2492,7 @@ public:
 
         // Get character and account id
         CharacterDatabase.EscapeString(name);
-        QueryResult result = CharacterDatabase.PQuery("SELECT guid, account FROM characters WHERE name = '{}'", name.c_str());
+        QueryResult result = CharacterDatabase.PQuery("SELECT guid, account FROM characters WHERE name = '%s'", name.c_str());
     
         Field* fields;
         uint32 charId = 0;
@@ -2467,7 +2509,7 @@ public:
             sAccountMgr->GetName(accId, acc);
 
             // Get mute info
-            result = LoginDatabase.PQuery("SELECT mute_timer, mute_id FROM mute_active WHERE account = '{}' AND realmid = '{}'", accId, realm.Id.Realm);
+            result = LoginDatabase.PQuery("SELECT mute_timer, mute_id FROM mute_active WHERE account = '%u' AND realmid = '%u'", accId, realm.Id.Realm);
 
             if (result)
             {
@@ -2499,13 +2541,13 @@ public:
         if (!limit)
         {
             //                                    0        1          2          3         4          5            6
-            result = LoginDatabase.PQuery("SELECT char_id, mute_name, mute_date, muted_by, mute_time, mute_reason, id = '{}' FROM account_muted "
+            result = LoginDatabase.PQuery("SELECT char_id, mute_name, mute_date, muted_by, mute_time, mute_reason, id = '%u' FROM account_muted "
                                           "WHERE realmid = '%u' AND mute_acc = '%s' AND char_id <> '%u' ORDER BY mute_date ASC", activeMuteId, realm.Id.Realm, acc.c_str(), excludeCharId);
         }
         else
         {
             //                                                   0        1          2          3         4          5            6
-            result = LoginDatabase.PQuery("SELECT * FROM (SELECT char_id, mute_name, mute_date, muted_by, mute_time, mute_reason, id = '{}' FROM account_muted "
+            result = LoginDatabase.PQuery("SELECT * FROM (SELECT char_id, mute_name, mute_date, muted_by, mute_time, mute_reason, id = '%u' FROM account_muted "
                                           "               WHERE realmid = '%u' AND mute_acc = '%s' AND char_id <> '%u' ORDER BY mute_date DESC LIMIT %u) AS last_muted "
                                           "ORDER BY last_muted.mute_date ASC", activeMuteId, realm.Id.Realm, acc.c_str(), excludeCharId, limit);
         }
@@ -2568,13 +2610,13 @@ public:
         if (!limit)
         {
             //                                    0        1         2          3          4         5          6            7
-            result = LoginDatabase.PQuery("SELECT char_id, mute_acc, mute_name, mute_date, muted_by, mute_time, mute_reason, id = '{}' FROM account_muted "
+            result = LoginDatabase.PQuery("SELECT char_id, mute_acc, mute_name, mute_date, muted_by, mute_time, mute_reason, id = '%u' FROM account_muted "
                                           "WHERE realmid = '%u' AND (char_id = '%u' OR mute_name = '%s') ORDER BY mute_date ASC", activeMuteId, realm.Id.Realm, charId, name.c_str());
         }
         else
         {
             //                                                   0        1         2          3          4         5          6            7
-            result = LoginDatabase.PQuery("SELECT * FROM (SELECT char_id, mute_acc, mute_name, mute_date, muted_by, mute_time, mute_reason, id = '{}' FROM account_muted "
+            result = LoginDatabase.PQuery("SELECT * FROM (SELECT char_id, mute_acc, mute_name, mute_date, muted_by, mute_time, mute_reason, id = '%u' FROM account_muted "
                                           "               WHERE realmid = %u AND (char_id = '%u' OR mute_name = '%s') ORDER BY mute_date DESC LIMIT %u) AS last_muted "
                                           "ORDER BY last_muted.mute_date ASC", activeMuteId, realm.Id.Realm, charId, name.c_str(), limit);
         }
@@ -2667,7 +2709,7 @@ public:
                 name = data->m_name;
 
                 // Get current character account
-                QueryResult result = LoginDatabase.PQuery("SELECT username FROM account WHERE id = '{}'", data->m_accountID);
+                QueryResult result = LoginDatabase.PQuery("SELECT username FROM account WHERE id = '%u'", data->m_accountID);
                 if (!result)
                 {
                     // Hmmm (2), character without account?
@@ -3410,7 +3452,7 @@ public:
             auto classEntry = specEntry ? sChrClassesStore.LookupEntry(specEntry->classId) : nullptr;
             if (specEntry && classEntry)
                 if (itemSpec->HasSpecializationId(specEntry->Id))
-                    handler->PSendSysMessage("%s %s", classEntry->name[handler->GetSessionDbcLocale()], specEntry->Name[handler->GetSessionDbcLocale()]);
+                    handler->PSendSysMessage("%s %s", classEntry->name, specEntry->Name);
         }
         return true;
     }
@@ -3486,7 +3528,7 @@ public:
         if (!loot)
             return handler->SendError("No personal loot for %u", id);
 
-        handler->PSendSysMessage("Personal loot lootid: %u for spec: %s", id, specEntry->Name[handler->GetSessionDbcLocale()]);
+        handler->PSendSysMessage("Personal loot lootid: %u for spec: %s", id, specEntry->Name);
 
         std::string name;
         for (auto&& itr : loot)
@@ -3496,7 +3538,7 @@ public:
                 if (sObjectMgr->GetItemSpecInfo(itemTemplate->ItemId, 90)->HasSpecializationId(spec))
                 {
                     if (auto const* sparse = sItemSparseStore.LookupEntry(itemTemplate->ItemId))
-                        name = sparse->Name[handler->GetSessionDbcLocale()];
+                        name = sparse->Name->Str[handler->GetSessionDbcLocale()];
                     else
                         name = itemTemplate->Name1;
                     handler->PSendSysMessage("%u - |cffffffff|Hitem:%d:0:0:0:0:0:0:0:0|h[%s]|h|r", itemTemplate->ItemId, itemTemplate->ItemId, name.c_str());
@@ -3523,7 +3565,7 @@ public:
         for (auto&& it : loot)
         {
             if (auto const* sparse = sItemSparseStore.LookupEntry(it->ItemId))
-                name = sparse->Name[handler->GetSessionDbcLocale()];
+                name = sparse->Name->Str[handler->GetSessionDbcLocale()];
             else
                 name = it->Name1;
             handler->PSendSysMessage("%u - |cffffffff|Hitem:%d:0:0:0:0:0:0:0:0|h[%s]|h|r", it->ItemId, it->ItemId, name.c_str());
@@ -3553,9 +3595,7 @@ public:
     static bool HandleBattlegroundRegRatedCommand(ChatHandler* handler, char const* args)
     {
         WorldPacket data;
-        WorldPackets::Battleground::BattlemasterJoinRated packet(std::move(data));
-        packet.Read();
-        handler->GetSession()->HandleBattlemasterJoinRated(packet);
+        handler->GetSession()->HandleBattlemasterJoinRated(data);
         return true;
     }
 
@@ -3676,7 +3716,7 @@ public:
 
             if (distance > 0)
             {
-                WorldDatabase.PExecute("INSERT INTO object_visibility (type, entry, distance, comment) VALUES ({}, {}, {}, \"{}\") ON DUPLICATE KEY UPDATE distance = {}", (uint32)type, entry, distance, comment.c_str(), distance);
+                WorldDatabase.PExecute("INSERT INTO object_visibility (type, entry, distance, comment) VALUES (%u, %u, %f, \"%s\") ON DUPLICATE KEY UPDATE distance = %f", (uint32)type, entry, distance, comment.c_str(), distance);
 
                 bool isNew = !sObjectMgr->GetCustomVisibilityInfo(type, entry);
                 CustomVisibility::Info& info = sObjectMgr->GetCustomVisibilityInfoMap()[type][entry];
@@ -3694,7 +3734,7 @@ public:
             }
             else
             {
-                WorldDatabase.PExecute("DELETE FROM object_visibility WHERE type = {} AND entry = {}", (uint32)type, entry);
+                WorldDatabase.PExecute("DELETE FROM object_visibility WHERE type = %u AND entry = %u", (uint32)type, entry);
 
                 sObjectMgr->GetCustomVisibilityInfoMap()[type].erase(entry);
 
@@ -3743,7 +3783,7 @@ public:
 
             if (distance > 0)
             {
-                WorldDatabase.PExecute("INSERT INTO object_visibility (type, entry, distance, comment) VALUES ({}, {}, {}, \"{}\") ON DUPLICATE KEY UPDATE distance = {}", (uint32)type, entry, distance, comment.c_str(), distance);
+                WorldDatabase.PExecute("INSERT INTO object_visibility (type, entry, distance, comment) VALUES (%u, %u, %f, \"%s\") ON DUPLICATE KEY UPDATE distance = %f", (uint32)type, entry, distance, comment.c_str(), distance);
 
                 bool isNew = !sObjectMgr->GetCustomVisibilityInfo(type, entry);
                 CustomVisibility::Info& info = sObjectMgr->GetCustomVisibilityInfoMap()[type][entry];
@@ -3761,7 +3801,7 @@ public:
             }
             else
             {
-                WorldDatabase.PExecute("DELETE FROM object_visibility WHERE type = {} AND entry = {}", (uint32)type, entry);
+                WorldDatabase.PExecute("DELETE FROM object_visibility WHERE type = %u AND entry = %u", (uint32)type, entry);
 
                 sObjectMgr->GetCustomVisibilityInfoMap()[type].erase(entry);
 
@@ -3977,7 +4017,7 @@ public:
 
         std::string chrNameLink = handler->playerLink(targetName);
 
-        QueryResult result = CharacterDatabase.PQuery("SELECT guid, skill FROM character_skills WHERE guid = {} AND skill = {}", targetGuid.GetCounter(), uint32(oldSkill));
+        QueryResult result = CharacterDatabase.PQuery("SELECT guid, skill FROM character_skills WHERE guid = %u AND skill = %u", targetGuid.GetCounter(), uint32(oldSkill));
         if (!result)
         {
             if (!target || (target && !target->HasSkill(oldSkill)))
@@ -4072,7 +4112,7 @@ public:
             if (!itemGuid)
                 return false;
 
-            QueryResult result = CharacterDatabase.PQuery("SELECT itemEntry, owner_guid, creatorGuid, giftCreatorGuid, count, duration, charges, flags, enchantments, randomPropertyId, reforgeId, transmogrifyId, upgradeId, durability, playedTime, text, pet_species, pet_breed, pet_quality, pet_level FROM item_instance WHERE guid='{}'", itemGuid);
+            QueryResult result = CharacterDatabase.PQuery("SELECT itemEntry, owner_guid, creatorGuid, giftCreatorGuid, count, duration, charges, flags, enchantments, randomPropertyId, reforgeId, transmogrifyId, upgradeId, durability, playedTime, text, pet_species, pet_breed, pet_quality, pet_level FROM item_instance WHERE guid='%u'", itemGuid);
             if (!result)
             {
                 handler->PSendSysMessage("Item with guid %u was not found in DB.", itemGuid);
@@ -4103,7 +4143,7 @@ public:
             info.quality = fields[i++].GetUInt32();
             info.level = fields[i++].GetUInt32();
 
-            result = CharacterDatabase.PQuery("SELECT guid, bag, slot FROM character_inventory WHERE item='{}'", itemGuid);
+            result = CharacterDatabase.PQuery("SELECT guid, bag, slot FROM character_inventory WHERE item='%u'", itemGuid);
             if (!result)
             {
                 handler->PSendSysMessage("Item with guid %u was not found in players's inventory.", itemGuid);
@@ -4234,7 +4274,7 @@ public:
             {
                 std::string itemName = citemName+1;
                 WorldDatabase.EscapeString(itemName);
-                QueryResult result = WorldDatabase.PQuery("SELECT entry FROM item_template WHERE name = '{}'", itemName.c_str());
+                QueryResult result = WorldDatabase.PQuery("SELECT entry FROM item_template WHERE name = '%s'", itemName.c_str());
                 if (!result)
                 {
                     handler->PSendSysMessage(LANG_COMMAND_COULDNOTFIND, citemName+1);
@@ -4315,7 +4355,7 @@ public:
 
         uint8 count = 0;
 
-        QueryResult result = CharacterDatabase.PQuery("SELECT id, old_item_guid, item_entry, item_count, delete_date, delete_type, restored FROM item_deleted WHERE owner_guid = '{}' ORDER BY delete_date DESC LIMIT 51", guid);
+        QueryResult result = CharacterDatabase.PQuery("SELECT id, old_item_guid, item_entry, item_count, delete_date, delete_type, restored FROM item_deleted WHERE owner_guid = '%u' ORDER BY delete_date DESC LIMIT 51", guid);
         if (!result)
         {
             handler->SetSentErrorMessage(true);
@@ -4397,7 +4437,7 @@ public:
             all = true;
         else for (auto&& itemIdStr : Tokenizer { tail, ' ' })
         {
-            QueryResult result = CharacterDatabase.PQuery("SELECT id FROM item_deleted WHERE id = '{}' AND owner_guid = '{}' AND (`restored`= 0 OR `restored`= 2)", atoi(itemIdStr), guid.GetCounter());
+            QueryResult result = CharacterDatabase.PQuery("SELECT id FROM item_deleted WHERE id = '%u' AND owner_guid = '%u' AND (`restored`= 0 OR `restored`= 2)", atoi(itemIdStr), guid.GetCounter());
             if (!result)
             {
                 handler->SetSentErrorMessage(true);
@@ -4423,9 +4463,9 @@ public:
         CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
 
         if (all)
-            result = CharacterDatabase.PQuery("SELECT id, old_item_guid, item_entry, item_count FROM item_deleted WHERE owner_guid = '{}' AND `restored`=0", guid.GetCounter());
+            result = CharacterDatabase.PQuery("SELECT id, old_item_guid, item_entry, item_count FROM item_deleted WHERE owner_guid = '%u' AND `restored`=0", guid.GetCounter());
         else
-            result = CharacterDatabase.PQuery("SELECT id, old_item_guid, item_entry, item_count FROM item_deleted WHERE id in ({}) AND owner_guid = '{}' AND `restored`=0", itemsStr.c_str(), guid.GetCounter());
+            result = CharacterDatabase.PQuery("SELECT id, old_item_guid, item_entry, item_count FROM item_deleted WHERE id in (%s) AND owner_guid = '%u' AND `restored`=0", itemsStr.c_str(), guid.GetCounter());
 
         if (!result)
         {
@@ -4444,7 +4484,7 @@ public:
             uint32 itemCount = fields[3].GetUInt32();
 
             // keep in mind item will finally deleted only after logout
-            if (CharacterDatabase.PQuery("SELECT 1 FROM item_instance WHERE guid = '{}' AND owner_guid = '{}' AND itemEntry = '{}'", oldItemGuid, guid.GetCounter(), itemEntry))
+            if (CharacterDatabase.PQuery("SELECT 1 FROM item_instance WHERE guid = '%u' AND owner_guid = '%u' AND itemEntry = '%u'", oldItemGuid, guid.GetCounter(), itemEntry))
                 Item::DeleteFromDB(trans, oldItemGuid);
 
             if (Item* item = Item::CreateItem(itemEntry, itemCount))
@@ -4462,12 +4502,12 @@ public:
                 continue;
             }
 
-            CharacterDatabase.PExecute("UPDATE item_deleted SET `restored`=1, `restore_date`='{}' WHERE id = '{}' AND owner_guid = '{}'", uint32(time(NULL)), id, guid.GetCounter());
+            CharacterDatabase.PExecute("UPDATE item_deleted SET `restored`=1, `restore_date`='%u' WHERE id = '%u' AND owner_guid = '%u'", uint32(time(NULL)), id, guid.GetCounter());
         } while (result->NextRow());
 
         while (!itemStorage.empty())
         {
-            MailDraft draft("Тех.поддержка", "Возврат удаленных предметов.");
+            MailDraft draft("Technical Support", "Refund of deleted items.");
             for (uint8 i = 0; !itemStorage.empty() && i < MAX_MAIL_ITEMS; ++i)
             {
                 draft.AddItem(itemStorage.front());

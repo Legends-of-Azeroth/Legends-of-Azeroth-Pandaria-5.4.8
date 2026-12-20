@@ -1,5 +1,5 @@
 /*
-* This file is part of the Legends of Azeroth Pandaria Project. See THANKS file for Copyright information
+* This file is part of the Pandaria 5.4.8 Project. See THANKS file for Copyright information
 *
 * This program is free software; you can redistribute it and/or modify it
 * under the terms of the GNU General Public License as published by the
@@ -995,7 +995,7 @@ class npc_spine_of_deathwing_burning_tendons : public CreatureScript
                 SetCombatMovement(false);
             }
 
-            void SpellHit(WorldObject* /*caster*/, const SpellInfo* spell) override
+            void SpellHit(Unit* /*caster*/, const SpellInfo* spell) override
             {
                 if (spell->Id == SPELL_NUCLEAR_BLAST_SCRIPT && !isOpened)
                 {
@@ -1365,7 +1365,7 @@ class spell_spine_of_deathwing_blood_corruption : public SpellScriptLoader
 
                     if (target)
                     {   
-                        if (Aura* aur = owner->AddAura(GetId() == SPELL_BLOOD_CORRUPTION_EARTH ? SPELL_BLOOD_CORRUPTION_EARTH : (roll_chance(GetCharges() * 20) ? SPELL_BLOOD_CORRUPTION_EARTH : SPELL_BLOOD_CORRUPTION_DEATH), target))
+                        if (Aura* aur = owner->AddAura(GetId() == SPELL_BLOOD_CORRUPTION_EARTH ? SPELL_BLOOD_CORRUPTION_EARTH : (roll_chance_i(GetCharges() * 20) ? SPELL_BLOOD_CORRUPTION_EARTH : SPELL_BLOOD_CORRUPTION_DEATH), target))
                         {
                             aur->SetDuration(cur_duration);
                             aur->SetCharges(GetCharges() + 1);

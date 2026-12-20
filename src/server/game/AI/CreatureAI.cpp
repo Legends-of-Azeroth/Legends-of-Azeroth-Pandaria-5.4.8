@@ -16,7 +16,6 @@
 */
 
 #include "CreatureAI.h"
-#include "Timer.h"
 #include "AreaBoundary.h"
 #include "CreatureAIImpl.h"
 #include "Creature.h"
@@ -156,7 +155,7 @@ void CreatureAI::DoZoneInCombat(Creature* creature /*= NULL*/, float maxRangeToN
     Map* map = creature->GetMap();
     if (!map->IsDungeon())                                  //use IsDungeon instead of Instanceable, in case battlegrounds will be instantiated
     {
-        TC_LOG_ERROR("misc", "DoZoneInCombat call for map that isn't an instance (creature entry = {})", creature->GetTypeId() == TYPEID_UNIT ? creature->ToCreature()->GetEntry() : 0);
+        TC_LOG_ERROR("misc", "DoZoneInCombat call for map that isn't an instance (creature entry = %d)", creature->GetTypeId() == TYPEID_UNIT ? creature->ToCreature()->GetEntry() : 0);
         return;
     }
 
@@ -181,7 +180,7 @@ void CreatureAI::DoZoneInCombat(Creature* creature /*= NULL*/, float maxRangeToN
     // If it can't find a suitable attack target then we should error out.
     if (!creature->HasReactState(REACT_PASSIVE) && !creature->GetVictim())
     {
-        TC_LOG_ERROR("misc", "DoZoneInCombat called for creature that has empty threat list (creature entry = {})", creature->GetEntry());
+        TC_LOG_ERROR("misc", "DoZoneInCombat called for creature that has empty threat list (creature entry = %u)", creature->GetEntry());
         return;
     }
 
@@ -278,7 +277,7 @@ void CreatureAI::MoveInLineOfSight_Safe(Unit* who)
 
 void CreatureAI::SpellRequiresMovement(Unit* /*target*/, Spell* spell)
 {
-    TC_LOG_ERROR("shitlog", "CreatureAI::SpellRequiresMovement me {}",  me->GetEntry());
+    TC_LOG_ERROR("shitlog", "CreatureAI::SpellRequiresMovement me %u",  me->GetEntry());
 
     spell->finish(false);
     delete spell;
@@ -289,13 +288,14 @@ void CreatureAI::MoveInLineOfSight(Unit* who)
     if (me->GetVictim())
         return;
 
-    if (!me->HasReactState(REACT_AGGRESSIVE))
-        return;
-
     if (me->GetCreatureType() == CREATURE_TYPE_NON_COMBAT_PET) // non-combat pets should just stand there and look good;)
         return;
 
-    if (me->CanStartAttack(who, false))
+    // #803: only an AGGRESSIVE creature engages on sight (upstream TrinityCore CreatureAI::MoveInLineOfSight:
+    // HasReactState(REACT_AGGRESSIVE) && CanStartAttack). Without it a REACT_PASSIVE creature still aggroed: Braun's waiting
+    // hounds attacked while untargetable (w43), and Jin'bak's Sap Puddle (a passive trigger) walked onto the group at the
+    // stage and ticked Sap Residue on them out of combat (w46 [SAPWATCH]: puddle 1529.5,5163 -> 1527.5,5150, nearest 4.3 yd).
+    if (me->HasReactState(REACT_AGGRESSIVE) && me->CanStartAttack(who, false))
         AttackStart(who);
     //else if (who->GetVictim() && me->IsFriendlyTo(who)
     //    && me->IsWithinDistInMap(who, sWorld->getIntConfig(CONFIG_CREATURE_FAMILY_ASSISTANCE_RADIUS))
@@ -308,7 +308,7 @@ void CreatureAI::EnterEvadeMode(EvadeReason why)
     if (!_EnterEvadeMode(why))
         return;
 
-    TC_LOG_DEBUG("entities.unit", "Creature {} enters evade mode.", me->GetEntry());
+    TC_LOG_DEBUG("entities.unit", "Creature %u enters evade mode.", me->GetEntry());
 
     if (!me->GetVehicle()) // otherwise me will be in evade mode forever
     {
@@ -349,7 +349,25 @@ void CreatureAI::SetGazeOn(Unit* target)
 
 void CreatureAI::JustEnteredCombat(Unit* who)
 {
-    if (!IsEngaged() && !me->CanHaveThreatList())
+    // #799: we only get here on an out-of-combat -> in-combat transition (CombatManager::NotifyAICombat,
+    // Unit::SetInCombatState). Nothing here clears _isEngaged on death (no EngagementOver in
+    // UpdateVictim/_EnterEvadeMode for dead units, unlike upstream TC), and Creature::Respawn keeps the
+    // AI object, so a respawned creature can still be flagged as engaged. Clear that stale engagement so
+    // EngagementStart/JustEngagedWith runs for the new fight. Skipped while evading: CombatManager can
+    // notify without the combat flag being set (SetInCombatState returns early on UNIT_STATE_EVADE).
+    if (IsEngaged())
+    {
+        // No combat flag: Unit::SetInCombatState refused it (dead or evading unit), so no new fight starts.
+        // Keep the engagement, as AC/TC do (CreatureAI::JustEnteredCombat: !IsEngaged() && !CanHaveThreatList()).
+        // Falling through only logged "EngagementStart called even though creature is already engaged"
+        // (mostly player-owned guardians in battlegrounds, re-notified through a refreshed PvP combat reference).
+        if (!me->IsInCombat())
+            return;
+
+        EngagementOver();
+    }
+
+    if (!me->CanHaveThreatList())
         EngagementStart(who);
 }
 
@@ -357,26 +375,11 @@ void CreatureAI::EngagementStart(Unit* who)
 {
     if (IsEngaged())
     {
-        TC_LOG_ERROR("scripts.ai", "CreatureAI::EngagementStart called even though creature is already engaged.");
+        TC_LOG_ERROR("scripts.ai", "CreatureAI::EngagementStart called even though creature is already engaged. Creature entry %u guid %u map %u", me->GetEntry(), me->GetDBTableGUIDLow(), me->GetMapId()); // AC logs GetDebugInfo() here (AC CreatureAI.cpp:290)
         return;
     }
 
     _isEngaged = true;
-    _engagedAt = getMSTime();
-    JustEngagedWith(who);
-}
-
-// Called by Unit::SetInCombatState when the creature enters combat. The script is told once per pull: when
-// EngagementStart told it a moment ago (the threat list of the same pull) nothing happens; a flag left set by an earlier
-// fight does not hold the call back.
-void CreatureAI::EngageFromCombatState(Unit* who)
-{
-    uint32 const now = getMSTime();
-    if (_isEngaged && getMSTimeDiff(_engagedAt, now) < 2000)
-        return;
-
-    _isEngaged = true;
-    _engagedAt = now;
     JustEngagedWith(who);
 }
 
@@ -391,6 +394,48 @@ void CreatureAI::EngagementOver()
     _isEngaged = false;
 }
 
+void CreatureAI::MoveCircleChecks()
+{
+    Unit* victim = me->GetVictim();
+
+    if (
+        !victim ||
+        !me->IsFreeToMove() || me->HasUnitMovementFlag(MOVEMENTFLAG_ROOT) ||
+        !me->IsWithinMeleeRange(victim) || me == victim->GetVictim()
+    )
+    {
+        return;
+    }
+
+    /**
+     *  optimization, disable circling movement for NPC vs NPC combat
+     */
+    if (!sWorld->getBoolConfig(CONFIG_CREATURE_REPOSITION_AGAINST_NPCS) && victim->GetTypeId() != TYPEID_PLAYER && !victim->IsPet())
+        return;
+
+    me->GetMotionMaster()->MoveCircleTarget(me->GetVictim());
+}
+
+void CreatureAI::MoveBackwardsChecks()
+{
+    Unit* victim = me->GetVictim();
+
+    if (!victim || !me->IsFreeToMove() || me->HasUnitMovementFlag(MOVEMENTFLAG_ROOT))
+        return;
+
+    /**
+     *  optimization, disable backwards movement for NPC vs NPC combat
+     */
+    if (!sWorld->getBoolConfig(CONFIG_CREATURE_REPOSITION_AGAINST_NPCS) && victim->GetTypeId() != TYPEID_PLAYER && !victim->IsPet())
+    {
+        return;
+    }
+
+    float moveDist = me->GetMeleeRange(victim) / 2;
+
+    me->GetMotionMaster()->MoveBackwards(victim, moveDist);
+}
+
 bool CreatureAI::CheckInRoom()
 {
     if (!_boundary || _boundary->empty())
@@ -399,7 +444,7 @@ bool CreatureAI::CheckInRoom()
     if (IsInBoundary())
         return true;
 
-    TC_LOG_DEBUG("scripts", "Creature {} (unit {}) has left its designated room area!", me->GetName().c_str(), me->GetGUID().ToString().c_str());
+    TC_LOG_DEBUG("scripts", "Creature %s (unit %s) has left its designated room area!", me->GetName().c_str(), me->GetGUID().ToString().c_str());
     EnterEvadeMode();
     return false;
 }
@@ -450,9 +495,31 @@ int32 CreatureAI::VisualizeBoundary(Seconds duration, Unit* owner /*= nullptr*/,
     return 0;
 }
 
+// #904: AC CreatureAI.cpp:332-376 gates UpdateVictim/UpdateVictimWithGaze on IsEngaged(), not IsInCombat(): a creature whose
+// combat was dropped from the other side (its target teleported - Player::TeleportTo -> CombatStop -> CombatManager::EndAllPvECombat
+// -> CombatReference::EndCombat - or died) is still engaged, so it reaches SelectVictim, finds nobody and evades (AC Unit.cpp:11276;
+// MoP Creature::SelectVictim Unit.cpp:12770). MoP's _isEngaged is not cleared by most EnterEvadeMode overrides (SmartAI, script AIs
+// skip _EnterEvadeMode; AC SmartAI.cpp:729 does call EngagementOver), so a plain IsEngaged() gate would re-evade every creature at
+// home after its first fight. Narrow the AC path to the stuck state itself: engaged, out of combat, no victim and the chase
+// generator still on top (ChaseMovementGenerator::Update StopMoving()s every tick while GetVictim() != target, HasLostTarget).
+// Charmed units are left to their charmer (AC CreatureAI.cpp:361-363); passengers never evade (AC Unit.cpp:11248 GetVehicle).
+static bool CombatDroppedWithoutEvade(Creature const* me, bool engaged)
+{
+    return engaged && me->IsAlive() && !me->IsInCombat() && !me->IsInEvadeMode() && !me->IsCharmed() && !me->GetVehicle()
+        && !me->GetVictim() && me->GetMotionMaster()->GetCurrentMovementGeneratorType() == CHASE_MOTION_TYPE;
+}
+
 bool CreatureAI::UpdateVictimWithGaze()
 {
-    if (!me->IsInCombat())
+    // #904: AC CreatureAI.cpp:334 (IsEngaged gate); a dropped fight falls through to SelectVictim -> evade
+    if (!me->IsInCombat() && !CombatDroppedWithoutEvade(me, IsEngaged()))
+        return false;
+
+    // #1001: AC CreatureAI.cpp:351 returns while !IsEngaged(): a creature in combat only through a combat reference (another
+    // creature attacked it, it has threatened nobody) waits for its attacker instead of evading through SelectVictim with an
+    // empty threat list - Apprentice Mirveda 15402 evaded in the tick her summons attacked her. Narrowed to an empty threat list
+    // (see #904 above: _isEngaged can stay set after a fight here); JustEnteredCombat clears a stale engagement on a new fight.
+    if (!IsEngaged() && me->CanHaveThreatList() && me->GetThreatManager().IsThreatListEmpty(true))
         return false;
 
     if (me->HasReactState(REACT_PASSIVE))
@@ -489,6 +556,29 @@ bool NeedEvadeIfChallengeNotStarted(uint32 entry, uint32 mapId)
 bool CreatureAI::UpdateVictim()
 {
     if (!me->IsInCombat())
+    {
+        // #904: AC CreatureAI.cpp:352 checks IsEngaged(); an engaged creature whose combat was dropped without an evade picks a
+        // new victim or evades: AC CreatureAI.cpp:365-370 (non-passive: SelectVictim, which evades when nobody is left) and
+        // AC CreatureAI.cpp:372-376 (passive and out of combat: EnterEvadeMode(EVADE_REASON_NO_HOSTILES)).
+        if (!CombatDroppedWithoutEvade(me, IsEngaged()))
+            return false;
+
+        if (!me->HasReactState(REACT_PASSIVE))
+        {
+            if (Unit* victim = me->SelectVictim())
+                AttackStart(victim);
+            return me->GetVictim() != nullptr;
+        }
+
+        EnterEvadeMode(EVADE_REASON_NO_HOSTILES);
+        return false;
+    }
+
+    // #1001: AC CreatureAI.cpp:351 returns while !IsEngaged(): a creature in combat only through a combat reference (another
+    // creature attacked it, it has threatened nobody) waits for its attacker instead of evading through SelectVictim with an
+    // empty threat list - Apprentice Mirveda 15402 evaded in the tick her summons attacked her. Narrowed to an empty threat list
+    // (see #904 above: _isEngaged can stay set after a fight here); JustEnteredCombat clears a stale engagement on a new fight.
+    if (!IsEngaged() && me->CanHaveThreatList() && me->GetThreatManager().IsThreatListEmpty(true))
         return false;
 
     if (InstanceScript* instance = me->GetInstanceScript())
@@ -507,7 +597,11 @@ bool CreatureAI::UpdateVictim()
             AttackStart(victim);
         return me->GetVictim();
     }
-    else if (me->GetThreatManager().IsThreatListEmpty())
+    // A passive creature only evades once nobody is fighting it any more (AC/TC CreatureAI::UpdateVictim: passive and out of
+    // combat -> EVADE_REASON_NO_HOSTILES). Offline threat references still count: a scripted surrender that turns the creature
+    // passive and immune to players (Hogger 448 at 1 hp) puts its attackers offline, and counting only online references
+    // made it evade, heal to full and restart the fight instead of finishing its script.
+    else if (me->GetThreatManager().IsThreatListEmpty(true))
     {
         EnterEvadeMode();
         return false;
@@ -644,7 +738,6 @@ void VehicleAIBase::CheckConditions(uint32 const diff)
                         //if (!sConditionMgr->IsObjectMeetToConditions(player, m_vehicleBase, conditions))
                         if (!sConditionMgr->IsObjectMeetingNotGroupedConditions(CONDITION_SOURCE_TYPE_CREATURE_TEMPLATE_VEHICLE, m_vehicleBase->GetEntry(), player, m_vehicleBase))
                         {
-
                             player->ExitVehicle();
                             return;//check other pessanger in next tick
                         }
@@ -744,8 +837,6 @@ Creature* SummonablePremiumNpcAI::OpenGossip(PlayerOrChatHandler player, Creatur
     data.WriteByteSeq(guid[6]);
     data.WriteByteSeq(guid[2]);
 
-    WorldPackets::NPC::GossipHello gossipHello(std::move(data));
-    gossipHello.Read();
-    player->GetSession()->HandleGossipHelloOpcode(gossipHello);
+    player->GetSession()->HandleGossipHelloOpcode(data);
     return creature;
 }

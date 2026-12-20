@@ -1,11 +1,92 @@
 #include "PerformanceMonitor.h"
 
+#include "Config.h"
 #include "Playerbots.h"
+
+#include <algorithm>
+#include <cmath>
+#include <ctime>
+#include <filesystem>
+#include <fstream>
+#include <iomanip>
+#include <sstream>
+#include <system_error>
+
+namespace
+{
+std::chrono::microseconds PerfNow()
+{
+    return (std::chrono::time_point_cast<std::chrono::microseconds>(std::chrono::high_resolution_clock::now()))
+        .time_since_epoch();
+}
+
+// AC PerfMonitor.cpp:123-138
+void RecordSample(PerformanceData* data, uint64 elapsed)
+{
+    std::lock_guard<std::mutex> guard(data->lock);
+    if (elapsed > 0)
+    {
+        if (!data->minTime || data->minTime > elapsed)
+            data->minTime = elapsed;
+
+        if (!data->maxTime || data->maxTime < elapsed)
+            data->maxTime = elapsed;
+
+        data->totalTime += elapsed;
+    }
+
+    ++data->count;
+}
+}  // namespace
+
+bool PerformanceMonitor::IsEnabled() { return sPlayerbotAIConfig->perfMonEnabled; }  // AC PerfMonitor.cpp:140
+
+// AC PerfMonitor.cpp:142-164
+PerformanceData* PerformanceMonitor::GetOrCreate(PerformanceMetric metric, std::string const& name)
+{
+    std::lock_guard<std::mutex> guard(lock);
+    PerformanceData*& pd = data[metric][name];
+    if (!pd)
+    {
+        pd = new PerformanceData();
+        pd->minTime = 0;
+        pd->maxTime = 0;
+        pd->totalTime = 0;
+        pd->count = 0;
+    }
+
+    return pd;
+}
+
+PerformanceData* PerformanceMonitor::acquire(PerformanceMetric metric, std::string const& name)
+{
+    if (!IsEnabled())
+        return nullptr;
+
+    return GetOrCreate(metric, name);
+}
+
+// AC PerfMonitor.cpp:571-585
+PerfMonitorScope::PerfMonitorScope(PerformanceData* data) : data(data)
+{
+    if (!data)
+        return;
+
+    started = PerfNow();
+}
+
+PerfMonitorScope::~PerfMonitorScope()
+{
+    if (!data)
+        return;
+
+    RecordSample(data, (PerfNow() - started).count());
+}
 
 PerformanceMonitorOperation* PerformanceMonitor::start(PerformanceMetric metric, std::string const name,
                                                        PerformanceStack* stack)
 {
-    if (!sPlayerbotAIConfig->perfMonEnabled)
+    if (!IsEnabled())
         return nullptr;
 
     std::string stackName = name;
@@ -28,19 +109,7 @@ PerformanceMonitorOperation* PerformanceMonitor::start(PerformanceMetric metric,
         stack->push_back(name);
     }
 
-    std::lock_guard<std::mutex> guard(lock);
-    PerformanceData* pd = data[metric][stackName];
-    if (!pd)
-    {
-        pd = new PerformanceData();
-        pd->minTime = 0;
-        pd->maxTime = 0;
-        pd->totalTime = 0;
-        pd->count = 0;
-        data[metric][stackName] = pd;
-    }
-
-    return new PerformanceMonitorOperation(pd, name, stack);
+    return new PerformanceMonitorOperation(GetOrCreate(metric, stackName), name, stack);  // AC PerfMonitor.cpp:191
 }
 
 void PerformanceMonitor::PrintStats(bool perTick, bool fullStack)
@@ -131,7 +200,7 @@ void PerformanceMonitor::PrintStats(bool perTick, bool fullStack)
                 if (perc >= 0.1f || avg >= 0.25f || pd->maxTime > 1000)
                 {
                     TC_LOG_INFO("playerbots",
-                                "{}% {}s | {} .. {} ({} of {}) - {} : {}", perc, time,
+                                "%7.3f%% %10.3fs | %7.1f .. %7.1f (%10.3f of %10d) - %-6s : %s", perc, time,
                              minTime, maxTime, avg, pd->count, key.c_str(), disName.c_str());
                 }
             }
@@ -140,7 +209,7 @@ void PerformanceMonitor::PrintStats(bool perTick, bool fullStack)
             float tMinTime = (float)typeMinTime / 1000.0f;
             float tMaxTime = (float)typeMaxTime / 1000.0f;
             float tAvg = (float)typeTotalTime / (float)typeCount / 1000.0f;
-            TC_LOG_INFO("playerbots", "{}% {}s | {} .. {} ({} of {}) - {} : {}", tPerc,
+            TC_LOG_INFO("playerbots", "%7.3f%% %10.3fs | %7.1f .. %7.1f (%10.3f of %10d) - %-6s : %s", tPerc,
                      tTime, tMinTime, tMaxTime, tAvg, typeCount, key.c_str(), "Total");
             TC_LOG_INFO("playerbots", " ");
         }
@@ -222,7 +291,7 @@ void PerformanceMonitor::PrintStats(bool perTick, bool fullStack)
                 if (perc >= 0.1f || avg >= 0.25f || pd->maxTime > 1000)
                 {
                     TC_LOG_INFO("playerbots",
-                                "{}% {}ms | {} .. {} ({} of {}) - {} : {}", perc,
+                                "%7.3f%% %9.3fms | %7.1f .. %7.1f (%10.3f of %10.2f) - %-6s : %s", perc,
                              time, minTime, maxTime, avg, amount, key.c_str(), disName.c_str());
                 }
             }
@@ -234,12 +303,287 @@ void PerformanceMonitor::PrintStats(bool perTick, bool fullStack)
                 float tMaxTime = (float)typeMaxTime / 1000.0f;
                 float tAvg = (float)typeTotalTime / (float)typeCount / 1000.0f;
                 float tAmount = (float)typeCount / fullTickCount;
-                TC_LOG_INFO("playerbots", "{}% {}ms | {} .. {} ({} of {}) - {} : {}",
+                TC_LOG_INFO("playerbots", "%7.3f%% %9.3fms | %7.1f .. %7.1f (%10.3f of %10.2f) - %-6s : %s",
                          tPerc, tTime, tMinTime, tMaxTime, tAvg, tAmount, key.c_str(), "Total");
             }
             TC_LOG_INFO("playerbots", " ");
         }
     }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// #650: AC mod-playerbots Bot/Debug/PerfMonitor.cpp:28-110 (JSON helpers) and :353-533 (DumpJson), ported 1:1
+// (LOG_* {} -> TC_LOG_* %s, sConfigMgr->GetOption -> GetStringDefault, sPlayerbotAIConfig is a pointer here).
+// ---------------------------------------------------------------------------------------------------------------
+namespace
+{
+std::string PmonMetricName(PerformanceMetric metric)
+{
+    switch (metric)
+    {
+        case PERF_MON_TRIGGER:
+            return "Trigger";
+        case PERF_MON_VALUE:
+            return "Value";
+        case PERF_MON_ACTION:
+            return "Action";
+        case PERF_MON_RNDBOT:
+            return "RndBot";
+        case PERF_MON_TOTAL:
+            return "Total";
+        default:
+            return "?";
+    }
+}
+
+std::string JsonEscape(std::string const& value)
+{
+    std::ostringstream out;
+    for (char c : value)
+    {
+        switch (c)
+        {
+            case '"':
+                out << "\\\"";
+                break;
+            case '\\':
+                out << "\\\\";
+                break;
+            case '\b':
+                out << "\\b";
+                break;
+            case '\f':
+                out << "\\f";
+                break;
+            case '\n':
+                out << "\\n";
+                break;
+            case '\r':
+                out << "\\r";
+                break;
+            case '\t':
+                out << "\\t";
+                break;
+            default:
+                if (static_cast<unsigned char>(c) < 0x20)
+                    out << "\\u" << std::hex << std::setw(4) << std::setfill('0') << static_cast<uint32>(c)
+                        << std::dec;
+                else
+                    out << c;
+                break;
+        }
+    }
+
+    return out.str();
+}
+
+std::string JsonNumber(double value)
+{
+    if (!std::isfinite(value))
+        value = 0.0;
+
+    std::ostringstream out;
+    out << std::fixed << std::setprecision(3) << value;
+
+    return out.str();
+}
+
+std::string JsonRatio(double value, double total)
+{
+    return JsonNumber(total > 0.0 ? value / total : 0.0);
+}
+
+std::string JsonPath(bool perTick)
+{
+    std::string dir = sConfigMgr->GetStringDefault("LogsDir", "", true);
+    if (!dir.empty() && dir.back() != '/' && dir.back() != '\\')
+        dir.push_back('/');
+
+    return dir + (perTick ? "pmon_tick.json" : "pmon_total.json");
+}
+}  // namespace
+
+void PerformanceMonitor::DumpJson(bool perTick)
+{
+    std::map<PerformanceMetric, std::map<std::string, PerformanceData*>> snapshot;
+    {
+        std::lock_guard<std::mutex> guard(lock);
+        snapshot = data;
+    }
+
+    if (snapshot.empty())
+        return;
+
+    struct Sample
+    {
+        std::string name;
+        uint64 totalTime;
+        uint64 minTime;
+        uint64 maxTime;
+        uint32 count;
+    };
+
+    std::map<PerformanceMetric, std::vector<Sample>> samples;
+    for (auto const& metric : snapshot)
+    {
+        std::vector<Sample>& rows = samples[metric.first];
+        for (auto const& entry : metric.second)
+        {
+            PerformanceData* pd = entry.second;
+            if (!pd)
+                continue;
+
+            std::lock_guard<std::mutex> guard(pd->lock);
+            rows.push_back({entry.first, pd->totalTime, pd->minTime, pd->maxTime, pd->count});
+        }
+
+        std::sort(rows.begin(), rows.end(),
+                  [](Sample const& i, Sample const& j) { return i.totalTime > j.totalTime; });
+    }
+
+    double updateAiTotalTime = 0.0;
+    double fullTickTotalTime = 0.0;
+    double fullTickCount = 0.0;
+    auto const totals = samples.find(PERF_MON_TOTAL);
+    if (totals != samples.end())
+    {
+        for (Sample const& row : totals->second)
+        {
+            if (row.name.find("PlayerbotAI::UpdateAIInternal") != std::string::npos)
+                updateAiTotalTime += static_cast<double>(row.totalTime);
+
+            if (row.name == "PlayerbotAIBase::FullTick")
+            {
+                fullTickTotalTime = static_cast<double>(row.totalTime);
+                fullTickCount = static_cast<double>(row.count);
+            }
+        }
+    }
+
+    double const denominator = perTick ? fullTickTotalTime : updateAiTotalTime;
+
+    char stamp[32] = "";
+    std::time_t const now = std::time(nullptr);
+    if (std::tm const* utc = std::gmtime(&now))
+        std::strftime(stamp, sizeof(stamp), "%Y-%m-%dT%H:%M:%SZ", utc);
+
+    std::ostringstream out;
+    out << "{\n";
+    out << "  \"generatedAt\": " << static_cast<uint64>(now) << ",\n";
+    out << "  \"generatedAtUtc\": \"" << stamp << "\",\n";
+    out << "  \"mode\": \"" << (perTick ? "tick" : "total") << "\",\n";
+    out << "  \"enabled\": " << (sPlayerbotAIConfig->perfMonEnabled ? "true" : "false") << ",\n";
+    out << "  \"timeUnit\": \"microseconds\",\n";
+    out << "  \"fullTickCount\": " << static_cast<uint64>(fullTickCount) << ",\n";
+    out << "  \"fullTickTotalTime\": " << static_cast<uint64>(fullTickTotalTime) << ",\n";
+    out << "  \"updateAiTotalTime\": " << static_cast<uint64>(updateAiTotalTime) << ",\n";
+    out << "  \"metrics\": [\n";
+
+    bool firstMetric = true;
+    for (auto const& metric : samples)
+    {
+        if (!firstMetric)
+            out << ",\n";
+        firstMetric = false;
+
+        out << "    {\n";
+        out << "      \"type\": \"" << PmonMetricName(metric.first) << "\",\n";
+
+        if (metric.first != PERF_MON_TOTAL)
+        {
+            uint64 typeTotalTime = 0;
+            uint64 typeMinTime = 0;
+            uint64 typeMaxTime = 0;
+            uint64 typeCount = 0;
+            bool firstSample = true;
+            for (Sample const& row : metric.second)
+            {
+                typeTotalTime += row.totalTime;
+                typeCount += row.count;
+                if (firstSample || typeMinTime > row.minTime)
+                    typeMinTime = row.minTime;
+                if (typeMaxTime < row.maxTime)
+                    typeMaxTime = row.maxTime;
+                firstSample = false;
+            }
+
+            out << "      \"totalTime\": " << typeTotalTime << ",\n";
+            out << "      \"count\": " << typeCount << ",\n";
+            out << "      \"minTime\": " << typeMinTime << ",\n";
+            out << "      \"maxTime\": " << typeMaxTime << ",\n";
+            out << "      \"avgTime\": "
+                << JsonRatio(static_cast<double>(typeTotalTime), static_cast<double>(typeCount)) << ",\n";
+            out << "      \"percent\": "
+                << JsonNumber(denominator > 0.0 ? static_cast<double>(typeTotalTime) / denominator * 100.0 : 0.0)
+                << ",\n";
+            out << "      \"timePerTick\": " << JsonRatio(static_cast<double>(typeTotalTime), fullTickCount) << ",\n";
+            out << "      \"callsPerTick\": " << JsonRatio(static_cast<double>(typeCount), fullTickCount) << ",\n";
+        }
+
+        out << "      \"rows\": [\n";
+
+        bool firstRow = true;
+        for (Sample const& row : metric.second)
+        {
+            if (!firstRow)
+                out << ",\n";
+            firstRow = false;
+
+            out << "        {\"name\": \"" << JsonEscape(row.name) << "\"";
+            out << ", \"totalTime\": " << row.totalTime;
+            out << ", \"count\": " << row.count;
+            out << ", \"minTime\": " << row.minTime;
+            out << ", \"maxTime\": " << row.maxTime;
+            out << ", \"avgTime\": " << JsonRatio(static_cast<double>(row.totalTime), static_cast<double>(row.count));
+            out << ", \"percent\": "
+                << JsonNumber(denominator > 0.0 ? static_cast<double>(row.totalTime) / denominator * 100.0 : 0.0);
+            out << ", \"timePerTick\": " << JsonRatio(static_cast<double>(row.totalTime), fullTickCount);
+            out << ", \"callsPerTick\": " << JsonRatio(static_cast<double>(row.count), fullTickCount);
+            out << "}";
+        }
+
+        out << (firstRow ? "" : "\n") << "      ]\n";
+        out << "    }";
+    }
+
+    out << (firstMetric ? "" : "\n") << "  ]\n";
+    out << "}\n";
+
+    std::string const path = JsonPath(perTick);
+    std::string const tempPath = path + ".tmp";
+
+    std::ofstream file(tempPath.c_str(), std::ios::out | std::ios::trunc);
+    if (!file)
+    {
+        TC_LOG_ERROR("playerbots", "Performance monitor could not write %s", tempPath.c_str());
+        return;
+    }
+
+    file << out.str();
+    file.close();
+
+    if (!file)
+    {
+        TC_LOG_ERROR("playerbots", "Performance monitor failed to write %s", tempPath.c_str());
+
+        std::error_code removeError;
+        std::filesystem::remove(tempPath, removeError);
+        return;
+    }
+
+    std::error_code renameError;
+    std::filesystem::rename(tempPath, path, renameError);
+    if (renameError)
+    {
+        TC_LOG_ERROR("playerbots", "Performance monitor could not replace %s: %s", path.c_str(),
+                     renameError.message().c_str());
+
+        std::error_code removeError;
+        std::filesystem::remove(tempPath, removeError);
+        return;
+    }
+
+    TC_LOG_INFO("playerbots", "Performance monitor dump written to %s", path.c_str());
 }
 
 void PerformanceMonitor::Reset()

@@ -16,9 +16,6 @@
 */
 
 #include "Player.h"
-#ifdef ELUNA
-#include "HookMgr.h"
-#endif
 #include "RBAC.h"
 #include "GameClient.h"
 #include "AccountMgr.h"
@@ -32,6 +29,7 @@
 #include "CellImpl.h"
 #include "Channel.h"
 #include "ChannelMgr.h"
+#include "CharacterCache.h"
 #include "CharacterDatabaseCleaner.h"
 #include "Chat.h"
 #include "CinematicMgr.h"
@@ -58,6 +56,8 @@
 #include "InstanceScript.h"
 #include "KillRewarder.h"
 #include "LFGMgr.h"
+#include "LFGAnyLevel.h"  // #702: LFG.AnyLevel.* (off by default)
+#include "BattlegroundAnyLevel.h"  // #702 P4 (#831): Battleground.AnyLevel.* (off by default)
 #include "Language.h"
 #include "Log.h"
 #include "MapInstanced.h"
@@ -190,8 +190,17 @@ static uint8 GetOtherRune(uint8 index)
 #ifdef _MSC_VER
 #pragma warning(disable:4355)
 #endif
+#include "HeapProfConfig.h"
+#if LOA_HEAPPROF
+#include <atomic>
+std::atomic<int64_t> g_heapprofLivePlayers{0}; // #924 profiling branch: live count for HeapProfiler dumps
+#endif
+
 Player::Player(WorldSession* session) : Unit(true), phaseMgr(this), hasForcedMovement_(), m_sceneMgr(this), m_VignetteMgr(this)
 {
+#if LOA_HEAPPROF
+    ++g_heapprofLivePlayers; // #924 profiling branch
+#endif
 #ifdef _MSC_VER
 #pragma warning(default:4355)
 #endif
@@ -423,6 +432,9 @@ Player::Player(WorldSession* session) : Unit(true), phaseMgr(this), hasForcedMov
 
 Player::~Player()
 {
+#if LOA_HEAPPROF
+    --g_heapprofLivePlayers; // #924 profiling branch
+#endif
     // it must be unloaded already in PlayerLogout and accessed only for loggined player
     //m_social = nullptr;
 
@@ -494,7 +506,7 @@ bool Player::Create(uint32 guidlow, CharacterCreateInfo* createInfo)
     PlayerInfo const* info = sObjectMgr->GetPlayerInfo(createInfo->Race, createInfo->Class);
     if (!info)
     {
-        TC_LOG_ERROR("entities.player", "Player::Create: Possible hacking-attempt: Account {} tried creating a character named '{}' with an invalid race/class pair ({}/{}) - refusing to do so.",
+        TC_LOG_ERROR("entities.player", "Player::Create: Possible hacking-attempt: Account %u tried creating a character named '%s' with an invalid race/class pair (%u/%u) - refusing to do so.",
                 GetSession()->GetAccountId(), m_name.c_str(), createInfo->Race, createInfo->Class);
         return false;
     }
@@ -507,7 +519,7 @@ bool Player::Create(uint32 guidlow, CharacterCreateInfo* createInfo)
     ChrClassesEntry const* cEntry = sChrClassesStore.LookupEntry(createInfo->Class);
     if (!cEntry)
     {
-        TC_LOG_ERROR("entities.player", "Player::Create: Possible hacking-attempt: Account {} tried creating a character named '{}' with an invalid character class ({}) - refusing to do so (wrong DBC-files?)",
+        TC_LOG_ERROR("entities.player", "Player::Create: Possible hacking-attempt: Account %u tried creating a character named '%s' with an invalid character class (%u) - refusing to do so (wrong DBC-files?)",
                 GetSession()->GetAccountId(), m_name.c_str(), createInfo->Class);
         return false;
     }
@@ -522,7 +534,7 @@ bool Player::Create(uint32 guidlow, CharacterCreateInfo* createInfo)
 
     if (!IsValidGender(createInfo->Gender))
     {
-        TC_LOG_ERROR("entities.player", "Player::Create: Possible hacking-attempt: Account {} tried creating a character named '{}' with an invalid gender ({}) - refusing to do so",
+        TC_LOG_ERROR("entities.player", "Player::Create: Possible hacking-attempt: Account %u tried creating a character named '%s' with an invalid gender (%u) - refusing to do so",
                 GetSession()->GetAccountId(), m_name.c_str(), createInfo->Gender);
         return false;
     }
@@ -758,7 +770,7 @@ bool Player::Create(uint32 guidlow, CharacterCreateInfo* createInfo)
 
 bool Player::StoreNewItemInBestSlots(uint32 titem_id, uint32 titem_amount)
 {
-    TC_LOG_DEBUG("entities.player.items", "STORAGE: Creating initial item, itemId = {}, count = {}", titem_id, titem_amount);
+    TC_LOG_DEBUG("entities.player.items", "STORAGE: Creating initial item, itemId = %u, count = %u", titem_id, titem_amount);
 
     // attempt equip by one
     while (titem_amount > 0)
@@ -787,7 +799,7 @@ bool Player::StoreNewItemInBestSlots(uint32 titem_id, uint32 titem_amount)
     }
 
     // item can't be added
-    TC_LOG_ERROR("entities.player.items", "STORAGE: Can't equip or store initial item {} for race {} class {}, error msg = {}", titem_id, GetRace(), GetClass(), msg);
+    TC_LOG_ERROR("entities.player.items", "STORAGE: Can't equip or store initial item %u for race %u class %u, error msg = %u", titem_id, GetRace(), GetClass(), msg);
     return false;
 }
 
@@ -1182,9 +1194,9 @@ void Player::Update(uint32 p_time)
     //ASSERT (!m_spellModTakingSpell);
     if (m_spellModTakingSpell)
     {
-        //TC_LOG_FATAL("entities.player", "Player has m_pad {} during update!", m_pad);
+        //TC_LOG_FATAL("entities.player", "Player has m_pad %u during update!", m_pad);
         //if (m_spellModTakingSpell)
-        TC_LOG_FATAL("spells", "Player has m_spellModTakingSpell {} during update!", m_spellModTakingSpell->m_spellInfo->Id);
+        TC_LOG_FATAL("spells", "Player has m_spellModTakingSpell %u during update!", m_spellModTakingSpell->m_spellInfo->Id);
         m_spellModTakingSpell = nullptr;
     }
 
@@ -1317,7 +1329,7 @@ void Player::Update(uint32 p_time)
 
     if (HasFlag(PLAYER_FIELD_PLAYER_FLAGS, PLAYER_FLAGS_RESTING))
     {
-        if (roll_chance(3) && _restTime > 0)      // freeze update
+        if (roll_chance_i(3) && _restTime > 0)      // freeze update
         {
             time_t currTime = GameTime::GetGameTime();
             time_t timeDiff = currTime - _restTime;
@@ -1351,9 +1363,13 @@ void Player::Update(uint32 p_time)
     Position pos = GetPosition();
     bool isInSanctuarySquare = pos.GetPositionZ() > 120.0f && pos.GetPositionZ() < 165.0f && pos.GetPositionX() < -140.0f && pos.GetPositionX() > -326.0f && pos.GetPositionY() < -5264.0f && pos.GetPositionY() > -5461.0f;
     bool isInOrdosSquare     = pos.GetPositionZ() > 120.0f && pos.GetPositionZ() < 165.0f && pos.GetPositionX() < -25.0f  && pos.GetPositionX() > -99.0f  && pos.GetPositionY() < -5351.0f && pos.GetPositionY() > -5449.0f;
-    bool isInCheckLocation   = GetAreaId() == 6823 && (isInSanctuarySquare || isInOrdosSquare);
-    bool hasLegendaryCloack  = HasItemCount(102245) || HasItemCount(102246) || HasItemCount(102247) || HasItemCount(102248) || HasItemCount(102249) || HasItemCount(102250);
-    if (isInCheckLocation && !HasAchieved(7536) && !hasLegendaryCloack && GetSession()->GetSecurity() < SEC_GAMEMASTER)
+    // #72 perf (MoP-only check, no AC counterpart): the coordinate boxes first, then the area id, and the six
+    // HasItemCount() inventory scans only inside the check location. Same result as before; it used to run the area
+    // lookup and all six scans for every player on every map tick (Player::HasItemCount 2.1% of the map thread at
+    // 1000 stress bots, state/ss2-mop-1000-b17.txt).
+    bool isInCheckLocation   = (isInSanctuarySquare || isInOrdosSquare) && GetAreaId() == 6823;
+    if (isInCheckLocation && !HasAchieved(7536) && GetSession()->GetSecurity() < SEC_GAMEMASTER &&
+        !(HasItemCount(102245) || HasItemCount(102246) || HasItemCount(102247) || HasItemCount(102248) || HasItemCount(102249) || HasItemCount(102250)))
     {
         TeleportTo(870, -649.822f, -4891.033f, 2.05669f, 4.721636f);
         m_Events.KillEventsByGroup(1); // stupid solution =/
@@ -1427,7 +1443,7 @@ void Player::Update(uint32 p_time)
         if (p_time >= m_session->GetMute().Timer)
         {
             m_session->GetMute().Timer = 0;
-            LoginDatabase.PExecute("DELETE FROM mute_active WHERE realmid = '{}' AND account = '{}'", realm.Id.Realm, m_session->GetAccountId());
+            LoginDatabase.PExecute("DELETE FROM mute_active WHERE realmid = '%u' AND account = '%u'", realm.Id.Realm, m_session->GetAccountId());
         }
         else
             m_session->GetMute().Timer -= p_time;
@@ -1440,7 +1456,7 @@ void Player::Update(uint32 p_time)
             // m_nextSave reset in SaveToDB call
             sScriptMgr->OnPlayerSave(this);
             SaveToDB();
-            //TC_LOG_DEBUG("entities.player", "Player '{}' (GUID: {}) saved", GetName().c_str(), GetGUIDLow());
+            //TC_LOG_DEBUG("entities.player", "Player '%s' (GUID: %u) saved", GetName().c_str(), GetGUIDLow());
         }
         else
             m_nextSave -= p_time;
@@ -1537,6 +1553,10 @@ void Player::Update(uint32 p_time)
     sScriptMgr->OnUpdate(this, p_time);
     sScriptMgr->OnPlayerAfterUpdate(this, p_time);
 
+    // #72 perf: this is where the old code put back a phase 169 stripped by UpdateAreaAndZonePhase (which now keeps it
+    // server side); from here on the client-facing phase set includes it again, as it did before
+    m_hidePhase169FromClient = false;
+
     if (!IsPhased(169))
         SetPhased(169, true, true);
 }
@@ -1551,7 +1571,7 @@ void Player::setDeathState(DeathState s)
     {
         if (!cur)
         {
-            TC_LOG_ERROR("entities.player", "setDeathState: attempt to kill a dead player {}({})", GetName().c_str(), GetGUID().GetCounter());
+            TC_LOG_ERROR("entities.player", "setDeathState: attempt to kill a dead player %s(%d)", GetName().c_str(), GetGUID().GetCounter());
             return;
         }
 
@@ -1845,19 +1865,19 @@ bool Player::TeleportTo(uint32 mapid, float x, float y, float z, float orientati
 {
     if (z > 500000.0f || z <= -200000.0f)
     {
-        TC_LOG_ERROR("shitlog", "WorldSession::HandleMoveWorldportAckOpcode z coordinate fucked: {}, map {}, z {}\n", GetSession()->GetPlayerInfo().c_str(), mapid, z);
+        TC_LOG_ERROR("shitlog", "WorldSession::HandleMoveWorldportAckOpcode z coordinate fucked: %s, map %u, z %f\n", GetSession()->GetPlayerInfo().c_str(), mapid, z);
     }
 
     if (!MapManager::IsValidMapCoord(mapid, x, y, z, orientation))
     {
-        TC_LOG_ERROR("maps", "TeleportTo: invalid map ({}) or invalid coordinates (X: {}, Y: {}, Z: {}, O: {}) given when teleporting player (GUID: {}, name: {}, map: {}, X: {}, Y: {}, Z: {}, O: {}).",
+        TC_LOG_ERROR("maps", "TeleportTo: invalid map (%d) or invalid coordinates (X: %f, Y: %f, Z: %f, O: %f) given when teleporting player (GUID: %u, name: %s, map: %d, X: %f, Y: %f, Z: %f, O: %f).",
             mapid, x, y, z, orientation, GetGUID().GetCounter(), GetName().c_str(), GetMapId(), GetPositionX(), GetPositionY(), GetPositionZ(), GetOrientation());
         return false;
     }
 
     if (!GetSession()->HasPermission(rbac::RBAC_PERM_SKIP_CHECK_DISABLE_MAP) && DisableMgr::IsDisabledFor(DISABLE_TYPE_MAP, mapid, this))
     {
-        TC_LOG_ERROR("maps", "Player (GUID: {}, name: {}) tried to enter a forbidden map {}", GetGUID().GetCounter(), GetName().c_str(), mapid);
+        TC_LOG_ERROR("maps", "Player (GUID: %u, name: %s) tried to enter a forbidden map %u", GetGUID().GetCounter(), GetName().c_str(), mapid);
         SendTransferAborted(mapid, TRANSFER_ABORT_MAP_NOT_ALLOWED);
         return false;
     }
@@ -1875,7 +1895,7 @@ bool Player::TeleportTo(uint32 mapid, float x, float y, float z, float orientati
     // client without expansion support
     if (GetSession()->Expansion() < mEntry->Expansion())
     {
-        TC_LOG_DEBUG("maps", "Player {} using client without required expansion tried teleport to non accessible map {}", GetName().c_str(), mapid);
+        TC_LOG_DEBUG("maps", "Player %s using client without required expansion tried teleport to non accessible map %u", GetName().c_str(), mapid);
 
         if (Transport* transport = GetTransport())
         {
@@ -1888,7 +1908,23 @@ bool Player::TeleportTo(uint32 mapid, float x, float y, float z, float orientati
         return false;                                       // normal client can't teleport to this map...
     }
     else
-        TC_LOG_DEBUG("maps", "Player {} is being teleported to map {}", GetName().c_str(), mapid);
+        TC_LOG_DEBUG("maps", "Player %s is being teleported to map %u", GetName().c_str(), mapid);
+
+    // issue #101: do this here, in case the teleport failed in the checks above. A teleport that is
+    // not part of a taxi flight must end the flight cleanly; the cross-map taxi hop passes
+    // TELE_TO_NOT_LEAVE_TAXI so the flight generator keeps its state and resumes on the new map.
+    if (!(options & TELE_TO_NOT_LEAVE_TAXI) && IsInFlight())
+    {
+        GetMotionMaster()->MovementExpired();
+        CleanupAfterTaxiFlight();
+    }
+    // #960: a route left behind by a flight that already ended without CleanupAfterTaxiFlight (this core's
+    // FlightPathMovementGenerator::DoFinalize keeps m_taxi for the next leg, unlike AC's DoFinalize which clears it,
+    // AC WaypointMovementGenerator.cpp:670; MotionMaster::Clear before a bot's random teleport, Unit::RemoveFromWorld
+    // at a far teleport) would otherwise ride along to the new place and be saved there. AC never has a route without
+    // a flight, so it is dropped here too.
+    else if (!(options & TELE_TO_NOT_LEAVE_TAXI) && !m_taxi.empty())
+        m_taxi.ClearTaxiDestinations();
 
     if (m_vehicle)
         ExitVehicle();
@@ -2251,7 +2287,7 @@ void Player::RemoveFromWorld()
     {
         if (WorldObject* viewpoint = GetViewpoint())
         {
-            TC_LOG_ERROR("entities.player", "Player {} has viewpoint {} {} when removed from world",
+            TC_LOG_ERROR("entities.player", "Player %s has viewpoint %u %u when removed from world",
                 GetName().c_str(), viewpoint->GetEntry(), viewpoint->GetTypeId());
             SetViewpoint(viewpoint, false);
         }
@@ -2613,8 +2649,12 @@ Creature* Player::GetNPCIfCanInteractWith(ObjectGuid guid, uint32 npcflagmask)
     if (FactionTemplateEntry const* factionTemplate = sFactionTemplateStore.LookupEntry(creature->GetFaction()))
         if (factionTemplate->faction)
             if (FactionEntry const* faction = sFactionStore.LookupEntry(factionTemplate->faction))
-                if (faction->reputationListID >= 0 && GetReputationMgr().GetRank(faction) <= REP_UNFRIENDLY)
+            {
+                // A forced reaction (SPELL_AURA_FORCE_REACTION, a disguise) overrules the standing, as it does in IsHostileTo and on the client
+                ReputationRank const* forcedRank = GetReputationMgr().GetForcedRankIfAny(factionTemplate);
+                if (faction->reputationListID >= 0 && (forcedRank ? *forcedRank : GetReputationMgr().GetRank(faction)) <= REP_UNFRIENDLY)
                     return nullptr;
+            }
 
     // not too far
     if (!creature->IsWithinDistInMap(this, npcflagmask & UNIT_NPC_FLAG_WILDPET_CAPTURABLE ? PETBATTLE_INTERACTION_DIST : (creature->GetEntry() == 60166 || creature->GetEntry() == 60167) ? 9.6f : INTERACTION_DISTANCE))
@@ -2664,8 +2704,12 @@ Creature* Player::GetNPCIfCanInteractWithFlag2(ObjectGuid guid, uint32 npcflagma
     if (FactionTemplateEntry const* factionTemplate = sFactionTemplateStore.LookupEntry(creature->GetFaction()))
     if (factionTemplate->faction)
     if (FactionEntry const* faction = sFactionStore.LookupEntry(factionTemplate->faction))
-    if (faction->reputationListID >= 0 && GetReputationMgr().GetRank(faction) <= REP_UNFRIENDLY)
-        return nullptr;
+    {
+        // A forced reaction (SPELL_AURA_FORCE_REACTION, a disguise) overrules the standing, as it does in IsHostileTo and on the client
+        ReputationRank const* forcedRank = GetReputationMgr().GetForcedRankIfAny(factionTemplate);
+        if (faction->reputationListID >= 0 && (forcedRank ? *forcedRank : GetReputationMgr().GetRank(faction)) <= REP_UNFRIENDLY)
+            return nullptr;
+    }
 
     // not too far
     if (!creature->IsWithinDistInMap(this, INTERACTION_DISTANCE))
@@ -3269,9 +3313,10 @@ void Player::InitStatsForLevel(bool reapplyMods)
     // Init data for form but skip reapply item mods for form
     InitDataForForm(reapplyMods);
 
-    // save new stats
+    // save new stats (the alternate power maximum is owned by SPELL_AURA_ENABLE_ALT_POWER, see UpdateMaxPower)
     for (uint8 i = POWER_MANA; i < MAX_POWERS; ++i)
-        SetMaxPower(Powers(i), GetCreatePowers(Powers(i)));
+        if (i != POWER_ALTERNATE_POWER)
+            SetMaxPower(Powers(i), GetCreatePowers(Powers(i)));
 
     SetMaxHealth(basehp);                     // stamina bonus will applied later
 
@@ -3484,12 +3529,12 @@ bool Player::AddTalent(uint32 spellId, uint8 spec, bool learning)
         // do character spell book cleanup (all characters)
         if (!IsInWorld() && !learning)                       // spell load case
         {
-            TC_LOG_ERROR("spells", "Player::AddTalent: Non-existed in SpellStore spell #{} request, deleting for all characters in `character_spell`.", spellId);
+            TC_LOG_ERROR("spells", "Player::AddTalent: Non-existed in SpellStore spell #%u request, deleting for all characters in `character_spell`.", spellId);
 
             DeleteSpellFromAllPlayers(spellId);
         }
         else
-            TC_LOG_ERROR("spells", "Player::AddTalent: Non-existed in SpellStore spell #{} request.", spellId);
+            TC_LOG_ERROR("spells", "Player::AddTalent: Non-existed in SpellStore spell #%u request.", spellId);
 
         return false;
     }
@@ -3499,12 +3544,12 @@ bool Player::AddTalent(uint32 spellId, uint8 spec, bool learning)
         // do character spell book cleanup (all characters)
         if (!IsInWorld() && !learning)                       // spell load case
         {
-            TC_LOG_ERROR("spells", "Player::AddTalent: Broken spell #{} learning not allowed, deleting for all characters in `character_talent`.", spellId);
+            TC_LOG_ERROR("spells", "Player::AddTalent: Broken spell #%u learning not allowed, deleting for all characters in `character_talent`.", spellId);
 
             DeleteSpellFromAllPlayers(spellId);
         }
         else
-            TC_LOG_ERROR("spells", "Player::AddTalent: Broken spell #{} learning not allowed.", spellId);
+            TC_LOG_ERROR("spells", "Player::AddTalent: Broken spell #%u learning not allowed.", spellId);
 
         return false;
     }
@@ -3537,12 +3582,12 @@ bool Player::AddSpell(uint32 spellId, bool active, bool learning, bool dependent
         // do character spell book cleanup (all characters)
         if (!IsInWorld() && !learning)                       // spell load case
         {
-            TC_LOG_ERROR("spells", "Player::AddSpell: Non-existed in SpellStore spell #{} request, deleting for all characters in `character_spell`.", spellId);
+            TC_LOG_ERROR("spells", "Player::AddSpell: Non-existed in SpellStore spell #%u request, deleting for all characters in `character_spell`.", spellId);
 
             DeleteSpellFromAllPlayers(spellId);
         }
         else
-            TC_LOG_ERROR("spells", "Player::AddSpell: Non-existed in SpellStore spell #{} request.", spellId);
+            TC_LOG_ERROR("spells", "Player::AddSpell: Non-existed in SpellStore spell #%u request.", spellId);
 
         return false;
     }
@@ -3552,12 +3597,12 @@ bool Player::AddSpell(uint32 spellId, bool active, bool learning, bool dependent
         // do character spell book cleanup (all characters)
         if (!IsInWorld() && !learning)                       // spell load case
         {
-            TC_LOG_ERROR("spells", "Player::AddSpell: Broken spell #{} learning not allowed, deleting for all characters in `character_spell`.", spellId);
+            TC_LOG_ERROR("spells", "Player::AddSpell: Broken spell #%u learning not allowed, deleting for all characters in `character_spell`.", spellId);
 
             DeleteSpellFromAllPlayers(spellId);
         }
         else
-            TC_LOG_ERROR("spells", "Player::AddSpell: Broken spell #{} learning not allowed.", spellId);
+            TC_LOG_ERROR("spells", "Player::AddSpell: Broken spell #%u learning not allowed.", spellId);
 
         return false;
     }
@@ -4935,10 +4980,6 @@ void Player::DeleteFromDB(ObjectGuid playerguid, uint32 accountId, bool updateRe
             stmt->setUInt32(0, guid);
             trans->Append(stmt);
 
-            stmt = CharacterDatabase.GetPreparedStatement(CHAR_DEL_CHAR_FISHINGSTEPS);
-            stmt->setUInt32(0, guid);
-            trans->Append(stmt);
-
             stmt = CharacterDatabase.GetPreparedStatement(CHAR_DEL_PLAYER_CURRENCY);
             stmt->setUInt32(0, guid);
             trans->Append(stmt);
@@ -4967,7 +5008,7 @@ void Player::DeleteFromDB(ObjectGuid playerguid, uint32 accountId, bool updateRe
             break;
         }
         default:
-            TC_LOG_ERROR("entities.player", "Player::DeleteFromDB: Unsupported delete method: {}.", charDelete_method);
+            TC_LOG_ERROR("entities.player", "Player::DeleteFromDB: Unsupported delete method: %u.", charDelete_method);
             return;
     }
 
@@ -4975,6 +5016,12 @@ void Player::DeleteFromDB(ObjectGuid playerguid, uint32 accountId, bool updateRe
         sWorld->UpdateRealmCharCount(accountId);
 
     sWorld->DeleteCharacterNameData(playerguid);
+
+    if (CharacterCacheEntry const* cache = sCharacterCache->GetCharacterCacheByGuid(playerguid))
+    {
+        std::string const name = cache->Name;
+        sCharacterCache->DeleteCharacterCacheEntry(playerguid, name);
+    }
 }
 
 /**
@@ -5000,19 +5047,19 @@ void Player::DeleteOldCharacters(bool startup)
  */
 void Player::DeleteOldCharacters(uint32 keepDays, bool startup)
 {
-    TC_LOG_INFO("entities.player", "Player::DeleteOldChars: Deleting all characters which have been deleted {} days before...", keepDays);
+    TC_LOG_INFO("entities.player", "Player::DeleteOldChars: Deleting all characters which have been deleted %u days before...", keepDays);
     CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_SEL_CHAR_OLD_CHARS);
     stmt->setUInt32(0, uint32(time(NULL) - time_t(keepDays * DAY)));
 
     // special for deleted items
-    CharacterDatabase.PQuery("DELETE FROM item_deleted WHERE delete_date IS NOT NULL AND delete_date < '{}'", uint32(time(NULL) - time_t(sWorld->getIntConfig(CONFIG_DELETING_ITEM_KEEP_DAYS) * DAY)));
+    CharacterDatabase.PQuery("DELETE FROM item_deleted WHERE delete_date IS NOT NULL AND delete_date < '%u'", uint32(time(NULL) - time_t(sWorld->getIntConfig(CONFIG_DELETING_ITEM_KEEP_DAYS) * DAY)));
 
     if (startup)
     {
         PreparedQueryResult result = CharacterDatabase.Query(stmt);
         if (result)
         {
-            TC_LOG_DEBUG("entities.player", "Player::DeleteOldChars: Found " "{}" " character(s) to delete", result->GetRowCount());
+            TC_LOG_DEBUG("entities.player", "Player::DeleteOldChars: Found " UI64FMTD " character(s) to delete", result->GetRowCount());
             do
             {
                 Field* fields = result->Fetch();
@@ -5026,7 +5073,7 @@ void Player::DeleteOldCharacters(uint32 keepDays, bool startup)
         PreparedQueryResult resultItems = CharacterDatabase.Query(stmt);
         if (resultItems)
         {
-            TC_LOG_DEBUG("entities.player", "Player::DeleteOldChars: Found " "{}" " character(s) to delete", resultItems->GetRowCount());
+            TC_LOG_DEBUG("entities.player", "Player::DeleteOldChars: Found " UI64FMTD " character(s) to delete", resultItems->GetRowCount());
             do
             {
                 Field* fields = resultItems->Fetch();
@@ -5080,7 +5127,7 @@ void Player::BuildPlayerRepop()
     WorldLocation corpseLocation = GetCorpseLocation();
     if (corpseLocation.GetMapId() == GetMapId())
     {
-        TC_LOG_ERROR("entities.player", "BuildPlayerRepop: player {}({}) already has a corpse", GetName().c_str(), GetGUID().GetCounter());
+        TC_LOG_ERROR("entities.player", "BuildPlayerRepop: player %s(%d) already has a corpse", GetName().c_str(), GetGUID().GetCounter());
         return;
     }
 
@@ -5088,7 +5135,7 @@ void Player::BuildPlayerRepop()
     Corpse* corpse = CreateCorpse();
     if (!corpse)
     {
-        TC_LOG_ERROR("entities.player", "Error creating corpse for Player {} [{}]", GetName().c_str(), GetGUID().GetCounter());
+        TC_LOG_ERROR("entities.player", "Error creating corpse for Player %s [%u]", GetName().c_str(), GetGUID().GetCounter());
         return;
     }
     GetMap()->AddToMap(corpse);
@@ -5116,8 +5163,6 @@ void Player::BuildPlayerRepop()
 
     // set and clear other
     SetAnimTier(AnimTier::Ground);
-
-    sScriptMgr->OnPlayerRepop(this);
 }
 
 void Player::ResurrectPlayer(float restore_percent, bool applySickness)
@@ -5470,7 +5515,7 @@ uint32 Player::DurabilityRepair(uint16 pos, bool cost, float discountMod, bool g
             DurabilityCostsEntry const* dcost = sDurabilityCostsStore.LookupEntry(ditemProto->ItemLevel);
             if (!dcost)
             {
-                TC_LOG_ERROR("entities.player.items", "RepairDurability: Wrong item lvl {}", ditemProto->ItemLevel);
+                TC_LOG_ERROR("entities.player.items", "RepairDurability: Wrong item lvl %u", ditemProto->ItemLevel);
                 return TotalCost;
             }
 
@@ -5478,7 +5523,7 @@ uint32 Player::DurabilityRepair(uint16 pos, bool cost, float discountMod, bool g
             DurabilityQualityEntry const* dQualitymodEntry = sDurabilityQualityStore.LookupEntry(dQualitymodEntryId);
             if (!dQualitymodEntry)
             {
-                TC_LOG_ERROR("entities.player.items", "RepairDurability: Wrong dQualityModEntry {}", dQualitymodEntryId);
+                TC_LOG_ERROR("entities.player.items", "RepairDurability: Wrong dQualityModEntry %u", dQualitymodEntryId);
                 return TotalCost;
             }
 
@@ -5616,11 +5661,16 @@ void Player::CleanupChannels()
         if (ChannelMgr* cMgr = ChannelMgr::forTeam(GetTeam()))
             cMgr->LeftChannel(ch->GetName());               // deleted channel if empty
     }
-    TC_LOG_DEBUG("chat.system", "Player {}: channels cleaned up!", GetName().c_str());
+    TC_LOG_DEBUG("chat.system", "Player %s: channels cleaned up!", GetName().c_str());
 }
 
 void Player::UpdateLocalChannels(uint32 newZone)
 {
+    // AC Entities/Player/PlayerUpdates.cpp:509-511 ("pussywizard: mutex needed"): zone changes run on the map-update
+    // threads, and the ChannelMgr / Channel member lists are shared by every map (MapUpdate.Threads > 1).
+    static std::mutex channelsLock;
+    std::lock_guard<std::mutex> guard(channelsLock);
+
     if (GetSession()->PlayerLoading() && !IsBeingTeleportedFar())
         return;                                              // The client handles it automatically after loading, but not after teleporting
 
@@ -6005,7 +6055,7 @@ inline int SkillGainChance(uint32 SkillValue, uint32 GrayLevel, uint32 GreenLeve
 
 bool Player::UpdateCraftSkill(uint32 spellid)
 {
-    TC_LOG_DEBUG("entities.player.skills", "UpdateCraftSkill spellid {}", spellid);
+    TC_LOG_DEBUG("entities.player.skills", "UpdateCraftSkill spellid %d", spellid);
 
     SkillLineAbilityMapBounds bounds = sSpellMgr->GetSkillLineAbilityMapBounds(spellid);
 
@@ -6040,26 +6090,9 @@ bool Player::UpdateCraftSkill(uint32 spellid)
 
 bool Player::UpdateGatherSkill(uint32 skillId, uint32 skillValue, uint32 redLevel, uint32 multiplicator, WorldObject const* lootObject)
 {
-    TC_LOG_DEBUG("entities.player.skills", "UpdateGatherSkill(SkillId {} SkillLevel {} RedLevel {})", skillId, skillValue, redLevel);
+    TC_LOG_DEBUG("entities.player.skills", "UpdateGatherSkill(SkillId %d SkillLevel %d RedLevel %d)", skillId, skillValue, redLevel);
 
     uint32 gathering_skill_gain = sWorld->getIntConfig(CONFIG_SKILL_GAIN_GATHERING);
-
-    uint32 baseSkillLevelStep = 30;
-    uint32 yellow = redLevel + baseSkillLevelStep;
-    uint32 green = yellow + baseSkillLevelStep;
-    uint32 gray = green + baseSkillLevelStep;
-
-    if (WorldObject const* object = lootObject)
-    {
-        if (GameObject const* gobject = object->ToGameObject())
-        {
-            if (gobject->GetGOInfo()->gatheringNode.trivialSkillLow)
-                yellow = gobject->GetGOInfo()->gatheringNode.trivialSkillLow;
-            if (gobject->GetGOInfo()->gatheringNode.trivialSkillHigh)
-                gray = gobject->GetGOInfo()->gatheringNode.trivialSkillHigh;
-            green = (yellow + gray) / 2;
-        }
-    }
 
     // For skinning and Mining chance decrease with level. 1-74 - no decrease, 75-149 - 2 times, 225-299 - 8 times
     switch (skillId)
@@ -6067,44 +6100,52 @@ bool Player::UpdateGatherSkill(uint32 skillId, uint32 skillValue, uint32 redLeve
         case SKILL_HERBALISM:
         case SKILL_MINING:
         {
-            if (WorldObject const* object = lootObject)
+            uint32 gray = redLevel + 100;
+            uint32 green = redLevel + 50;
+            uint32 yellow = redLevel + 25;
+            ASSERT(lootObject);
+            if (!redLevel)
             {
-                if (GameObject const* gobject = object->ToGameObject())
+                if (GameObject const* gobject = lootObject->ToGameObject())
                 {
-                    GameObjectTemplate const* info = gobject->GetGOInfo();
-                    if (info->gatheringNode.xpDifficulty && info->gatheringNode.xpDifficulty < 10)
-                        if (QuestXPEntry const* questXp = sQuestXPStore.LookupEntry(GetLevel()))
-                            if (uint32 xp = Quest::RoundXPValue(questXp->Difficulty[info->gatheringNode.xpDifficulty]))
-                                GiveXP(xp, nullptr);
+                    if (gobject->GetGOInfo()->chest.xpLevel < 85)   // Copper, Silverleaf, Peacebloom
+                    {
+                        gray = gobject->GetGOInfo()->chest.trivialSkillHigh;
+                        yellow = gobject->GetGOInfo()->chest.trivialSkillLow;
+                        green = (gray - yellow) / 2;
+                    }
+                    else                                            // Pandaria
+                    {
+                        green = gobject->GetGOInfo()->chest.trivialSkillHigh;
+                        yellow = gobject->GetGOInfo()->chest.trivialSkillLow;
+                        int32 diff = int32(green) - int32(yellow);
+                        gray = green + diff;
+                    }
                 }
             }
-            int32 chance = SkillGainChance(skillValue, gray, green, yellow) * multiplicator;
-            if (skillId == SKILL_MINING && sWorld->getIntConfig(CONFIG_SKILL_CHANCE_MINING_STEPS) != 0)
-                chance >>= (skillValue / sWorld->getIntConfig(CONFIG_SKILL_CHANCE_MINING_STEPS));
-            return UpdateSkillPro(skillId, chance, gathering_skill_gain);
+            if (GameObject const* gobject = lootObject->ToGameObject())
+            {
+                uint32 gain = Trinity::XP::BaseGain(GetLevel(), gobject->GetGOInfo()->chest.xpLevel, sDBCManager.GetContentLevelsForMapAndZone(GetMapId(), GetZoneId()));
+                gain *= sWorld->getRate(RATE_XP_GATHER);
+                gain += GetXPRestBonus(gain);
+
+                int32 diff = gobject->GetGOInfo()->chest.xpLevel - GetLevel();
+                gain = diff > int32(sWorld->getIntConfig(CONFIG_XP_GATHER_LEVEL_DIFFERENCE)) ? 0 : gain;
+                GiveXP(gain, nullptr);
+            }
+            return UpdateSkillPro(skillId, SkillGainChance(skillValue, gray, green, yellow) * multiplicator, gathering_skill_gain);
         }
+        case SKILL_LOCKPICKING:
         case SKILL_JEWELCRAFTING:
         case SKILL_INSCRIPTION:
-            return UpdateSkillPro(skillId, SkillGainChance(skillValue, redLevel + 100, redLevel + 50, redLevel + 25) * multiplicator, gathering_skill_gain);
+            return UpdateSkillPro(skillId, SkillGainChance(skillValue, redLevel+100, redLevel+50, redLevel+25)*multiplicator, gathering_skill_gain);
         case SKILL_SKINNING:
             if (sWorld->getIntConfig(CONFIG_SKILL_CHANCE_SKINNING_STEPS) == 0)
-                return UpdateSkillPro(skillId, SkillGainChance(skillValue, gray, green, yellow)*multiplicator, gathering_skill_gain);
+                return UpdateSkillPro(skillId, SkillGainChance(skillValue, redLevel+100, redLevel+50, redLevel+25)*multiplicator, gathering_skill_gain);
             else
-                return UpdateSkillPro(skillId, (SkillGainChance(skillValue, gray, green, yellow)*multiplicator) >> (skillValue/sWorld->getIntConfig(CONFIG_SKILL_CHANCE_SKINNING_STEPS)), gathering_skill_gain);
+                return UpdateSkillPro(skillId, (SkillGainChance(skillValue, redLevel+100, redLevel+50, redLevel+25)*multiplicator) >> (skillValue/sWorld->getIntConfig(CONFIG_SKILL_CHANCE_SKINNING_STEPS)), gathering_skill_gain);
     }
     return false;
-}
-
-static uint8 GetFishingStepsNeededToLevelUp(uint32 SkillValue)
-{
-    // These formulas are guessed to be as close as possible to how the skill difficulty curve for fishing was on Retail.
-    if (SkillValue < 75)
-        return 1;
-
-    if (SkillValue <= 300)
-        return SkillValue / 44;
-
-    return SkillValue / 31;
 }
 
 bool Player::UpdateFishingSkill()
@@ -6112,24 +6153,12 @@ bool Player::UpdateFishingSkill()
     TC_LOG_DEBUG("entities.player.skills", "UpdateFishingSkill");
 
     uint32 SkillValue = GetPureSkillValue(SKILL_FISHING);
-    if (!SkillValue || !HasSkill(SKILL_FISHING))
-        return false;
 
-    if (SkillValue >= GetMaxSkillValue(SKILL_FISHING))
-        return false;
+    int32 chance = SkillValue < 75 ? 100 : 10000 / (SkillValue + 25);
 
-    uint8 stepsNeededToLevelUp = GetFishingStepsNeededToLevelUp(SkillValue);
-    ++m_fishingSteps;
+    uint32 gathering_skill_gain = sWorld->getIntConfig(CONFIG_SKILL_GAIN_GATHERING);
 
-    if (m_fishingSteps >= stepsNeededToLevelUp)
-    {
-        m_fishingSteps = 0;
-
-        uint32 gathering_skill_gain = sWorld->getIntConfig(CONFIG_SKILL_GAIN_GATHERING);
-        return UpdateSkillPro(SKILL_FISHING, 100*10, gathering_skill_gain);
-    }
-
-    return false;
+    return UpdateSkillPro(SKILL_FISHING, chance*10, gathering_skill_gain);
 }
 
 bool Player::UpdateSkillPro(uint16 skillId, int32 chance, uint32 step)
@@ -6140,13 +6169,13 @@ bool Player::UpdateSkillPro(uint16 skillId, int32 chance, uint32 step)
     static uint32 bonusSkillLevels[] = { 75, 150, 225, 300, 375, 450, 525, 600 };
     static const size_t bonusSkillLevelsSize = sizeof(bonusSkillLevels) / sizeof(uint32);
 
-    TC_LOG_DEBUG("entities.player.skills", "UpdateSkillPro(SkillId {}, Chance {}%)", skillId, chance / 10.0f);
+    TC_LOG_DEBUG("entities.player.skills", "UpdateSkillPro(SkillId %d, Chance %3.1f%%)", skillId, chance / 10.0f);
     if (!skillId)
         return false;
 
     if (chance <= 0)                                         // speedup in 0 chance case
     {
-        TC_LOG_DEBUG("entities.player.skills", "Player::UpdateSkillPro Chance={}% missed", chance / 10.0f);
+        TC_LOG_DEBUG("entities.player.skills", "Player::UpdateSkillPro Chance=%3.1f%% missed", chance / 10.0f);
         return false;
     }
 
@@ -6167,7 +6196,7 @@ bool Player::UpdateSkillPro(uint16 skillId, int32 chance, uint32 step)
 
     if (irand(1, 1000) > chance)
     {
-        TC_LOG_DEBUG("entities.player.skills", "Player::UpdateSkillPro Chance={}% missed", chance / 10.0f);
+        TC_LOG_DEBUG("entities.player.skills", "Player::UpdateSkillPro Chance=%3.1f%% missed", chance / 10.0f);
         return false;
     }
 
@@ -6191,7 +6220,7 @@ bool Player::UpdateSkillPro(uint16 skillId, int32 chance, uint32 step)
 
     UpdateSkillEnchantments(skillId, value, new_value);
     UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_REACH_SKILL_LEVEL, skillId);
-    TC_LOG_DEBUG("entities.player.skills", "Player::UpdateSkillPro Chance={}% taken", chance / 10.0f);
+    TC_LOG_DEBUG("entities.player.skills", "Player::UpdateSkillPro Chance=%3.1f%% taken", chance / 10.0f);
     if (skillId == SKILL_ARCHAEOLOGY)
     {
         UpdateResearchDigsites();
@@ -6241,9 +6270,11 @@ void Player::UpdateSkillsForLevel()
             if (!IsWeaponSkill(entry->SkillID))
             {
                 uint16 max = GetUInt16Value(PLAYER_FIELD_SKILL + SKILL_MAX_RANK_OFFSET + field, offset);
+
+                /// update only level dependent max skill values
                 if (max != 1)
                 {
-                    SetUInt16Value(PLAYER_FIELD_SKILL + SKILL_RANK_OFFSET + field, offset, maxSkill);
+                    SetUInt16Value(PLAYER_FIELD_SKILL + SKILL_MAX_RANK_OFFSET + field, offset, maxSkill);
                     SetUInt16Value(PLAYER_FIELD_SKILL + SKILL_MAX_RANK_OFFSET + field, offset, maxSkill);
                     if (itr->second.uState != SKILL_NEW)
                         itr->second.uState = SKILL_CHANGED;
@@ -6375,7 +6406,7 @@ void Player::SetSkill(uint16 id, uint16 step, uint16 newVal, uint16 maxVal)
                 SkillLineEntry const* skillEntry = sSkillLineStore.LookupEntry(id);
                 if (!skillEntry)
                 {
-                    TC_LOG_ERROR("misc", "Skill not found in SkillLineStore: skill #{}", id);
+                    TC_LOG_ERROR("misc", "Skill not found in SkillLineStore: skill #%u", id);
                     return;
                 }
 
@@ -6643,20 +6674,20 @@ void Player::SendActionButtons(uint32 state) const
 
     data << uint8(state);
     GetSession()->SendPacket(&data);
-    TC_LOG_INFO("network", "Action Buttons for '{}' spec '{}' Sent", GetGUID().GetCounter(), GetActiveSpec());
+    TC_LOG_INFO("network", "Action Buttons for '%u' spec '%u' Sent", GetGUID().GetCounter(), GetActiveSpec());
 }
 
 bool Player::IsActionButtonDataValid(uint8 button, uint32 action, uint8 type)
 {
     if (button >= MAX_ACTION_BUTTONS)
     {
-        TC_LOG_ERROR("entities.player", "Action {} not added into button {} for player {} (GUID: {}): button must be < {}", action, button, GetName().c_str(), GetGUID().GetCounter(), MAX_ACTION_BUTTONS );
+        TC_LOG_ERROR("entities.player", "Action %u not added into button %u for player %s (GUID: %u): button must be < %u", action, button, GetName().c_str(), GetGUID().GetCounter(), MAX_ACTION_BUTTONS );
         return false;
     }
 
     if (action >= MAX_ACTION_BUTTON_ACTION_VALUE)
     {
-        TC_LOG_ERROR("entities.player", "Action {} not added into button {} for player {} (GUID: {}): action must be < {}", action, button, GetName().c_str(), GetGUID().GetCounter(), MAX_ACTION_BUTTON_ACTION_VALUE);
+        TC_LOG_ERROR("entities.player", "Action %u not added into button %u for player %s (GUID: %u): action must be < %u", action, button, GetName().c_str(), GetGUID().GetCounter(), MAX_ACTION_BUTTON_ACTION_VALUE);
         return false;
     }
 
@@ -6665,20 +6696,20 @@ bool Player::IsActionButtonDataValid(uint8 button, uint32 action, uint8 type)
         case ACTION_BUTTON_SPELL:
             if (!sSpellMgr->GetSpellInfo(action))
             {
-                TC_LOG_ERROR("entities.player", "Spell action {} not added into button {} for player {} (GUID: {}): spell not exist", action, button, GetName().c_str(), GetGUID().GetCounter());
+                TC_LOG_ERROR("entities.player", "Spell action %u not added into button %u for player %s (GUID: %u): spell not exist", action, button, GetName().c_str(), GetGUID().GetCounter());
                 return false;
             }
 
             if (!HasSpell(action))
             {
-                TC_LOG_ERROR("entities.player", "Spell action {} not added into button {} for player {} (GUID: {}): player don't known this spell", action, button, GetName().c_str(), GetGUID().GetCounter());
+                TC_LOG_ERROR("entities.player", "Spell action %u not added into button %u for player %s (GUID: %u): player don't known this spell", action, button, GetName().c_str(), GetGUID().GetCounter());
                 return false;
             }
             break;
         case ACTION_BUTTON_ITEM:
             if (!sObjectMgr->GetItemTemplate(action))
             {
-                TC_LOG_ERROR("entities.player", "Item action {} not added into button {} for player {} (GUID: {}): item not exist", action, button, GetName().c_str(), GetGUID().GetCounter());
+                TC_LOG_ERROR("entities.player", "Item action %u not added into button %u for player %s (GUID: %u): item not exist", action, button, GetName().c_str(), GetGUID().GetCounter());
                 return false;
             }
             break;
@@ -6689,7 +6720,7 @@ bool Player::IsActionButtonDataValid(uint8 button, uint32 action, uint8 type)
         case ACTION_BUTTON_DROPDOWN:
             break;
         default:
-            TC_LOG_ERROR("entities.player", "Unknown action type {}", type);
+            TC_LOG_ERROR("entities.player", "Unknown action type %u", type);
             return false;                                          // other cases not checked at this moment
     }
 
@@ -6707,7 +6738,7 @@ ActionButton* Player::AddActionButton(uint8 button, uint32 action, uint8 type)
     // set data and update to CHANGED if not NEW
     ab.SetActionAndType(action, ActionButtonType(type));
 
-    TC_LOG_DEBUG("entities.player", "Player '{}' Added Action '{}' (type {}) to Button '{}'", GetGUID().GetCounter(), action, type, button);
+    TC_LOG_DEBUG("entities.player", "Player '%u' Added Action '%u' (type %u) to Button '%u'", GetGUID().GetCounter(), action, type, button);
     return &ab;
 }
 
@@ -6722,7 +6753,7 @@ void Player::RemoveActionButton(uint8 button)
     else
         buttonItr->second.uState = ACTIONBUTTON_DELETED;    // saved, will deleted at next save
 
-    TC_LOG_DEBUG("entities.player", "Action Button '{}' Removed from Player '{}'", button, GetGUID().GetCounter());
+    TC_LOG_DEBUG("entities.player", "Action Button '%u' Removed from Player '%u'", button, GetGUID().GetCounter());
 }
 
 ActionButton const* Player::GetActionButton(uint8 button)
@@ -6845,7 +6876,7 @@ void Player::CheckAreaExploreAndOutdoor()
     AreaTableEntry const* areaEntry = sAreaTableStore.LookupEntry(areaId);
     if (!areaEntry)
     {
-        TC_LOG_ERROR("entities.player", "Player '{}' (" "{}" ") discovered unknown area (x: {} y: {} z: {} map: {})",
+        TC_LOG_ERROR("entities.player", "Player '%s' (" UI64FMTD ") discovered unknown area (x: %f y: %f z: %f map: %u)",
             GetName().c_str(), GetGUID().GetRawValue(), GetPositionX(), GetPositionY(), GetPositionZ(), GetMapId());
         return;
     }
@@ -6879,7 +6910,7 @@ void Player::CheckAreaExploreAndOutdoor()
 
     if (offset >= PLAYER_EXPLORED_ZONES_SIZE)
     {
-        TC_LOG_ERROR("entities.player", "Player::CheckAreaExploreAndOutdoor: Wrong area flag {} in map data for (X: {} Y: {}) point to field PLAYER_EXPLORED_ZONES_1 + {} ( {} must be < {} ).",
+        TC_LOG_ERROR("entities.player", "Player::CheckAreaExploreAndOutdoor: Wrong area flag %u in map data for (X: %f Y: %f) point to field PLAYER_EXPLORED_ZONES_1 + %u ( %u must be < %u ).",
             areaEntry->exploreFlag, GetPositionX(), GetPositionY(), offset, offset, PLAYER_EXPLORED_ZONES_SIZE);
         return;
     }
@@ -6923,7 +6954,7 @@ void Player::CheckAreaExploreAndOutdoor()
                 GiveXP(XP, NULL);
                 SendExplorationExperience(areaId, XP);
             }
-            TC_LOG_INFO("entities.player", "Player {} discovered a new area: {}", GetGUID().GetCounter(), areaId);
+            TC_LOG_INFO("entities.player", "Player %u discovered a new area: %u", GetGUID().GetCounter(), areaId);
         }
     }
 }
@@ -6938,10 +6969,10 @@ uint32 Player::TeamForRace(uint8 race)
             case 7: return ALLIANCE;
             case 42: return PANDAREN_NEUTRAL;
         }
-        TC_LOG_ERROR("entities.player", "Race ({}) has wrong teamid ({}) in DBC: wrong DBC files?", uint32(race), rEntry->TeamID);
+        TC_LOG_ERROR("entities.player", "Race (%u) has wrong teamid (%u) in DBC: wrong DBC files?", uint32(race), rEntry->TeamID);
     }
     else
-        TC_LOG_ERROR("entities.player", "Race ({}) not found in DBC: wrong DBC files?", uint32(race));
+        TC_LOG_ERROR("entities.player", "Race (%u) not found in DBC: wrong DBC files?", uint32(race));
 
     return ALLIANCE;
 }
@@ -7064,7 +7095,7 @@ void Player::RewardReputation(Unit* victim, float rate)
         FactionEntry const* factionEntry1 = sFactionStore.LookupEntry(Rep->RepFaction1);
         uint32 current_reputation_rank1 = GetReputationMgr().GetRank(factionEntry1);
         if (factionEntry1 && current_reputation_rank1 <= Rep->ReputationMaxCap1)
-            GetReputationMgr().ModifyReputation(factionEntry1, int32(donerep1));
+            GetReputationMgr().ModifyReputation(factionEntry1, donerep1);
     }
 
     if (Rep->RepFaction2 && (!Rep->TeamDependent || team == HORDE))
@@ -7075,7 +7106,7 @@ void Player::RewardReputation(Unit* victim, float rate)
         FactionEntry const* factionEntry2 = sFactionStore.LookupEntry(Rep->RepFaction2);
         uint32 current_reputation_rank2 = GetReputationMgr().GetRank(factionEntry2);
         if (factionEntry2 && current_reputation_rank2 <= Rep->ReputationMaxCap2)
-            GetReputationMgr().ModifyReputation(factionEntry2, int32(donerep2));
+            GetReputationMgr().ModifyReputation(factionEntry2, donerep2);
     }
 }
 
@@ -7123,7 +7154,7 @@ void Player::RewardReputation(Quest const* quest)
         else
             rep = CalculateReputationGain(REPUTATION_SOURCE_QUEST, GetQuestLevel(quest), rep, quest->RewardFactionId[i], noQuestBonus);
 
-        GetReputationMgr().ModifyReputation(factionEntry, int32(rep));
+        GetReputationMgr().ModifyReputation(factionEntry, rep);
     }
 }
 
@@ -7162,7 +7193,7 @@ void Player::RewardReputationOnChampioning(Unit* victim)
     if (auto factionEntry = sFactionStore.LookupEntry(championingFaction))
     {
         float donerep = CalculateReputationGain(REPUTATION_SOURCE_KILL, victim->GetLevel(), rep, championingFaction);
-        GetReputationMgr().ModifyReputation(factionEntry, int32(donerep));
+        GetReputationMgr().ModifyReputation(factionEntry, donerep);
     }
 }
 
@@ -7702,7 +7733,7 @@ void Player::ModifyCurrency(uint32 id, int32 count, bool printLog/* = true*/, bo
         if (count > 0 && !ignoreLimit)
             UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_CURRENCY, id, count);
 
-        TC_LOG_INFO("currency", "Player::ModifyCurrency player: {}, currency: {}, count: {}, totalCount: {}, weekCount: {}, seasonCount: {}", GetGUID().GetCounter(), id, count, newTotalCount, newWeekCount, newSeasonCount);
+        TC_LOG_INFO("currency", "Player::ModifyCurrency player: %u, currency: %u, count: %u, totalCount: %u, weekCount: %u, seasonCount: %u", GetGUID().GetCounter(), id, count, newTotalCount, newWeekCount, newSeasonCount);
 
         if (currency->Category == CURRENCY_CATEGORY_META_CONQUEST)
         {
@@ -7764,7 +7795,7 @@ uint32 Player::GetCurrencyWeekCap(uint32 id, bool usePrecision) const
 
 void Player::ResetCurrencyWeekCap()
 {
-    TC_LOG_INFO("currency", "Player::ResetCurrencyWeekCap player: {}", GetGUID().GetCounter());
+    TC_LOG_INFO("currency", "Player::ResetCurrencyWeekCap player: %u", GetGUID().GetCounter());
 
     for (auto&& itr : _currencyStorage)
     {
@@ -7772,7 +7803,7 @@ void Player::ResetCurrencyWeekCap()
         itr.second.state = PLAYERCURRENCY_CHANGED;
     }
 
-    WorldPacket data(SMSG_RESET_WEEKLY_CURRENCY, 0);
+    WorldPacket data(SMSG_WEEKLY_RESET_CURRENCY, 0);
     SendDirectMessage(&data);
 }
 
@@ -7975,123 +8006,6 @@ void Player::UpdateArea(uint32 newArea)
         SetGroupUpdateFlag(GROUP_UPDATE_FLAG_AREA | GROUP_UPDATE_FLAG_PHASE);
 }
 
-#ifdef VALE_PHASE
-// Vale of Eternal Blossoms restoration support.
-// The marker quest is never offered to players; it is only used as a persistent
-// per-character flag.  The phase itself is kept on the player permanently and
-// is changed only by the Chromie gossip script (or another script), so leaving
-// the zone can never reset it.
-void Player::ApplyValePhase(bool update)
-{
-    uint32 const markerQuest = 900001;
-    bool const destroyed = m_RewardedQuests.find(markerQuest) != m_RewardedQuests.end();
-
-    bool changed = SetPhased(3402, false, !destroyed);
-    changed = SetPhased(3403, false, destroyed) || changed;
-
-    if (!changed)
-        return;
-
-    RebuildTerrainSwaps();
-
-    if (update && IsInWorld())
-    {
-        GetSession()->SendSetPhaseShift(GetPhases(), GetTerrainSwaps(), GetWorldMapSwaps());
-        UpdateObjectVisibility();
-        UpdateValeMusic(true);
-    }
-}
-
-void Player::SetValeDestroyed(bool destroyed)
-{
-    uint32 const markerQuest = 900001;
-
-    if (destroyed)
-    {
-        m_RewardedQuests.insert(markerQuest);
-        m_RewardedQuestsSave[markerQuest] = true;
-    }
-    else
-    {
-        m_RewardedQuests.erase(markerQuest);
-        m_RewardedQuestsSave[markerQuest] = false;
-    }
-
-    PhaseUpdateData phaseUpdateData;
-    phaseUpdateData.AddQuestUpdate(markerQuest);
-    phaseMgr.NotifyConditionChanged(phaseUpdateData);
-
-    // Persist the marker immediately. Without this a crash before logout would
-    // lose the toggle, and the player would log back into the other Vale state.
-    CharacterDatabaseTransaction trans = CharacterDatabaseTransaction(nullptr);
-    _SaveQuestStatus(trans);
-
-    // Apply the phase list directly; it is intentionally not driven by
-    // `phase_area`, which would drop it whenever the player left the zone.
-    ApplyValePhase(true);
-
-    // Re-evaluate the 5.4 sha-outbreak area phase against the new marker state.
-    UpdateAreaAndZonePhase();
-}
-
-void Player::UpdateValeMusic(bool force)
-{
-    if (GetMapId() != 870 || GetZoneId() != 5840)
-    {
-        _valeMusicArea = 0;
-        _valeMusicSound = 0;
-        _valeMusicOriginal = false;
-        return;
-    }
-
-    bool const original = HasPhaseList(3402);
-    uint32 const area = GetAreaId();
-
-    time_t const now = sWorld->GetGameTime();
-    struct tm localTime;
-#ifdef _WIN32
-    localtime_s(&localTime, &now);
-#else
-    localtime_r(&now, &localTime);
-#endif
-    bool const day = localTime.tm_hour >= 6 && localTime.tm_hour < 18;
-
-    uint32 soundId;
-    if (original)
-    {
-        // Pre-5.4 Vale always uses the original "general walk" music, even in
-        // the subzones that 5.4 re-scored with the corrupted tracks.
-        soundId = day ? 29205 : 30638;
-    }
-    else
-    {
-        // 5.4 Vale: only Whitepetal Lake and the Golden Pagoda use corrupted
-        // music; the rest of the zone keeps the general track.
-        switch (area)
-        {
-            case 6036: // The Golden Pagoda (corrupted - worst)
-                soundId = day ? 39683 : 39684;
-                break;
-            case 6034: // Whitepetal Lake (corrupted - moderate)
-                soundId = day ? 39685 : 39686;
-                break;
-            default:
-                soundId = day ? 29205 : 30638;
-                break;
-        }
-    }
-
-    if (!force && area == _valeMusicArea && soundId == _valeMusicSound && original == _valeMusicOriginal)
-        return;
-
-    PlayDirectMusic(soundId, this);
-
-    _valeMusicArea = area;
-    _valeMusicSound = soundId;
-    _valeMusicOriginal = original;
-}
-#endif
-
 void Player::UpdateZone(uint32 newZone, uint32 newArea)
 {
     phaseMgr.AddUpdateFlag(PHASE_UPDATE_FLAG_ZONE_UPDATE);
@@ -8131,12 +8045,6 @@ void Player::UpdateZone(uint32 newZone, uint32 newArea)
         GetMap()->GetOrGenerateZoneDefaultWeather(newZone);
 
     GetMap()->SendZoneDynamicInfo(newZone, this);
-
-#ifdef VALE_PHASE
-    // The zone dynamic music is sent above; immediately re-apply the
-    // phase-specific Vale music so the correct track wins.
-    UpdateValeMusic(true);
-#endif
 
     sScriptMgr->OnPlayerUpdateZone(this, newZone, newArea);
 
@@ -8253,7 +8161,7 @@ void Player::DuelComplete(DuelCompleteType type)
     if (!duel)
         return;
 
-    TC_LOG_DEBUG("entities.unit", "Duel Complete {} {}", GetName().c_str(), duel->opponent->GetName().c_str());
+    TC_LOG_DEBUG("entities.unit", "Duel Complete %s %s", GetName().c_str(), duel->opponent->GetName().c_str());
 
     WorldPacket data(SMSG_DUEL_COMPLETE, 1);
     data.WriteBit(type != DUEL_INTERRUPTED);
@@ -8462,7 +8370,7 @@ void Player::_ApplyItemMods(Item* item, uint8 slot, bool apply)
     if (item->IsBroken())
         return;
 
-    TC_LOG_INFO("entities.player.items", "applying mods for item {} ", item->GetGUID().GetCounter());
+    TC_LOG_INFO("entities.player.items", "applying mods for item %u ", item->GetGUID().GetCounter());
 
     uint8 attacktype = Player::GetAttackBySlot(slot);
 
@@ -8884,6 +8792,10 @@ void Player::_ApplyWeaponDependentAuraMods(Item* item, WeaponAttackType attackTy
     if (AuraEffect* driver = GetAuraEffect(108562, EFFECT_0))
         driver->RecalculateAmount();
 
+    // Glyph of Bladed Judgment
+    if (AuraEffect* driver = GetAuraEffect(203782, EFFECT_0))
+        driver->RecalculateAmount();
+
     // We CAN'T do it right now, it causes bugs.
     m_Events.Schedule(1, [=]
     {
@@ -8981,7 +8893,7 @@ void Player::ApplyEquipSpell(SpellInfo const* spellInfo, Item* item, bool apply,
                     return;
         }
 
-        TC_LOG_DEBUG("entities.player", "WORLD: cast {} Equip spellId - {}", (item ? "item" : "itemset"), spellInfo->Id);
+        TC_LOG_DEBUG("entities.player", "WORLD: cast %s Equip spellId - %i", (item ? "item" : "itemset"), spellInfo->Id);
 
         if (itemSet && spellInfo->HasAttribute(SPELL_ATTR0_HIDDEN_CLIENTSIDE)) // Dunno why not all of them has this
             LearnSpell(spellInfo->Id, true);
@@ -9096,7 +9008,7 @@ void Player::CastItemCombatSpell(Unit* target, WeaponAttackType attType, uint32 
             SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(spellData.SpellId);
             if (!spellInfo)
             {
-                TC_LOG_ERROR("entities.player.items", "WORLD: unknown Item spellid {}", spellData.SpellId);
+                TC_LOG_ERROR("entities.player.items", "WORLD: unknown Item spellid %i", spellData.SpellId);
                 continue;
             }
 
@@ -9117,7 +9029,7 @@ void Player::CastItemCombatSpell(Unit* target, WeaponAttackType attType, uint32 
             else if (chance > 100.0f)
                 chance = GetWeaponProcChance();
 
-            if (roll_chance(chance) && sScriptMgr->OnCastItemCombatSpell(this, target, spellInfo, item))
+            if (roll_chance_f(chance))
                 CastSpell(target, spellInfo->Id, true, item);
         }
     }
@@ -9163,7 +9075,7 @@ void Player::CastItemCombatSpell(Unit* target, WeaponAttackType attType, uint32 
             SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(enchant->SpellID[s]);
             if (!spellInfo)
             {
-                TC_LOG_ERROR("entities.player.items", "Player::CastItemCombatSpell(GUID: {}, name: {}, enchant: {}): unknown spell {} is casted, ignoring...",
+                TC_LOG_ERROR("entities.player.items", "Player::CastItemCombatSpell(GUID: %u, name: %s, enchant: %i): unknown spell %i is casted, ignoring...",
                     GetGUID().GetCounter(), GetName().c_str(), enchant->ID, enchant->SpellID[s]);
                 continue;
             }
@@ -9191,7 +9103,7 @@ void Player::CastItemCombatSpell(Unit* target, WeaponAttackType attType, uint32 
             if (FindCurrentSpellBySpellId(5938) && e_slot == TEMP_ENCHANTMENT_SLOT)
                 chance = 100.0f;
 
-            if (roll_chance(chance))
+            if (roll_chance_f(chance))
             {
                 if (spellInfo->IsPositive())
                     CastSpell(this, spellInfo, true, item);
@@ -9238,7 +9150,7 @@ void Player::CastItemUseSpell(Item* item, SpellCastTargets const& targets, uint8
         SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(learn_spell_id);
         if (!spellInfo)
         {
-            TC_LOG_ERROR("entities.player", "Player::CastItemUseSpell: Item (Entry: {}) in have wrong spell id {}, ignoring ", proto->ItemId, learn_spell_id);
+            TC_LOG_ERROR("entities.player", "Player::CastItemUseSpell: Item (Entry: %u) in have wrong spell id %u, ignoring ", proto->ItemId, learn_spell_id);
             SendEquipError(EQUIP_ERR_INTERNAL_BAG_ERROR, item, NULL);
             return;
         }
@@ -9246,7 +9158,6 @@ void Player::CastItemUseSpell(Item* item, SpellCastTargets const& targets, uint8
         Spell* spell = new Spell(this, spellInfo, TRIGGERED_NONE);
         spell->m_CastItem = item;
         spell->m_cast_count = cast_count;                   //set count of casts
-        spell->m_glyphIndex = glyphIndex;                   // glyph index
         spell->SetSpellValue(SPELLVALUE_BASE_POINT0, learning_spell_id);
         spell->prepare(&targets);
         return;
@@ -9271,7 +9182,7 @@ void Player::CastItemUseSpell(Item* item, SpellCastTargets const& targets, uint8
         SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(spellData.SpellId);
         if (!spellInfo)
         {
-            TC_LOG_ERROR("entities.player", "Player::CastItemUseSpell: Item (Entry: {}) in have wrong spell id {}, ignoring", proto->ItemId, spellData.SpellId);
+            TC_LOG_ERROR("entities.player", "Player::CastItemUseSpell: Item (Entry: %u) in have wrong spell id %u, ignoring", proto->ItemId, spellData.SpellId);
             continue;
         }
 
@@ -9302,7 +9213,7 @@ void Player::CastItemUseSpell(Item* item, SpellCastTargets const& targets, uint8
             SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(pEnchant->SpellID[s]);
             if (!spellInfo)
             {
-                TC_LOG_ERROR("entities.player", "Player::CastItemUseSpell Enchant {}, cast unknown spell {}", pEnchant->ID, pEnchant->SpellID[s]);
+                TC_LOG_ERROR("entities.player", "Player::CastItemUseSpell Enchant %i, cast unknown spell %i", pEnchant->ID, pEnchant->SpellID[s]);
                 continue;
             }
 
@@ -9532,7 +9443,7 @@ void Player::RemoveLootedObject(ObjectGuid guid)
             return;
         }
     }
-    TC_LOG_ERROR("server", "Player::RemoveLootedObject guid " "{}" " not found in view of player ({})", guid.GetRawValue(), GetGUID().GetCounter());
+    TC_LOG_ERROR("server", "Player::RemoveLootedObject guid " UI64FMTD " not found in view of player (%u)", guid.GetRawValue(), GetGUID().GetCounter());
 }
 
 static std::map<uint32, uint32> GatheringSkillDetail
@@ -9568,6 +9479,49 @@ static std::map<uint32, uint32> GatheringSkillDetail
     { 215406, 545 }, // Silkweed
     { 209351, 575 }, // Snow Lily
     { 215407, 575 }, // Snow Lily
+    // #184: nodes the live logs reported as "Player::SendLoot <entry> not found" (waves 65-68 + the test Server.log). Their
+    // loot is quest items / low-level trade goods, and the first LOCK_KEY_SKILL case of their lock (Lock.dbc 29/38/259/1702/
+    // 1713/1714/1771) is either not Herbalism/Mining (Open/Kneeling/Tinkering/Quick Open -> SKILL_NONE, skill 0, coefficient 0 =
+    // unchanged loot) or a skill-1 node; 1 only silences the log, like the classic rows at the top.
+    { 2055,   1   }, // Copper Vein (prevent log)
+    { 3640,   1   }, // Laden Mushroom (prevent log)
+    { 3724,   1   }, // Peacebloom (prevent log)
+    { 3725,   1   }, // Silverleaf (prevent log)
+    { 164958, 1   }, // Bloodpetal Sprout (prevent log)
+    { 175566, 1   }, // Gloom Weed (prevent log)
+    { 181166, 1   }, // Bloodthistle (prevent log)
+    { 181891, 1   }, // Blood Mushroom (prevent log)
+    { 182095, 1   }, // Burstcap Mushroom (prevent log)
+    { 182116, 1   }, // Fulgor Spore (prevent log)
+    { 182127, 1   }, // Corrupted Flower (prevent log)
+    { 184689, 1   }, // Draenethyst Mine Crystal (prevent log)
+    { 186463, 1   }, // Wyrmtail (prevent log)
+    { 188432, 1   }, // Black Blood of Yogg-Saron (prevent log)
+    { 201737, 1   }, // Budding Flower (prevent log)
+    { 201738, 1   }, // Budding Flower (prevent log)
+    { 205089, 1   }, // Stabthistle Seed (prevent log)
+    { 206387, 1   }, // Water Bucket (prevent log)
+    { 206706, 1   }, // Crying Violet (prevent log)
+    { 206764, 1   }, // Emerald Shimmercap (prevent log)
+    { 209836, 1   }, // Freshly Fallen Petals (prevent log)
+    { 209907, 1   }, // Meadow Marigold (prevent log)
+    { 210080, 1   }, // Mulberry Barrel (prevent log)
+    { 210537, 1   }, // Eternal Blossom (prevent log)
+    { 210538, 1   }, // Eternal Blossom (prevent log)
+    { 210539, 1   }, // Eternal Blossom (prevent log)
+    { 211517, 1   }, // Snarlvine (prevent log)
+    { 211518, 1   }, // Snarlvine (prevent log)
+    { 211684, 1   }, // Volatile Blooms (prevent log)
+    { 211719, 1   }, // Violet Citron (prevent log)
+    { 211721, 1   }, // Violet Citron (prevent log)
+    { 211779, 1   }, // Mao-Willow (prevent log)
+    // #184 (lane S, 2026-10-21): the rest of the spawned chest nodes whose lock's first LOCK_KEY_SKILL case is Herbalism/
+    // Mining at skill 0 (Lock.dbc 38/1775/1802); the lock-skill guard in SendLoot covers every other skill-0 quest node.
+    { 181248, 1   }, // Copper Vein (prevent log)
+    { 188699, 1   }, // Strange Ore (prevent log)
+    { 191844, 1   }, // Enchanted Earth (prevent log)
+    { 191845, 1   }, // Enchanted Earth (prevent log)
+    { 209462, 1   }, // Rattan Switch, lock 259 (prevent log; still logged 3x on build 86)
 };
 
 void Player::SendLoot(ObjectGuid guid, LootType lootType, bool isAoE)
@@ -9595,7 +9549,7 @@ void Player::SendLoot(ObjectGuid guid, LootType lootType, bool isAoE)
         if (!go // Prevent if GO doesn't exist
             || go->HasFlag(GAMEOBJECT_FIELD_FLAGS, GO_FLAG_LOCKED | GO_FLAG_NOT_SELECTABLE) // Prevent if GO is locked or non-interactible
             || (lootType != LOOT_FISHINGHOLE && !go->IsAtInteractDistance(this)) // Prevent if players is outside of interaction range (except for fishing holes which have the standard 5 yards range, but players can't open them manually anyway)
-            || ((lootType == LOOT_FISHING || lootType == LOOT_FISHING_JUNK) && go->GetOwnerGUID() != GetGUID()) // Prevent if player doesn't own the fishing bobber
+            || (lootType == LOOT_FISHING && go->GetOwnerGUID() != GetGUID()) // Prevent if player doesn't own the fishing bobber
             || (lootType == LOOT_CORPSE && go->GetRespawnTime() && go->isSpawnedByDefault()) // Prevent if chest is despawned
             || (lootType == LOOT_CORPSE && go->GetGoType() == GAMEOBJECT_TYPE_CHEST && go->GetGOInfo()->chest.groupLootRules && !go->IsLootAllowedFor(this)) // Prevent if player doesn't have permission to loot the chest
             // Maybe check for GO_DYNFLAG_LO_ACTIVATE if GO_FLAG_INTERACT_COND
@@ -9630,12 +9584,16 @@ void Player::SendLoot(ObjectGuid guid, LootType lootType, bool isAoE)
                         for (; i < MAX_LOCK_CASE; ++i)
                             if (lockEntry->Type[i] == LOCK_KEY_SKILL)
                                 break;
-                        if (i < MAX_LOCK_CASE && !lockEntry->Skill[i])
+                        // #184: only a Herbalism/Mining lock case has a gathering coefficient. A quest node (Tarblossom, lock
+                        // 259: first skill case is not Herbalism/Mining) gives SKILL_NONE = skill 0 = coefficient 0 = unchanged
+                        // loot, with or without a table row, so it is skipped instead of logging "SendLoot <entry> not found".
+                        SkillType lockSkill = (i < MAX_LOCK_CASE) ? SkillByLockType(LockType(lockEntry->Index[i])) : SKILL_NONE;
+                        if (i < MAX_LOCK_CASE && !lockEntry->Skill[i] && (lockSkill == SKILL_HERBALISM || lockSkill == SKILL_MINING))
                         {
-                            auto skillValue = GetSkillValue(SkillByLockType(LockType(lockEntry->Index[i])));
+                            auto skillValue = GetSkillValue(lockSkill);
                             auto it = GatheringSkillDetail.find(go->GetEntry());
                             if (it == GatheringSkillDetail.end())
-                                TC_LOG_ERROR("server", "Player::SendLoot {} not found", go->GetEntry());
+                                TC_LOG_ERROR("server", "Player::SendLoot %u not found", go->GetEntry());
                             else
                             {
                                 if (it->second > skillValue)
@@ -9666,8 +9624,6 @@ void Player::SendLoot(ObjectGuid guid, LootType lootType, bool isAoE)
 
             if (lootType == LOOT_FISHING)
                 go->getFishLoot(loot, this);
-            else if (lootType == LOOT_FISHING_JUNK)
-                go->getFishLootJunk(loot, this);
 
             if (go->GetGOInfo()->type == GAMEOBJECT_TYPE_CHEST && go->GetGOInfo()->chest.groupLootRules)
             {
@@ -9929,11 +9885,13 @@ void Player::SendLoot(ObjectGuid guid, LootType lootType, bool isAoE)
         }
     }
 
-    if (!isAoE)
-        SetLootGUID(guid);
-
-    // LOOT_INSIGNIA, LOOT_FISHINGHOLE and LOOT_FISHING_JUNK unsupported by client
-    lootType = GetLootTypeForClient(lootType);
+    // LOOT_INSIGNIA and LOOT_FISHINGHOLE unsupported by client
+    switch (lootType)
+    {
+        case LOOT_INSIGNIA:    lootType = LOOT_SKINNING; break;
+        case LOOT_FISHINGHOLE: lootType = LOOT_FISHING; break;
+        default: break;
+    }
 
     // need know merged fishing/corpse loot type for achievements
     loot->loot_type = lootType;
@@ -9943,8 +9901,13 @@ void Player::SendLoot(ObjectGuid guid, LootType lootType, bool isAoE)
     SendDirectMessage(&data);
 
     // add 'this' player as one of the players that are looting 'loot'
+    // #958 (AC parity, AC Player.cpp:8375-8377): the loot guid is set only with a loot permission. Set unconditionally,
+    // a corpse the player may not loot left a stale loot guid with no loot view, and the next SendLoot released it
+    // ("RemoveLootedObject ... not found in view of player").
     if (permission != NONE_PERMISSION)
     {
+        if (!isAoE)
+            SetLootGUID(guid);
         loot->AddLooter(GetGUID());
         m_lootView.emplace(loot->GetGUID(), guid);
     }
@@ -10074,11 +10037,11 @@ void Player::SendInitWorldStates(uint32 zoneid, uint32 areaid)
     // data depends on zoneid/mapid...
     Battleground* bg = GetBattleground();
     uint32 mapid = GetMapId();
-    OutdoorPvP* pvp = sOutdoorPvPMgr->GetOutdoorPvPToZoneId(GetMap(), zoneid);
+    OutdoorPvP* pvp = sOutdoorPvPMgr->GetOutdoorPvPToZoneId(zoneid);
     InstanceScript* instance = GetInstanceScript();
     Battlefield* bf = sBattlefieldMgr->GetBattlefieldToZoneId(zoneid);
 
-    TC_LOG_DEBUG("network", "Sending SMSG_INIT_WORLD_STATES to Map: {}, Zone: {}", mapid, zoneid);
+    TC_LOG_DEBUG("network", "Sending SMSG_INIT_WORLD_STATES to Map: %u, Zone: %u", mapid, zoneid);
 
     WorldStateBuilder builder(mapid, areaid, zoneid);
 
@@ -10745,7 +10708,7 @@ uint32 Player::GetXPRestBonus(uint32 xp)
 
     SetRestBonus(GetRestBonus() - rested_bonus);
 
-    TC_LOG_INFO("entities.player", "Player gain {} xp (+ {} Rested Bonus). Rested points={}", xp+rested_bonus, rested_bonus, GetRestBonus());
+    TC_LOG_INFO("entities.player", "Player gain %u xp (+ %u Rested Bonus). Rested points=%f", xp+rested_bonus, rested_bonus, GetRestBonus());
     return rested_bonus;
 }
 
@@ -10800,7 +10763,7 @@ void Player::ResetPetTalents()
     CharmInfo* charmInfo = pet->GetCharmInfo();
     if (!charmInfo)
     {
-        TC_LOG_ERROR("entities.player", "Object (GUID: {} TypeId: {}) is considered pet-like but doesn't have a charminfo!", pet->GetGUID().GetCounter(), pet->GetTypeId());
+        TC_LOG_ERROR("entities.player", "Object (GUID: %u TypeId: %u) is considered pet-like but doesn't have a charminfo!", pet->GetGUID().GetCounter(), pet->GetTypeId());
         return;
     }
     pet->SetSpecialization(0);
@@ -11835,7 +11798,7 @@ InventoryResult Player::CanStoreItem_InInventorySlots(uint8 slot_begin, uint8 sl
 
 InventoryResult Player::CanStoreItem(uint8 bag, uint8 slot, ItemPosCountVec &dest, uint32 entry, uint32 count, Item* pItem, bool swap, uint32* no_space_count) const
 {
-    TC_LOG_DEBUG("entities.player.items", "STORAGE: CanStoreItem bag = {}, slot = {}, item = {}, count = {}", bag, slot, entry, count);
+    TC_LOG_DEBUG("entities.player.items", "STORAGE: CanStoreItem bag = %u, slot = %u, item = %u, count = %u", bag, slot, entry, count);
 
     ItemTemplate const* pProto = sObjectMgr->GetItemTemplate(entry);
     if (!pProto)
@@ -12163,7 +12126,7 @@ InventoryResult Player::CanStoreItems(Item** pItems, int count) const
         if (!pItem)
             continue;
 
-        TC_LOG_DEBUG("entities.player.items", "STORAGE: CanStoreItems {}. item = {}, count = {}", k + 1, pItem->GetEntry(), pItem->GetCount());
+        TC_LOG_DEBUG("entities.player.items", "STORAGE: CanStoreItems %i. item = %u, count = %u", k + 1, pItem->GetEntry(), pItem->GetCount());
         ItemTemplate const* pProto = pItem->GetTemplate();
 
         // strange item
@@ -12322,7 +12285,7 @@ InventoryResult Player::CanEquipItem(uint8 slot, uint16 &dest, Item* pItem, bool
     dest = 0;
     if (pItem)
     {
-        TC_LOG_DEBUG("entities.player.items", "STORAGE: CanEquipItem slot = {}, item = {}, count = {}", slot, pItem->GetEntry(), pItem->GetCount());
+        TC_LOG_DEBUG("entities.player.items", "STORAGE: CanEquipItem slot = %u, item = %u, count = %u", slot, pItem->GetEntry(), pItem->GetCount());
         ItemTemplate const* pProto = pItem->GetTemplate();
         if (pProto)
         {
@@ -12495,7 +12458,7 @@ InventoryResult Player::CanUnequipItem(uint16 pos, bool swap) const
     if (!pItem)
         return EQUIP_ERR_OK;
 
-    TC_LOG_DEBUG("entities.player.items", "STORAGE: CanUnequipItem slot = {}, item = {}, count = {}", pos, pItem->GetEntry(), pItem->GetCount());
+    TC_LOG_DEBUG("entities.player.items", "STORAGE: CanUnequipItem slot = %u, item = %u, count = %u", pos, pItem->GetEntry(), pItem->GetCount());
 
     ItemTemplate const* pProto = pItem->GetTemplate();
     if (!pProto)
@@ -12531,7 +12494,7 @@ InventoryResult Player::CanBankItem(uint8 bag, uint8 slot, ItemPosCountVec &dest
 
     uint32 count = pItem->GetCount();
 
-    TC_LOG_DEBUG("entities.player.items", "STORAGE: CanBankItem bag = {}, slot = {}, item = {}, count = {}", bag, slot, pItem->GetEntry(), pItem->GetCount());
+    TC_LOG_DEBUG("entities.player.items", "STORAGE: CanBankItem bag = %u, slot = %u, item = %u, count = %u", bag, slot, pItem->GetEntry(), pItem->GetCount());
     ItemTemplate const* pProto = pItem->GetTemplate();
     if (!pProto)
         return swap ? EQUIP_ERR_CANT_SWAP : EQUIP_ERR_ITEM_NOT_FOUND;
@@ -12546,7 +12509,7 @@ InventoryResult Player::CanBankItem(uint8 bag, uint8 slot, ItemPosCountVec &dest
     // Currency Tokenizer are not supposed to be swapped out of their hidden bag
     if (pItem->IsCurrencyToken())
     {
-        TC_LOG_ERROR("entities.player", "Possible hacking attempt: Player {} [guid: {}] tried to move token [guid: {}, entry: {}] out of the currency bag!",
+        TC_LOG_ERROR("entities.player", "Possible hacking attempt: Player %s [guid: %u] tried to move token [guid: %u, entry: %u] out of the currency bag!",
                 GetName().c_str(), GetGUID().GetCounter(), pItem->GetGUID().GetCounter(), pProto->ItemId);
         return EQUIP_ERR_CANT_SWAP;
     }
@@ -12714,7 +12677,7 @@ InventoryResult Player::CanUseItem(Item* pItem, bool not_loading) const
 {
     if (pItem)
     {
-        TC_LOG_DEBUG("entities.player.items", "STORAGE: CanUseItem item = {}", pItem->GetEntry());
+        TC_LOG_DEBUG("entities.player.items", "STORAGE: CanUseItem item = %u", pItem->GetEntry());
 
         if (!IsAlive() && not_loading)
             return EQUIP_ERR_PLAYER_DEAD;
@@ -12974,7 +12937,9 @@ Item* Player::StoreNewItem(ItemPosCountVec const& dest, uint32 item, bool update
         }
 
         sScriptMgr->OnPlayerEquipChanged(this, pItem->GetEntry());
-        SetSaveTimer(1);
+        // #746: bots get the periodic save only, as on AC (no forced full save per created item); real players keep it.
+        if (!GetSession()->IsBot())
+            SetSaveTimer(1);
 
         uint8 bag = pItem->GetBagSlot();
         ItemTemplate const* proto = pItem->GetTemplate();
@@ -13051,7 +13016,7 @@ Item* Player::_StoreItem(uint16 pos, Item* pItem, uint32 count, bool clone, bool
     uint8 bag = pos >> 8;
     uint8 slot = pos & 255;
 
-    TC_LOG_DEBUG("entities.player.items", "STORAGE: StoreItem bag = {}, slot = {}, item = {}, count = {}, guid = {}", bag, slot, pItem->GetEntry(), count, pItem->GetGUID().GetCounter());
+    TC_LOG_DEBUG("entities.player.items", "STORAGE: StoreItem bag = %u, slot = %u, item = %u, count = %u, guid = %u", bag, slot, pItem->GetEntry(), count, pItem->GetGUID().GetCounter());
 
     Item* pItem2 = GetItemByPos(bag, slot);
 
@@ -13189,7 +13154,7 @@ Item* Player::EquipItem(uint16 pos, Item* pItem, bool update)
                 SpellInfo const* spellProto = sSpellMgr->GetSpellInfo(cooldownSpell);
 
                 if (!spellProto)
-                    TC_LOG_ERROR("entities.player", "Weapon switch cooldown spell {} couldn't be found in Spell.dbc", cooldownSpell);
+                    TC_LOG_ERROR("entities.player", "Weapon switch cooldown spell %u couldn't be found in Spell.dbc", cooldownSpell);
                 else
                 {
                     m_weaponChangeTimer = spellProto->StartRecoveryTime;
@@ -13368,7 +13333,7 @@ void Player::VisualizeItem(uint8 slot, Item* pItem)
     if (pItem->GetTemplate()->Bonding == BIND_ON_EQUIP || pItem->GetTemplate()->Bonding == BIND_ON_ACQUIRE || pItem->GetTemplate()->Bonding == BIND_QUEST)
         pItem->SetBinding(true);
 
-    TC_LOG_DEBUG("entities.player.items", "STORAGE: EquipItem slot = {}, item = {}", slot, pItem->GetEntry());
+    TC_LOG_DEBUG("entities.player.items", "STORAGE: EquipItem slot = %u, item = %u", slot, pItem->GetEntry());
 
     m_items[slot] = pItem;
     SetUInt64Value(PLAYER_FIELD_INV_SLOTS + (slot * 2), pItem->GetGUID());
@@ -13398,11 +13363,10 @@ void Player::RemoveItem(uint8 bag, uint8 slot, bool update)
     Item* pItem = GetItemByPos(bag, slot);
     if (pItem)
     {
-        TC_LOG_DEBUG("entities.player.items", "STORAGE: RemoveItem bag = {}, slot = {}, item = {}", bag, slot, pItem->GetEntry());
+        TC_LOG_DEBUG("entities.player.items", "STORAGE: RemoveItem bag = %u, slot = %u, item = %u", bag, slot, pItem->GetEntry());
 
         RemoveEnchantmentDurations(pItem);
         RemoveItemDurations(pItem);
-        sScriptMgr->OnItemRemove(this, pItem);
 
         if (bag == INVENTORY_SLOT_BAG_0)
         {
@@ -13521,7 +13485,7 @@ void Player::DestroyItem(uint8 bag, uint8 slot, bool update)
     Item* pItem = GetItemByPos(bag, slot);
     if (pItem)
     {
-        TC_LOG_DEBUG("entities.player.items", "STORAGE: DestroyItem bag = {}, slot = {}, item = {}", bag, slot, pItem->GetEntry());
+        TC_LOG_DEBUG("entities.player.items", "STORAGE: DestroyItem bag = %u, slot = %u, item = %u", bag, slot, pItem->GetEntry());
         // Also remove all contained items if the item is a bag.
         // This if () prevents item saving crashes if the condition for a bag to be empty before being destroyed was bypassed somehow.
         if (pItem->IsNotEmptyBag())
@@ -13621,7 +13585,7 @@ void Player::DestroyItem(uint8 bag, uint8 slot, bool update)
 
 void Player::DestroyItemCount(uint32 itemEntry, uint32 count, bool update, bool unequip_check)
 {
-    TC_LOG_DEBUG("entities.player.items", "STORAGE: DestroyItemCount item = {}, count = {}", itemEntry, count);
+    TC_LOG_DEBUG("entities.player.items", "STORAGE: DestroyItemCount item = %u, count = %u", itemEntry, count);
     uint32 remcount = 0;
 
     // in inventory
@@ -13784,7 +13748,7 @@ void Player::DestroyItemCount(uint32 itemEntry, uint32 count, bool update, bool 
 
 void Player::DestroyZoneLimitedItem(bool update, uint32 new_zone)
 {
-    TC_LOG_DEBUG("entities.player.items", "STORAGE: DestroyZoneLimitedItem in map {} and area {}", GetMapId(), new_zone);
+    TC_LOG_DEBUG("entities.player.items", "STORAGE: DestroyZoneLimitedItem in map %u and area %u", GetMapId(), new_zone);
 
     // in inventory
     for (uint8 i = INVENTORY_SLOT_ITEM_START; i < INVENTORY_SLOT_ITEM_END; i++)
@@ -13862,7 +13826,7 @@ void Player::DestroyItemCount(Item* pItem, uint32 &count, bool update)
     if (!pItem)
         return;
 
-    TC_LOG_DEBUG("entities.player.items", "STORAGE: DestroyItemCount item (GUID: {}, Entry: {}) count = {}", pItem->GetGUID().GetCounter(), pItem->GetEntry(), count);
+    TC_LOG_DEBUG("entities.player.items", "STORAGE: DestroyItemCount item (GUID: %u, Entry: %u) count = %u", pItem->GetGUID().GetCounter(), pItem->GetEntry(), count);
 
     if (pItem->GetCount() <= count)
     {
@@ -13925,7 +13889,7 @@ void Player::SplitItem(uint16 src, uint16 dst, uint32 count)
             return;
     }
 
-    TC_LOG_DEBUG("entities.player.items", "STORAGE: SplitItem bag = {}, slot = {}, item = {}, count = {}", dstbag, dstslot, pSrcItem->GetEntry(), count);
+    TC_LOG_DEBUG("entities.player.items", "STORAGE: SplitItem bag = %u, slot = %u, item = %u, count = %u", dstbag, dstslot, pSrcItem->GetEntry(), count);
     Item* pNewItem = pSrcItem->CloneItem(count, this);
     if (!pNewItem)
     {
@@ -14010,7 +13974,7 @@ void Player::SwapItem(uint16 src, uint16 dst)
     if (!pSrcItem)
         return;
 
-    TC_LOG_DEBUG("entities.player.items", "STORAGE: SwapItem bag = {}, slot = {}, item = {}", dstbag, dstslot, pSrcItem->GetEntry());
+    TC_LOG_DEBUG("entities.player.items", "STORAGE: SwapItem bag = %u, slot = %u, item = %u", dstbag, dstslot, pSrcItem->GetEntry());
 
     if (!IsAlive())
     {
@@ -14398,7 +14362,7 @@ void Player::AddItemToBuyBackSlot(Item* pItem)
         }
 
         RemoveItemFromBuyBackSlot(slot, true);
-        TC_LOG_DEBUG("entities.player.items", "STORAGE: AddItemToBuyBackSlot item = {}, slot = {}", pItem->GetEntry(), slot);
+        TC_LOG_DEBUG("entities.player.items", "STORAGE: AddItemToBuyBackSlot item = %u, slot = %u", pItem->GetEntry(), slot);
 
         m_items[slot] = pItem;
         time_t base = time(NULL);
@@ -14420,7 +14384,7 @@ void Player::AddItemToBuyBackSlot(Item* pItem)
 
 Item* Player::GetItemFromBuyBackSlot(uint32 slot)
 {
-    TC_LOG_DEBUG("entities.player.items", "STORAGE: GetItemFromBuyBackSlot slot = {}", slot);
+    TC_LOG_DEBUG("entities.player.items", "STORAGE: GetItemFromBuyBackSlot slot = %u", slot);
     if (slot >= BUYBACK_SLOT_START && slot < BUYBACK_SLOT_END)
         return m_items[slot];
     return nullptr;
@@ -14428,7 +14392,7 @@ Item* Player::GetItemFromBuyBackSlot(uint32 slot)
 
 void Player::RemoveItemFromBuyBackSlot(uint32 slot, bool del)
 {
-    TC_LOG_DEBUG("entities.player.items", "STORAGE: RemoveItemFromBuyBackSlot slot = {}", slot);
+    TC_LOG_DEBUG("entities.player.items", "STORAGE: RemoveItemFromBuyBackSlot slot = %u", slot);
     if (slot >= BUYBACK_SLOT_START && slot < BUYBACK_SLOT_END)
     {
         Item* pItem = m_items[slot];
@@ -14454,7 +14418,7 @@ void Player::RemoveItemFromBuyBackSlot(uint32 slot, bool del)
 
 void Player::SendEquipError(InventoryResult msg, Item* pItem, Item* pItem2, uint32 itemid)
 {
-    TC_LOG_DEBUG("network", "WORLD: Sent SMSG_INVENTORY_CHANGE_FAILURE ({})", msg);
+    TC_LOG_DEBUG("network", "WORLD: Sent SMSG_INVENTORY_CHANGE_FAILURE (%u)", msg);
 
     ObjectGuid pItemGuid = pItem ? pItem->GetGUID() : ObjectGuid::Empty;
     ObjectGuid pItemGuid2 = pItem2 ? pItem2->GetGUID() : ObjectGuid::Empty;
@@ -14649,7 +14613,7 @@ void Player::UpdateItemDuration(uint32 time, bool realtimeonly)
     if (m_itemDuration.empty())
         return;
 
-    TC_LOG_DEBUG("entities.player.items", "Player::UpdateItemDuration({}, {})", time, realtimeonly);
+    TC_LOG_DEBUG("entities.player.items", "Player::UpdateItemDuration(%u, %u)", time, realtimeonly);
 
     for (ItemDurationList::const_iterator itr = m_itemDuration.begin(); itr != m_itemDuration.end();)
     {
@@ -15212,81 +15176,81 @@ void Player::ApplyEnchantment(Item* item, EnchantmentSlot slot, bool apply, bool
                         }
                     }
 
-                    TC_LOG_DEBUG("entities.player.items", "Adding {} to stat nb {}", enchant_amount, enchant_spell_id);
+                    TC_LOG_DEBUG("entities.player.items", "Adding %u to stat nb %u", enchant_amount, enchant_spell_id);
                     switch (enchant_spell_id)
                     {
                         case ITEM_MOD_MANA:
-                            TC_LOG_DEBUG("entities.player.items", "+ {} MANA", enchant_amount);
+                            TC_LOG_DEBUG("entities.player.items", "+ %u MANA", enchant_amount);
                             HandleStatModifier(UNIT_MOD_MANA, BASE_VALUE, float(enchant_amount), apply);
                             break;
                         case ITEM_MOD_HEALTH:
-                            TC_LOG_DEBUG("entities.player.items", "+ {} HEALTH", enchant_amount);
+                            TC_LOG_DEBUG("entities.player.items", "+ %u HEALTH", enchant_amount);
                             HandleStatModifier(UNIT_MOD_HEALTH, BASE_VALUE, float(enchant_amount), apply);
                             break;
                         case ITEM_MOD_AGILITY:
-                            TC_LOG_DEBUG("entities.player.items", "+ {} AGILITY", enchant_amount);
+                            TC_LOG_DEBUG("entities.player.items", "+ %u AGILITY", enchant_amount);
                             HandleStatModifier(UNIT_MOD_STAT_AGILITY, TOTAL_VALUE, float(enchant_amount), apply);
                             ApplyStatBuffMod(STAT_AGILITY, (float)enchant_amount, apply);
                             break;
                         case ITEM_MOD_STRENGTH:
-                            TC_LOG_DEBUG("entities.player.items", "+ {} STRENGTH", enchant_amount);
+                            TC_LOG_DEBUG("entities.player.items", "+ %u STRENGTH", enchant_amount);
                             HandleStatModifier(UNIT_MOD_STAT_STRENGTH, TOTAL_VALUE, float(enchant_amount), apply);
                             ApplyStatBuffMod(STAT_STRENGTH, (float)enchant_amount, apply);
                             break;
                         case ITEM_MOD_INTELLECT:
-                            TC_LOG_DEBUG("entities.player.items", "+ {} INTELLECT", enchant_amount);
+                            TC_LOG_DEBUG("entities.player.items", "+ %u INTELLECT", enchant_amount);
                             HandleStatModifier(UNIT_MOD_STAT_INTELLECT, TOTAL_VALUE, float(enchant_amount), apply);
                             ApplyStatBuffMod(STAT_INTELLECT, (float)enchant_amount, apply);
                             break;
                         case ITEM_MOD_SPIRIT:
-                            TC_LOG_DEBUG("entities.player.items", "+ {} SPIRIT", enchant_amount);
+                            TC_LOG_DEBUG("entities.player.items", "+ %u SPIRIT", enchant_amount);
                             HandleStatModifier(UNIT_MOD_STAT_SPIRIT, TOTAL_VALUE, float(enchant_amount), apply);
                             ApplyStatBuffMod(STAT_SPIRIT, (float)enchant_amount, apply);
                             break;
                         case ITEM_MOD_STAMINA:
-                            TC_LOG_DEBUG("entities.player.items", "+ {} STAMINA", enchant_amount);
+                            TC_LOG_DEBUG("entities.player.items", "+ %u STAMINA", enchant_amount);
                             HandleStatModifier(UNIT_MOD_STAT_STAMINA, TOTAL_VALUE, float(enchant_amount), apply);
                             ApplyStatBuffMod(STAT_STAMINA, (float)enchant_amount, apply);
                             break;
                         case ITEM_MOD_DEFENSE_SKILL_RATING:
                             ApplyRatingMod(CR_DEFENSE_SKILL, enchant_amount, apply);
-                            TC_LOG_DEBUG("entities.player.items", "+ {} DEFENCE", enchant_amount);
+                            TC_LOG_DEBUG("entities.player.items", "+ %u DEFENCE", enchant_amount);
                             break;
                         case ITEM_MOD_DODGE_RATING:
                             ApplyRatingMod(CR_DODGE, enchant_amount, apply);
-                            TC_LOG_DEBUG("entities.player.items", "+ {} DODGE", enchant_amount);
+                            TC_LOG_DEBUG("entities.player.items", "+ %u DODGE", enchant_amount);
                             break;
                         case ITEM_MOD_PARRY_RATING:
                             ApplyRatingMod(CR_PARRY, enchant_amount, apply);
-                            TC_LOG_DEBUG("entities.player.items", "+ {} PARRY", enchant_amount);
+                            TC_LOG_DEBUG("entities.player.items", "+ %u PARRY", enchant_amount);
                             break;
                         case ITEM_MOD_BLOCK_RATING:
                             ApplyRatingMod(CR_BLOCK, enchant_amount, apply);
-                            TC_LOG_DEBUG("entities.player.items", "+ {} SHIELD_BLOCK", enchant_amount);
+                            TC_LOG_DEBUG("entities.player.items", "+ %u SHIELD_BLOCK", enchant_amount);
                             break;
                         case ITEM_MOD_HIT_MELEE_RATING:
                             ApplyRatingMod(CR_HIT_MELEE, enchant_amount, apply);
-                            TC_LOG_DEBUG("entities.player.items", "+ {} MELEE_HIT", enchant_amount);
+                            TC_LOG_DEBUG("entities.player.items", "+ %u MELEE_HIT", enchant_amount);
                             break;
                         case ITEM_MOD_HIT_RANGED_RATING:
                             ApplyRatingMod(CR_HIT_RANGED, enchant_amount, apply);
-                            TC_LOG_DEBUG("entities.player.items", "+ {} RANGED_HIT", enchant_amount);
+                            TC_LOG_DEBUG("entities.player.items", "+ %u RANGED_HIT", enchant_amount);
                             break;
                         case ITEM_MOD_HIT_SPELL_RATING:
                             ApplyRatingMod(CR_HIT_SPELL, enchant_amount, apply);
-                            TC_LOG_DEBUG("entities.player.items", "+ {} SPELL_HIT", enchant_amount);
+                            TC_LOG_DEBUG("entities.player.items", "+ %u SPELL_HIT", enchant_amount);
                             break;
                         case ITEM_MOD_CRIT_MELEE_RATING:
                             ApplyRatingMod(CR_CRIT_MELEE, enchant_amount, apply);
-                            TC_LOG_DEBUG("entities.player.items", "+ {} MELEE_CRIT", enchant_amount);
+                            TC_LOG_DEBUG("entities.player.items", "+ %u MELEE_CRIT", enchant_amount);
                             break;
                         case ITEM_MOD_CRIT_RANGED_RATING:
                             ApplyRatingMod(CR_CRIT_RANGED, enchant_amount, apply);
-                            TC_LOG_DEBUG("entities.player.items", "+ {} RANGED_CRIT", enchant_amount);
+                            TC_LOG_DEBUG("entities.player.items", "+ %u RANGED_CRIT", enchant_amount);
                             break;
                         case ITEM_MOD_CRIT_SPELL_RATING:
                             ApplyRatingMod(CR_CRIT_SPELL, enchant_amount, apply);
-                            TC_LOG_DEBUG("entities.player.items", "+ {} SPELL_CRIT", enchant_amount);
+                            TC_LOG_DEBUG("entities.player.items", "+ %u SPELL_CRIT", enchant_amount);
                             break;
                         // Values from ITEM_STAT_MELEE_HA_RATING to ITEM_MOD_HASTE_RANGED_RATING are never used
                         // in Enchantments
@@ -15321,13 +15285,13 @@ void Player::ApplyEnchantment(Item* item, EnchantmentSlot slot, bool apply, bool
                             ApplyRatingMod(CR_HIT_MELEE, enchant_amount, apply);
                             ApplyRatingMod(CR_HIT_RANGED, enchant_amount, apply);
                             ApplyRatingMod(CR_HIT_SPELL, enchant_amount, apply);
-                            TC_LOG_DEBUG("entities.player.items", "+ {} HIT", enchant_amount);
+                            TC_LOG_DEBUG("entities.player.items", "+ %u HIT", enchant_amount);
                             break;
                         case ITEM_MOD_CRIT_RATING:
                             ApplyRatingMod(CR_CRIT_MELEE, enchant_amount, apply);
                             ApplyRatingMod(CR_CRIT_RANGED, enchant_amount, apply);
                             ApplyRatingMod(CR_CRIT_SPELL, enchant_amount, apply);
-                            TC_LOG_DEBUG("entities.player.items", "+ {} CRITICAL", enchant_amount);
+                            TC_LOG_DEBUG("entities.player.items", "+ %u CRITICAL", enchant_amount);
                             break;
                         // case ITEM_MOD_HIT_TAKEN_RATING: // Unused since 3.3.5
                         //     ApplyRatingMod(CR_HIT_TAKEN_MELEE, enchant_amount, apply);
@@ -15341,56 +15305,56 @@ void Player::ApplyEnchantment(Item* item, EnchantmentSlot slot, bool apply, bool
                         //     break;
                         case ITEM_MOD_RESILIENCE_RATING:
                             ApplyRatingMod(CR_RESILIENCE_PLAYER_DAMAGE_TAKEN, enchant_amount, apply);
-                            TC_LOG_DEBUG("entities.player.items", "+ {} RESILIENCE", enchant_amount);
+                            TC_LOG_DEBUG("entities.player.items", "+ %u RESILIENCE", enchant_amount);
                             break;
                         case ITEM_MOD_HASTE_RATING:
                             ApplyRatingMod(CR_HASTE_MELEE, enchant_amount, apply);
                             ApplyRatingMod(CR_HASTE_RANGED, enchant_amount, apply);
                             ApplyRatingMod(CR_HASTE_SPELL, enchant_amount, apply);
-                            TC_LOG_DEBUG("entities.player.items", "+ {} HASTE", enchant_amount);
+                            TC_LOG_DEBUG("entities.player.items", "+ %u HASTE", enchant_amount);
                             break;
                         case ITEM_MOD_EXPERTISE_RATING:
                             ApplyRatingMod(CR_EXPERTISE, enchant_amount, apply);
-                            TC_LOG_DEBUG("entities.player.items", "+ {} EXPERTISE", enchant_amount);
+                            TC_LOG_DEBUG("entities.player.items", "+ %u EXPERTISE", enchant_amount);
                             break;
                         case ITEM_MOD_ATTACK_POWER:
                             HandleStatModifier(UNIT_MOD_ATTACK_POWER, TOTAL_VALUE, float(enchant_amount), apply);
                             HandleStatModifier(UNIT_MOD_ATTACK_POWER_RANGED, TOTAL_VALUE, float(enchant_amount), apply);
-                            TC_LOG_DEBUG("entities.player.items", "+ {} ATTACK_POWER", enchant_amount);
+                            TC_LOG_DEBUG("entities.player.items", "+ %u ATTACK_POWER", enchant_amount);
                             break;
                         case ITEM_MOD_RANGED_ATTACK_POWER:
                             HandleStatModifier(UNIT_MOD_ATTACK_POWER_RANGED, TOTAL_VALUE, float(enchant_amount), apply);
-                            TC_LOG_DEBUG("entities.player.items", "+ {} RANGED_ATTACK_POWER", enchant_amount);
+                            TC_LOG_DEBUG("entities.player.items", "+ %u RANGED_ATTACK_POWER", enchant_amount);
                             break;
                         case ITEM_MOD_MANA_REGENERATION:
                             ApplyManaRegenBonus(enchant_amount, apply);
-                            TC_LOG_DEBUG("entities.player.items", "+ {} MANA_REGENERATION", enchant_amount);
+                            TC_LOG_DEBUG("entities.player.items", "+ %u MANA_REGENERATION", enchant_amount);
                             break;
                         case ITEM_MOD_ARMOR_PENETRATION_RATING:
                             ApplyRatingMod(CR_ARMOR_PENETRATION, enchant_amount, apply);
-                            TC_LOG_DEBUG("entities.player.items", "+ {} ARMOR PENETRATION", enchant_amount);
+                            TC_LOG_DEBUG("entities.player.items", "+ %u ARMOR PENETRATION", enchant_amount);
                             break;
                         case ITEM_MOD_SPELL_POWER:
                             ApplySpellPowerBonus(enchant_amount, apply);
-                            TC_LOG_DEBUG("entities.player.items", "+ {} SPELL_POWER", enchant_amount);
+                            TC_LOG_DEBUG("entities.player.items", "+ %u SPELL_POWER", enchant_amount);
                             break;
                         case ITEM_MOD_HEALTH_REGEN:
                             ApplyHealthRegenBonus(enchant_amount, apply);
-                            TC_LOG_DEBUG("entities.player.items", "+ {} HEALTH_REGENERATION", enchant_amount);
+                            TC_LOG_DEBUG("entities.player.items", "+ %u HEALTH_REGENERATION", enchant_amount);
                             break;
                         case ITEM_MOD_SPELL_PENETRATION:
                             ApplySpellPenetrationBonus(enchant_amount, apply);
-                            TC_LOG_DEBUG("entities.player.items", "+ {} SPELL_PENETRATION", enchant_amount);
+                            TC_LOG_DEBUG("entities.player.items", "+ %u SPELL_PENETRATION", enchant_amount);
                             break;
                         case ITEM_MOD_BLOCK_VALUE:  // obsolete
                             break;
                         case ITEM_MOD_MASTERY_RATING:
                             ApplyRatingMod(CR_MASTERY, enchant_amount, apply);
-                            TC_LOG_DEBUG("entities.player.items", "+ {} MASTERY", enchant_amount);
+                            TC_LOG_DEBUG("entities.player.items", "+ %u MASTERY", enchant_amount);
                             break;
                         case ITEM_MOD_PVP_POWER:
                             ApplyRatingMod(CR_PVP_POWER, enchant_amount, apply);
-                            TC_LOG_DEBUG("entities.player.items", "+ {} PVP_POWER", enchant_amount);
+                            TC_LOG_DEBUG("entities.player.items", "+ %u PVP_POWER", enchant_amount);
                             break;
                         default:
                             break;
@@ -15422,7 +15386,7 @@ void Player::ApplyEnchantment(Item* item, EnchantmentSlot slot, bool apply, bool
                     // nothing do..
                     break;
                 default:
-                    TC_LOG_ERROR("entities.player", "Unknown item enchantment (id = {}) display type: {}", enchant_id, enchant_display_type);
+                    TC_LOG_ERROR("entities.player", "Unknown item enchantment (id = %d) display type: %d", enchant_id, enchant_display_type);
                     break;
             }                                               /*switch (enchant_display_type)*/
         }                                                   /*for*/
@@ -15636,7 +15600,7 @@ void Player::PrepareGossipMenu(WorldObject* source, uint32 menuId /*= 0*/, bool 
                     VendorItemData const* vendorItems = itr->second.ActionMenuID ? sObjectMgr->GetNpcVendorItemList(itr->second.ActionMenuID) : creature->GetVendorItems();
                     if (!itr->second.ActionMenuID && (!vendorItems || vendorItems->Empty()))
                     {
-                        TC_LOG_ERROR("sql.sql", "Creature {} (Entry: {} GUID: {} DB GUID: {}) has UNIT_NPC_FLAG_VENDOR set but has an empty trading item list.", creature->GetName().c_str(), creature->GetEntry(), creature->GetGUID().GetCounter(), creature->GetDBTableGUIDLow());
+                        TC_LOG_ERROR("sql.sql", "Creature %s (Entry: %u GUID: %u DB GUID: %u) has UNIT_NPC_FLAG_VENDOR set but has an empty trading item list.", creature->GetName().c_str(), creature->GetEntry(), creature->GetGUID().GetCounter(), creature->GetDBTableGUIDLow());
                         canTalk = false;
                     }
                     break;
@@ -15678,7 +15642,7 @@ void Player::PrepareGossipMenu(WorldObject* source, uint32 menuId /*= 0*/, bool 
                     break;
                 case GOSSIP_OPTION_TRAINER:
                     if (GetClass() != creature->GetCreatureTemplate()->trainer_class && creature->GetCreatureTemplate()->trainer_type == TRAINER_TYPE_CLASS)
-                        TC_LOG_ERROR("sql.sql", "GOSSIP_OPTION_TRAINER:: Player {} (GUID: {}) request wrong gossip menu: {} with wrong class: {} at Creature: {} (Entry: {}, Trainer Class: {})",
+                        TC_LOG_ERROR("sql.sql", "GOSSIP_OPTION_TRAINER:: Player %s (GUID: %u) request wrong gossip menu: %u with wrong class: %u at Creature: %s (Entry: %u, Trainer Class: %u)",
                         GetName().c_str(), GetGUID().GetCounter(), PlayerTalkClass->GetGossipMenu().GetMenuId(), GetClass(), creature->GetName().c_str(), creature->GetEntry(), creature->GetCreatureTemplate()->trainer_class);
                     // no break;
                 case GOSSIP_OPTION_GOSSIP:
@@ -15694,7 +15658,7 @@ void Player::PrepareGossipMenu(WorldObject* source, uint32 menuId /*= 0*/, bool 
                         canTalk = false;
                     break;
                 default:
-                    TC_LOG_ERROR("sql.sql", "Creature entry {} has unknown gossip option {} for menu {}", creature->GetEntry(), itr->second.OptionType, itr->second.MenuID);
+                    TC_LOG_ERROR("sql.sql", "Creature entry %u has unknown gossip option %u for menu %u", creature->GetEntry(), itr->second.OptionType, itr->second.MenuID);
                     canTalk = false;
                     break;
             }
@@ -15798,7 +15762,7 @@ void Player::OnGossipSelect(WorldObject* source, uint32 gossipListId, uint32 men
     {
         if (gossipOptionId > GOSSIP_OPTION_QUESTGIVER)
         {
-            TC_LOG_ERROR("entities.player", "Player guid {} request invalid gossip option for GameObject entry {}", GetGUID().GetCounter(), source->GetEntry());
+            TC_LOG_ERROR("entities.player", "Player guid %u request invalid gossip option for GameObject entry %u", GetGUID().GetCounter(), source->GetEntry());
             return;
         }
     }
@@ -15917,7 +15881,7 @@ void Player::OnGossipSelect(WorldObject* source, uint32 gossipListId, uint32 men
 
             if (bgTypeId == BATTLEGROUND_TYPE_NONE)
             {
-                TC_LOG_ERROR("entities.player", "a user (guid {}) requested battlegroundlist from a npc who is no battlemaster", GetGUID().GetCounter());
+                TC_LOG_ERROR("entities.player", "a user (guid %u) requested battlegroundlist from a npc who is no battlemaster", GetGUID().GetCounter());
                 return;
             }
 
@@ -16034,6 +15998,24 @@ void Player::PrepareQuestMenu(ObjectGuid guid)
     }
 }
 
+// True when every objective of the quest is one the turn-in page checks itself (items, currency, money), or it has none.
+static bool IsPlainTurnIn(Quest const* quest)
+{
+    for (QuestObjective const& objective : quest->Objectives)
+    {
+        switch (objective.Type)
+        {
+            case QUEST_OBJECTIVE_ITEM:
+            case QUEST_OBJECTIVE_CURRENCY:
+            case QUEST_OBJECTIVE_MONEY:
+                break;
+            default:
+                return false;
+        }
+    }
+    return true;
+}
+
 void Player::SendPreparedQuest(WorldObject* source)
 {
     QuestMenu& questMenu = PlayerTalkClass->GetQuestMenu();
@@ -16062,6 +16044,13 @@ void Player::SendPreparedQuest(WorldObject* source)
 
                 if (quest->IsTurnIn() && quest->IsRepeatable() && !quest->IsDailyOrWeekly())
                     PlayerTalkClass->SendQuestGiverRequestItems(quest, source->GetGUID(), CanCompleteRepeatableQuest(quest), true);
+                // A turn-in quest (QuestType 0) has nothing to accept: the giver that also ends it hands it in on the first talk,
+                // as when it is picked from his quest list (HandleQuestgiverQueryQuestOpcode). The details page it got here had no
+                // text and an Accept button (Lower the Boom 26936). Only for turn-ins whose requirements the turn-in page itself
+                // checks (items, currency, money): a few QuestType 0 quests carry kill or reputation objectives, which nothing
+                // on that path would check.
+                else if (quest->IsTurnIn() && source->hasInvolvedQuest(questId) && IsPlainTurnIn(quest))
+                    PlayerTalkClass->SendQuestGiverRequestItems(quest, source->GetGUID(), CanRewardQuest(quest, false), true);
                 else
                     PlayerTalkClass->SendQuestGiverQuestDetails(quest, source->GetGUID(), true);
             }
@@ -16223,8 +16212,14 @@ bool Player::CanCompleteQuest(uint32 questId)
             if (qInfo->HasSpecialFlag(QUEST_SPECIAL_FLAGS_EXPLORATION_OR_EVENT) && !questStatus.Explored)
                 return false;
 
+            // #1016: an objective flagged optional (QuestObjective.db2 flag 0x4, e.g. 8488 '[Optional] Speak with Apprentice
+            // Mirveda') never blocks completion - TrinityCore QUEST_OBJECTIVE_FLAG_OPTIONAL; kept local so QuestDef.h is untouched
+            constexpr uint32 QUEST_OBJECTIVE_FLAG_OPTIONAL_LOCAL = 0x4;
             for (const auto& questObjective : qInfo->Objectives)
             {
+                if (questObjective.Flags & QUEST_OBJECTIVE_FLAG_OPTIONAL_LOCAL)
+                    continue;
+
                 if (!IsQuestObjectiveComplete(qInfo, questObjective))
                     return false;
             }
@@ -16298,8 +16293,9 @@ bool Player::CanCompleteRepeatableQuest(Quest const* quest)
 
 bool Player::CanRewardQuest(Quest const* quest, bool msg)
 {
-    // not auto complete quest and not completed quest (only cheating case, then ignore without message)
-    if (!quest->IsDFQuest() && !quest->IsTurnIn() && !(quest->GetFlags() & QUEST_FLAGS_AUTO_COMPLETE) && GetQuestStatus(quest->GetQuestId()) != QUEST_STATUS_COMPLETE)
+    // not a turn-in quest and not completed quest (only cheating case, then ignore without message). A quest handed in from the
+    // log (QUEST_FLAGS_AUTO_COMPLETE) must be completed too: the flag does not waive its objectives.
+    if (!quest->IsDFQuest() && !quest->IsTurnIn() && GetQuestStatus(quest->GetQuestId()) != QUEST_STATUS_COMPLETE)
         return false;
 
     // daily quest can't be rewarded (25 daily quest already completed)
@@ -16446,27 +16442,17 @@ void Player::AddQuestAndCheckCompletion(Quest const* quest, Object* questGiver)
     if (!questGiver)
         return;
 
+    // #998: the script-class hooks (sScriptMgr->OnQuestAccept) already ran in AddQuest above ("script managment for every
+    // quest"); calling them here too ran every old-style accept script twice (escorts started twice). Only the AI hooks here.
     switch (questGiver->GetTypeId())
     {
         case TYPEID_UNIT:
-#ifdef ELUNA
-            if (sHookMgr->OnQuestAccept(this, questGiver->ToCreature(), quest))
-                return;
-#endif
             questGiver->ToCreature()->AI()->OnQuestAccept(this, quest);
             break;
         case TYPEID_ITEM:
         case TYPEID_CONTAINER:
-        {
-            Item* item = (Item*)questGiver;
-            sScriptMgr->OnQuestAccept(this, item, quest);
             break;
-        }
         case TYPEID_GAMEOBJECT:
-#ifdef ELUNA
-            if (sHookMgr->OnQuestAccept(this, questGiver->ToGameObject(), quest))
-                return;
-#endif
             questGiver->ToGameObject()->AI()->OnQuestAccept(this, quest);
             break;
         default:
@@ -16506,7 +16492,7 @@ void Player::AddQuest(Quest const* quest, Object* questGiver)
             questObjective.Type == QUEST_OBJECTIVE_AREATRIGGER)
             continue;
 
-        m_questObjectiveStatus.emplace(questObjective.ID, uint32(0));
+        m_questObjectiveStatus[questObjective.ID] = 0;
         m_questObjectiveStatusSave.emplace(questObjective.ID, true);
     }
 
@@ -16548,11 +16534,7 @@ void Player::AddQuest(Quest const* quest, Object* questGiver)
         switch (questGiver->GetTypeId())
         {
             case TYPEID_UNIT:
-#ifdef ELUNA
-                if (sHookMgr->OnQuestAccept(this, questGiver->ToCreature(), quest))
-                    break;
-#endif
-                questGiver->ToCreature()->AI()->OnQuestAccept(this, quest);
+                sScriptMgr->OnQuestAccept(this, (questGiver->ToCreature()), quest);
                 break;
             case TYPEID_ITEM:
             case TYPEID_CONTAINER:
@@ -16562,11 +16544,7 @@ void Player::AddQuest(Quest const* quest, Object* questGiver)
                     break;
                 }
             case TYPEID_GAMEOBJECT:
-#ifdef ELUNA
-                if (sHookMgr->OnQuestAccept(this, questGiver->ToGameObject(), quest))
-                    break;
-#endif
-                questGiver->ToGameObject()->AI()->OnQuestAccept(this, quest);
+                sScriptMgr->OnQuestAccept(this, questGiver->ToGameObject(), quest);
                 break;
             default:
                 break;
@@ -16576,7 +16554,6 @@ void Player::AddQuest(Quest const* quest, Object* questGiver)
     SendQuestUpdate(questId);
 
     sScriptMgr->OnQuestStatusChange(this, quest, oldStatus, questStatusData.Status);
-    sScriptMgr->OnQuestStatusChange(this, questId);
     sScriptMgr->OnPlayerQuestAdded(this, quest);
 }
 
@@ -16926,10 +16903,13 @@ void Player::RewardQuest(Quest const* quest, uint32 reward, Object* questGiver, 
         SendQuestReward(quest, XP);
 
     // cast spells after mark quest complete (some spells have quest completed state requirements in spell_area data)
-    if (quest->GetRewDisplaySpell() > 0)
-        CastSpell(this, quest->GetRewDisplaySpell(), true);
-    else if (quest->GetRewSpell() > 0)
+    // #514: the cast spell (RewardSpell) wins and the display spell is only the fallback - as the Init tree, AC
+    // (PlayerQuest.cpp:855 GetRewSpellCast first) and alexkulya. Display-first (upstream c6c7d32e) cast e.g. Pack
+    // Hobgoblin 69046 on the player instead of 77534 that teaches it (83 quests whose cast spell learns the display spell).
+    if (quest->GetRewSpell() > 0)
         CastSpell(this, quest->GetRewSpell(), true);
+    else if (quest->GetRewDisplaySpell() > 0)
+        CastSpell(this, quest->GetRewDisplaySpell(), true);
 
     if (quest->GetZoneOrSort() > 0)
         UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_COMPLETE_QUESTS_IN_ZONE, quest->GetZoneOrSort());
@@ -16977,6 +16957,10 @@ void Player::RewardQuest(Quest const* quest, uint32 reward, Object* questGiver, 
         }
 
         PlayerTalkClass->ClearMenus();
+        if (Creature* creatureQGiver = questGiver->ToCreature())
+            creatureQGiver->AI()->OnQuestReward(this, quest, reward);
+        else if (GameObject* goQGiver = questGiver->ToGameObject())
+            goQGiver->AI()->OnQuestReward(this, quest, reward);
     }
 
     sScriptMgr->OnQuestStatusChange(this, quest, oldStatus, QUEST_STATUS_REWARDED);
@@ -17034,7 +17018,7 @@ bool Player::SatisfyQuestSkill(Quest const* qInfo, bool msg) const
         if (msg)
         {
             SendCanTakeQuestResponse(QUEST_ERR_NONE);
-            TC_LOG_DEBUG("misc", "SatisfyQuestSkill: Sent QUEST_ERR_NONE (questId: {}) because player does not have required skill value.", qInfo->GetQuestId());
+            TC_LOG_DEBUG("misc", "SatisfyQuestSkill: Sent QUEST_ERR_NONE (questId: %u) because player does not have required skill value.", qInfo->GetQuestId());
         }
 
         return false;
@@ -17050,7 +17034,7 @@ bool Player::SatisfyQuestLevel(Quest const* qInfo, bool msg)
         if (msg)
         {
             SendCanTakeQuestResponse(QUEST_ERR_FAILED_LOW_LEVEL);
-            TC_LOG_DEBUG("misc", "SatisfyQuestLevel: Sent QUEST_ERR_FAILED_LOW_LEVEL (questId: {}) because player does not have required (min) level.", qInfo->GetQuestId());
+            TC_LOG_DEBUG("misc", "SatisfyQuestLevel: Sent QUEST_ERR_FAILED_LOW_LEVEL (questId: %u) because player does not have required (min) level.", qInfo->GetQuestId());
         }
         return false;
     }
@@ -17059,7 +17043,7 @@ bool Player::SatisfyQuestLevel(Quest const* qInfo, bool msg)
         if (msg)
         {
             SendCanTakeQuestResponse(QUEST_ERR_NONE); // There doesn't seem to be a specific response for too high player level
-            TC_LOG_DEBUG("misc", "SatisfyQuestLevel: Sent QUEST_ERR_FAILED_LOW_LEVEL (questId: {}) because player does not have required (max) level.", qInfo->GetQuestId());
+            TC_LOG_DEBUG("misc", "SatisfyQuestLevel: Sent QUEST_ERR_FAILED_LOW_LEVEL (questId: %u) because player does not have required (max) level.", qInfo->GetQuestId());
         }
         return false;
     }
@@ -17097,8 +17081,10 @@ bool Player::SatisfyQuestPreviousQuest(Quest const* qInfo, bool msg) const
     if (qInfo->GetPrevQuestId() > 0 && IsQuestRewarded(prevId))
         return true;
 
-    // If negative previous quest active, return true
-    if (qInfo->GetPrevQuestId() < 0 && GetQuestStatus(prevId) == QUEST_STATUS_INCOMPLETE)
+    // If negative previous quest taken (in the log, complete or rewarded), return true. #982: AC meaning
+    // (AC PlayerQuest.cpp:1086 `!= QUEST_STATUS_NONE`). cba8d60e narrowed it to INCOMPLETE only, but our data's 165
+    // negative PrevQuestIDs were written for "taken", so a quest whose breadcrumb was already handed in became untakeable.
+    if (qInfo->GetPrevQuestId() < 0 && GetQuestStatus(prevId) != QUEST_STATUS_NONE)
         return true;
 
     // Has only positive prev. quests in non-rewarded state
@@ -17106,7 +17092,7 @@ bool Player::SatisfyQuestPreviousQuest(Quest const* qInfo, bool msg) const
     if (msg)
     {
         SendCanTakeQuestResponse(QUEST_ERR_NONE);
-        TC_LOG_DEBUG("misc", "SatisfyQuestPreviousQuest: Sent QUEST_ERR_NONE (questId: {}) because player does not have required quest (3).", qInfo->GetQuestId());
+        TC_LOG_DEBUG("misc", "SatisfyQuestPreviousQuest: Sent QUEST_ERR_NONE (questId: %u) because player does not have required quest (3).", qInfo->GetQuestId());
     }
 
     return false;
@@ -17148,7 +17134,7 @@ bool Player::SatisfyQuestDependentPreviousQuests(Quest const* qInfo, bool msg) c
                     if (msg)
                     {
                         SendCanTakeQuestResponse(QUEST_ERR_NONE);
-                        TC_LOG_DEBUG("misc", "SatisfyQuestDependentPreviousQuests: Sent QUEST_ERR_NONE (questId: {}) because player does not have required quest (1).", qInfo->GetQuestId());
+                        TC_LOG_DEBUG("misc", "SatisfyQuestDependentPreviousQuests: Sent QUEST_ERR_NONE (questId: %u) because player does not have required quest (1).", qInfo->GetQuestId());
                     }
 
                     return false;
@@ -17163,7 +17149,7 @@ bool Player::SatisfyQuestDependentPreviousQuests(Quest const* qInfo, bool msg) c
     if (msg)
     {
         SendCanTakeQuestResponse(QUEST_ERR_NONE);
-        TC_LOG_DEBUG("misc", "SatisfyQuestDependentPreviousQuests: Sent QUEST_ERR_NONE (questId: {}) because player does not have required quest (2).", qInfo->GetQuestId());
+        TC_LOG_DEBUG("misc", "SatisfyQuestDependentPreviousQuests: Sent QUEST_ERR_NONE (questId: %u) because player does not have required quest (2).", qInfo->GetQuestId());
     }
 
     return false;
@@ -17181,7 +17167,7 @@ bool Player::SatisfyQuestClass(Quest const* qInfo, bool msg) const
         if (msg)
         {
             SendCanTakeQuestResponse(QUEST_ERR_NONE);
-            TC_LOG_DEBUG("misc", "SatisfyQuestClass: Sent QUEST_ERR_NONE (questId: {}) because player does not have required class.", qInfo->GetQuestId());
+            TC_LOG_DEBUG("misc", "SatisfyQuestClass: Sent QUEST_ERR_NONE (questId: %u) because player does not have required class.", qInfo->GetQuestId());
         }
 
         return false;
@@ -17200,7 +17186,7 @@ bool Player::SatisfyQuestRace(Quest const* qInfo, bool msg)
         if (msg)
         {
             SendCanTakeQuestResponse(QUEST_ERR_FAILED_WRONG_RACE);
-            TC_LOG_DEBUG("misc", "SatisfyQuestRace: Sent QUEST_ERR_FAILED_WRONG_RACE (questId: {}) because player does not have required race.", qInfo->GetQuestId());
+            TC_LOG_DEBUG("misc", "SatisfyQuestRace: Sent QUEST_ERR_FAILED_WRONG_RACE (questId: %u) because player does not have required race.", qInfo->GetQuestId());
 
         }
         return false;
@@ -17216,7 +17202,7 @@ bool Player::SatisfyQuestReputation(Quest const* qInfo, bool msg)
         if (msg)
         {
             SendCanTakeQuestResponse(QUEST_ERR_NONE);
-            TC_LOG_DEBUG("misc", "SatisfyQuestReputation: Sent QUEST_ERR_NONE (questId: {}) because player does not have required reputation (min).", qInfo->GetQuestId());
+            TC_LOG_DEBUG("misc", "SatisfyQuestReputation: Sent QUEST_ERR_NONE (questId: %u) because player does not have required reputation (min).", qInfo->GetQuestId());
         }
         return false;
     }
@@ -17227,7 +17213,7 @@ bool Player::SatisfyQuestReputation(Quest const* qInfo, bool msg)
         if (msg)
         {
             SendCanTakeQuestResponse(QUEST_ERR_NONE);
-            TC_LOG_DEBUG("misc", "SatisfyQuestReputation: Sent QUEST_ERR_NONE (questId: {}) because player does not have required reputation (max).", qInfo->GetQuestId());
+            TC_LOG_DEBUG("misc", "SatisfyQuestReputation: Sent QUEST_ERR_NONE (questId: %u) because player does not have required reputation (max).", qInfo->GetQuestId());
         }
         return false;
     }
@@ -17245,7 +17231,7 @@ bool Player::SatisfyQuestReputation(Quest const* qInfo, bool msg)
             if (msg)
             {
                 SendCanTakeQuestResponse(QUEST_ERR_NONE);
-                TC_LOG_DEBUG("misc", "SatisfyQuestReputation: Sent QUEST_ERR_NONE (questId: {}) because player does not have required reputation (ReputationObjective2).", qInfo->GetQuestId());
+                TC_LOG_DEBUG("misc", "SatisfyQuestReputation: Sent QUEST_ERR_NONE (questId: %u) because player does not have required reputation (ReputationObjective2).", qInfo->GetQuestId());
             }
 
             return false;
@@ -17262,7 +17248,7 @@ bool Player::SatisfyQuestStatus(Quest const* qInfo, bool msg)
         if (msg)
         {
             SendCanTakeQuestResponse(QUEST_ERR_ALREADY_ON1);
-            TC_LOG_DEBUG("misc", "SatisfyQuestStatus: Sent QUEST_ERR_ALREADY_ON1 (questId: {}) because player quest status is not NONE.", qInfo->GetQuestId());
+            TC_LOG_DEBUG("misc", "SatisfyQuestStatus: Sent QUEST_ERR_ALREADY_ON1 (questId: %u) because player quest status is not NONE.", qInfo->GetQuestId());
         }
         return false;
     }
@@ -17276,9 +17262,9 @@ bool Player::SatisfyQuestConditions(Quest const* qInfo, bool msg)
         if (msg)
         {
             SendCanTakeQuestResponse(QUEST_ERR_NONE);
-            TC_LOG_DEBUG("misc", "SatisfyQuestConditions: Sent QUEST_ERR_NONE (questId: {}) because player does not meet conditions.", qInfo->GetQuestId());
+            TC_LOG_DEBUG("misc", "SatisfyQuestConditions: Sent QUEST_ERR_NONE (questId: %u) because player does not meet conditions.", qInfo->GetQuestId());
         }
-        TC_LOG_DEBUG("condition", "Player::SatisfyQuestConditions: conditions not met for quest {}", qInfo->GetQuestId());
+        TC_LOG_DEBUG("condition", "Player::SatisfyQuestConditions: conditions not met for quest %u", qInfo->GetQuestId());
         return false;
     }
     return true;
@@ -17291,7 +17277,7 @@ bool Player::SatisfyQuestTimed(Quest const* qInfo, bool msg)
         if (msg)
         {
             SendCanTakeQuestResponse(QUEST_ERR_ONLY_ONE_TIMED);
-            TC_LOG_DEBUG("misc", "SatisfyQuestTimed: Sent QUEST_ERR_ONLY_ONE_TIMED (questId: {}) because player is already on a timed quest.", qInfo->GetQuestId());
+            TC_LOG_DEBUG("misc", "SatisfyQuestTimed: Sent QUEST_ERR_ONLY_ONE_TIMED (questId: %u) because player is already on a timed quest.", qInfo->GetQuestId());
         }
         return false;
     }
@@ -17320,7 +17306,7 @@ bool Player::SatisfyQuestExclusiveGroup(Quest const* qInfo, bool msg)
             if (msg)
             {
                 SendCanTakeQuestResponse(QUEST_ERR_NONE);
-                TC_LOG_DEBUG("misc", "SatisfyQuestExclusiveGroup: Sent QUEST_ERR_NONE (questId: {}) because player already did daily quests in exclusive group.", qInfo->GetQuestId());
+                TC_LOG_DEBUG("misc", "SatisfyQuestExclusiveGroup: Sent QUEST_ERR_NONE (questId: %u) because player already did daily quests in exclusive group.", qInfo->GetQuestId());
             }
 
             return false;
@@ -17332,7 +17318,7 @@ bool Player::SatisfyQuestExclusiveGroup(Quest const* qInfo, bool msg)
             if (msg)
             {
                 SendCanTakeQuestResponse(QUEST_ERR_NONE);
-                TC_LOG_DEBUG("misc", "SatisfyQuestExclusiveGroup: Sent QUEST_ERR_NONE (questId: {}) because player already did quest in exclusive group.", qInfo->GetQuestId());
+                TC_LOG_DEBUG("misc", "SatisfyQuestExclusiveGroup: Sent QUEST_ERR_NONE (questId: %u) because player already did quest in exclusive group.", qInfo->GetQuestId());
             }
             return false;
         }
@@ -17585,6 +17571,26 @@ void Player::SendQuestUpdate(uint32 questId)
     UpdateForQuestWorldObjects();
     UpdatePhasing();
     UpdateAreaAndZonePhase();
+    SendConditionalQuestPOIUpdate();
+}
+
+// Quest POI blobs can have per-player conditions (CONDITION_SOURCE_TYPE_QUEST_POI_BLOB) that depend on other quests,
+// e.g. a turn-in NPC who stands somewhere else once a side quest is done. The client asks for a quest's blobs when it
+// gets the quest (and at login) and keeps them, so after every quest status change resend the blobs of the quests in
+// the log that have such conditions. Nothing is sent, and only a flag is checked, while no blob has conditions.
+void Player::SendConditionalQuestPOIUpdate()
+{
+    if (!sConditionMgr->HasAnyQuestPOIBlobConditions() || !IsInWorld() || GetSession()->IsBot())
+        return;
+
+    std::vector<uint32> questIds;
+    for (uint16 slot = 0; slot < MAX_QUEST_LOG_SIZE; ++slot)
+        if (uint32 questId = GetQuestSlotQuestId(slot))
+            if (sConditionMgr->GetConditionsForQuestPOIBlobs(questId))
+                questIds.push_back(questId);
+
+    if (!questIds.empty())
+        GetSession()->SendQuestPOIQueryResponse(questIds);
 }
 
 QuestGiverStatus Player::GetQuestDialogStatus(Object const* questgiver)
@@ -17621,7 +17627,7 @@ QuestGiverStatus Player::GetQuestDialogStatus(Object const* questgiver)
         }
         default:
             // it's impossible, but check
-            TC_LOG_ERROR("network", "Warning: GetDialogStatus called for unexpected type {}", questgiver->GetTypeId());
+            TC_LOG_ERROR("network", "Warning: GetDialogStatus called for unexpected type %u", questgiver->GetTypeId());
             return QuestGiverStatus::None;
     }
 
@@ -17715,7 +17721,7 @@ uint16 Player::GetReqKillOrCastCurrentCount(uint32 quest_id, int32 entry)
     if (!qInfo)
         return 0;
 
-    if (qInfo->HasQuestObjectiveType(QUEST_OBJECTIVE_ITEM))
+    if (qInfo->HasQuestObjectiveType(QUEST_OBJECTIVE_MONSTER))
         for (auto const& questObjective : qInfo->Objectives)
             if (questObjective.Type == QUEST_OBJECTIVE_MONSTER && questObjective.ObjectID == entry)
                 return GetQuestObjectiveCounter(questObjective.ID);
@@ -17827,12 +17833,27 @@ void Player::AreaExploredOrEventHappens(uint32 questId)
             {
                 q_status.Explored = true;
                 m_QuestStatusSave[questId] = true;
-                SetQuestSlotState(log_slot, QUEST_STATE_COMPLETE);
-                // m_QuestStatusSave[questId] = QUEST_DEFAULT_SAVE_TYPE;
-                // Todo 
-
-                SendQuestComplete(questId);
+                // Only the explored flag is set here. The quest log's COMPLETE state and SMSG_QUEST_UPDATE_COMPLETE belong
+                // to CompleteQuest below, once every objective is done: sent here (3.3.5's "exploration succeeded"), they
+                // marked a quest with objectives still open as complete on the client (Unusual Behavior... Even For
+                // Gnolls 27152: investigated before Moldfang was killed). The client then had nothing to react to when the
+                // quest really completed, so a quest handed in from the log (QUEST_FLAGS_AUTO_COMPLETE) never offered its
+                // turn-in. An event objective shows as done through its own credit (SendQuestUpdateAddCreditSimple).
             }
+
+            // An event objective (type AREATRIGGER, ObjectID -1: "the event happened") is what this call reports, so it is
+            // counted here. HandleAreaTriggerOpcode counts it for quests completed by entering an areatrigger; a quest
+            // completed by a scripted event (SmartAI CALL_AREAEXPLOREDOREVENTHAPPENS, quest scripts) was never counted
+            // and could not complete.
+            if (q_status.Status == QUEST_STATUS_INCOMPLETE)
+                if (Quest const* quest = sObjectMgr->GetQuestTemplate(questId))
+                    for (QuestObjective const& objective : quest->Objectives)
+                        if (objective.Type == QUEST_OBJECTIVE_AREATRIGGER && int32(objective.ObjectID) == -1 && !GetQuestObjectiveCounter(objective.ID))
+                        {
+                            m_questObjectiveStatus[objective.ID] = 1;
+                            MarkQuestObjectiveToSave(questId, objective.ID);
+                            SendQuestUpdateAddCreditSimple(quest, &objective);
+                        }
         }
         if (CanCompleteQuest(questId))
             CompleteQuest(questId);
@@ -18064,8 +18085,8 @@ void Player::KilledPlayerCredit()
                     uint32 currentCounter = GetQuestObjectiveCounter(questObjective.ID);
                     if (currentCounter < uint32(questObjective.Amount))
                     {
-                        m_questObjectiveStatus[questObjective.ObjectID] = currentCounter + addKillCount;
-                        MarkQuestObjectiveToSave(questId, questObjective.ObjectID);
+                        m_questObjectiveStatus[questObjective.ID] = currentCounter + addKillCount;
+                        MarkQuestObjectiveToSave(questId, questObjective.ID);
 
                         SendQuestUpdateAddPlayer(qInfo, &questObjective, currentCounter, addKillCount);
                     }
@@ -18310,7 +18331,7 @@ void Player::SendQuestComplete(uint32 questId) const
 void Player::SendQuestReward(Quest const* quest, uint32 XP)
 {
     uint32 questId = quest->GetQuestId();
-    TC_LOG_DEBUG("network", "WORLD: Sent SMSG_QUESTGIVER_QUEST_COMPLETE quest = {}", questId);
+    TC_LOG_DEBUG("network", "WORLD: Sent SMSG_QUESTGIVER_QUEST_COMPLETE quest = %u", questId);
     sGameEventMgr->HandleQuestComplete(questId);
 
     uint32 xp = 0;
@@ -18343,8 +18364,8 @@ void Player::SendQuestFailed(uint32 questId, InventoryResult reason)
     if (questId)
     {
         WorldPacket data(SMSG_QUESTGIVER_QUEST_FAILED, 4 + 4);
-        data << uint32(reason);                             // failed reason (valid reasons: 4, 16, 50, 17, 74, other values show default message)
         data << uint32(questId);
+        data << uint32(reason);                             // failed reason (valid reasons: 4, 16, 50, 17, 74, other values show default message)
         GetSession()->SendPacket(&data);
         TC_LOG_DEBUG("network", "WORLD: Sent SMSG_QUESTGIVER_QUEST_FAILED");
     }
@@ -18480,10 +18501,7 @@ void Player::SendQuestUpdateAddCredit(Quest const* quest, QuestObjective const* 
 
     uint16 logSlot = FindQuestSlot(quest->GetQuestId());
     if (logSlot < MAX_QUEST_LOG_SIZE)
-    {
         SetQuestSlotCounter(logSlot, objective->StorageIndex, GetQuestSlotCounter(logSlot, objective->StorageIndex) + addCount);
-        sScriptMgr->OnQuestObjectiveProgress(this, quest, objective->StorageIndex, GetQuestSlotCounter(logSlot, objective->StorageIndex));
-    }
 }
 
 void Player::SendQuestUpdateAddCreditSimple(Quest const* quest, QuestObjective const* objective)
@@ -18513,10 +18531,7 @@ void Player::SendQuestUpdateAddPlayer(Quest const* quest, QuestObjective const* 
 
     uint16 logSlot = FindQuestSlot(quest->GetQuestId());
     if (logSlot < MAX_QUEST_LOG_SIZE)
-    {
         SetQuestSlotCounter(logSlot, objective->StorageIndex, GetQuestSlotCounter(logSlot, objective->StorageIndex) + addCount);
-        sScriptMgr->OnQuestObjectiveProgress(this, quest, objective->StorageIndex, GetQuestSlotCounter(logSlot, objective->StorageIndex));
-    }
 
     UpdateAreaAndZonePhase();
 }
@@ -18733,7 +18748,7 @@ bool Player::LoadFromDB(ObjectGuid guid, CharacterDatabaseQueryHolder const& hol
     {
         std::string name = "<unknown>";
         sObjectMgr->GetPlayerNameByGUID(guid, name);
-        TC_LOG_ERROR("entities.player", "Player {} (GUID: {}) not found in table `characters`, can't load. ", name.c_str(), guid.GetCounter());
+        TC_LOG_ERROR("entities.player", "Player %s (GUID: %u) not found in table `characters`, can't load. ", name.c_str(), guid.GetCounter());
         return false;
     }
 
@@ -18745,13 +18760,13 @@ bool Player::LoadFromDB(ObjectGuid guid, CharacterDatabaseQueryHolder const& hol
     // player should be able to load/delete character only with correct account!
     if (dbAccountId != GetSession()->GetAccountId())
     {
-        TC_LOG_ERROR("entities.player", "Player (GUID: {}) loading from wrong account (is: {}, should be: {})", guid.GetCounter(), GetSession()->GetAccountId(), dbAccountId);
+        TC_LOG_ERROR("entities.player", "Player (GUID: %u) loading from wrong account (is: %u, should be: %u)", guid.GetCounter(), GetSession()->GetAccountId(), dbAccountId);
         return false;
     }
 
     if (holder.GetPreparedResult(PLAYER_LOGIN_QUERY_LOAD_BANNED))
     {
-        TC_LOG_ERROR("entities.player", "Player (GUID: {}) is banned, can't load.", guid.GetCounter());
+        TC_LOG_ERROR("entities.player", "Player (GUID: %u) is banned, can't load.", guid.GetCounter());
         return false;
     }
 
@@ -18777,7 +18792,7 @@ bool Player::LoadFromDB(ObjectGuid guid, CharacterDatabaseQueryHolder const& hol
     uint8 gender = fields[5].GetUInt8();
     if (!IsValidGender(gender))
     {
-        TC_LOG_ERROR("entities.player", "Player ({}) has wrong gender ({}), can't be loaded.", guid.ToString().c_str(), gender);
+        TC_LOG_ERROR("entities.player", "Player (%s) has wrong gender (%u), can't be loaded.", guid.ToString().c_str(), gender);
         return false;
     }
 
@@ -18825,7 +18840,7 @@ bool Player::LoadFromDB(ObjectGuid guid, CharacterDatabaseQueryHolder const& hol
         m_items[slot] = nullptr;
     }
 
-    TC_LOG_DEBUG("entities.player.loading", "Load Basic value of player {} is: ", m_name.c_str());
+    TC_LOG_DEBUG("entities.player.loading", "Load Basic value of player %s is: ", m_name.c_str());
     outDebugValues();
 
     //Need to call it to initialize m_team (m_team can be calculated from race)
@@ -18883,7 +18898,7 @@ bool Player::LoadFromDB(ObjectGuid guid, CharacterDatabaseQueryHolder const& hol
     MapEntry const* mapEntry = sMapStore.LookupEntry(mapId);
     if (!mapEntry || !IsPositionValid())
     {
-        TC_LOG_ERROR("entities.player", "Player (guidlow {}) have invalid coordinates (MapId: {} X: {} Y: {} Z: {} O: {}). Teleport to default race/class locations.", guid.GetCounter(), mapId, GetPositionX(), GetPositionY(), GetPositionZ(), GetOrientation());
+        TC_LOG_ERROR("entities.player", "Player (guidlow %d) have invalid coordinates (MapId: %u X: %f Y: %f Z: %f O: %f). Teleport to default race/class locations.", guid.GetCounter(), mapId, GetPositionX(), GetPositionY(), GetPositionZ(), GetOrientation());
         RelocateToHomebind();
     }
     // Player was saved in Arena or Bg
@@ -18921,7 +18936,7 @@ bool Player::LoadFromDB(ObjectGuid guid, CharacterDatabaseQueryHolder const& hol
             //if (mapId == MAPID_INVALID) -- code kept for reference
             if (int16(mapId) == int16(-1)) // Battleground Entry Point not found (???)
             {
-                TC_LOG_ERROR("entities.player", "Player (guidlow {}) was in BG in database, but BG was not found, and entry point was invalid! Teleport to default race/class locations.", guid.GetCounter());
+                TC_LOG_ERROR("entities.player", "Player (guidlow %d) was in BG in database, but BG was not found, and entry point was invalid! Teleport to default race/class locations.", guid.GetCounter());
                 RelocateToHomebind();
             }
             else
@@ -18958,12 +18973,12 @@ bool Player::LoadFromDB(ObjectGuid guid, CharacterDatabaseQueryHolder const& hol
 
             if (!nodeEntry)                                      // don't know taxi start node, to homebind
             {
-                TC_LOG_ERROR("entities.player", "Character {} have wrong data in taxi destination list, teleport to homebind.", GetGUID().GetCounter());
+                TC_LOG_ERROR("entities.player", "Character %u have wrong data in taxi destination list, teleport to homebind.", GetGUID().GetCounter());
                 RelocateToHomebind();
             }
             else                                                // have start node, to it
             {
-                TC_LOG_ERROR("entities.player", "Character {} have too short taxi destination list, teleport to original node.", GetGUID().GetCounter());
+                TC_LOG_ERROR("entities.player", "Character %u have too short taxi destination list, teleport to original node.", GetGUID().GetCounter());
                 mapId = nodeEntry->map_id;
                 Relocate(nodeEntry->x, nodeEntry->y, nodeEntry->z, 0.0f);
             }
@@ -18992,7 +19007,7 @@ bool Player::LoadFromDB(ObjectGuid guid, CharacterDatabaseQueryHolder const& hol
     {
         if (GetSession()->Expansion() < mapEntry->Expansion())
         {
-            TC_LOG_DEBUG("entities.player.loading", "Player {} using client without required expansion tried login at non accessible map {}", GetName().c_str(), mapId);
+            TC_LOG_DEBUG("entities.player.loading", "Player %s using client without required expansion tried login at non accessible map %u", GetName().c_str(), mapId);
             RelocateToHomebind();
         }
 
@@ -19013,13 +19028,13 @@ bool Player::LoadFromDB(ObjectGuid guid, CharacterDatabaseQueryHolder const& hol
         AreaTriggerStruct const* at = sObjectMgr->GetGoBackTrigger(mapId);
         if (at)
         {
-            TC_LOG_ERROR("entities.player", "Player (guidlow {}) is teleported to gobacktrigger (Map: {} X: {} Y: {} Z: {} O: {}).", guid.GetCounter(), mapId, GetPositionX(), GetPositionY(), GetPositionZ(), GetOrientation());
+            TC_LOG_ERROR("entities.player", "Player (guidlow %d) is teleported to gobacktrigger (Map: %u X: %f Y: %f Z: %f O: %f).", guid.GetCounter(), mapId, GetPositionX(), GetPositionY(), GetPositionZ(), GetOrientation());
             Relocate(at->target_X, at->target_Y, at->target_Z, GetOrientation());
             mapId = at->target_mapId;
         }
         else
         {
-            TC_LOG_ERROR("entities.player", "Player (guidlow {}) is teleported to home (Map: {} X: {} Y: {} Z: {} O: {}).", guid.GetCounter(), mapId, GetPositionX(), GetPositionY(), GetPositionZ(), GetOrientation());
+            TC_LOG_ERROR("entities.player", "Player (guidlow %d) is teleported to home (Map: %u X: %f Y: %f Z: %f O: %f).", guid.GetCounter(), mapId, GetPositionX(), GetPositionY(), GetPositionZ(), GetOrientation());
             RelocateToHomebind();
         }
         reCreateMap = true;
@@ -19030,12 +19045,35 @@ bool Player::LoadFromDB(ObjectGuid guid, CharacterDatabaseQueryHolder const& hol
         ObjectGuid transGUID(HighGuid::Mo_Transport, transLowGUID);
 
         Transport* transport = nullptr;
-        if (GameObject* go = GetMap()->GetGameObject(transGUID))
-            transport = go->ToTransport();
+        // NOTE (issue #86): use the map resolved above, not GetMap(). SetMap() has not run yet at
+        // this point, so GetMap() asserted (m_currMap == null) and the worldserver crashed on login
+        // for any bot that had logged out standing on a transport (e.g. a boat/zeppelin/elevator).
+        if (map)
+            if (GameObject* go = map->GetGameObject(transGUID))
+                transport = go->ToTransport();
+
+        // #760: a ship/zeppelin keeps its guid when it crosses to its other continent while the player is offline. AC
+        // (PlayerStorage.cpp:5313-5350) finds the motion transport globally (HashMapHolder<MotionTransport>) and logs the
+        // player in on the transport's CURRENT map; looking only on the saved map sent the player to the homebind instead.
+        // Login runs in the session update, outside the map update workers, so reading other maps' stores is safe here.
+        if (!transport)
+            sMapMgr->DoForAllMaps([&](Map* m)
+            {
+                if (!transport && !m->Instanceable())
+                    if (GameObject* go = m->GetGameObject(transGUID))
+                        transport = go->ToTransport();
+            });
+
+        if (transport && transport->GetMap() != map)
+            map = transport->GetMap();
 
         if (transport)
         {
-            float x = fields[26].GetFloat(), y = fields[27].GetFloat(), z = fields[28].GetFloat(), o = fields[29].GetFloat();
+            // #312: the offsets are trans_x..trans_o = fields[27..30] (CHAR_SEL_CHARACTER: 26 is talentTree, 31 is
+            // transguid; TC 3.3.5 has no talentTree, so its 26..29 was off by one here). Reading 26..29 dropped the
+            // x offset and shifted y->x, z->y, o->z, so a player who logged out on a deck logged back in at the
+            // wrong spot on (or under/over) it. AC reads the four offsets just before transguid the same way.
+            float x = fields[27].GetFloat(), y = fields[28].GetFloat(), z = fields[29].GetFloat(), o = fields[30].GetFloat();
             m_movementInfo.transport.pos.Relocate(x, y, z, o);
             transport->CalculatePassengerPosition(x, y, z, &o);
 
@@ -19045,7 +19083,7 @@ bool Player::LoadFromDB(ObjectGuid guid, CharacterDatabaseQueryHolder const& hol
                 std::fabs(m_movementInfo.transport.pos.GetPositionY()) > 250.0f ||
                 std::fabs(m_movementInfo.transport.pos.GetPositionZ()) > 250.0f)
             {
-                TC_LOG_ERROR("entities.player", "Player (guidlow {}) have invalid transport coordinates (X: {} Y: {} Z: {} O: {}). Teleport to bind location.",
+                TC_LOG_ERROR("entities.player", "Player (guidlow %d) have invalid transport coordinates (X: %f Y: %f Z: %f O: %f). Teleport to bind location.",
                     guid.GetCounter(), x, y, z, o);
 
                 m_movementInfo.transport.Reset();
@@ -19062,7 +19100,7 @@ bool Player::LoadFromDB(ObjectGuid guid, CharacterDatabaseQueryHolder const& hol
         }
         else
         {
-            TC_LOG_ERROR("entities.player", "Player (guidlow {}) have problems with transport guid ({}). Teleport to bind location.",
+            TC_LOG_ERROR("entities.player", "Player (guidlow %d) have problems with transport guid (%u). Teleport to bind location.",
                 guid.GetCounter(), transLowGUID);
 
             reCreateMap = true;
@@ -19072,13 +19110,13 @@ bool Player::LoadFromDB(ObjectGuid guid, CharacterDatabaseQueryHolder const& hol
         {
             if (AreaTriggerStruct const* at = sObjectMgr->GetGoBackTrigger(mapId))
             {
-                TC_LOG_ERROR("entities.player", "Player (guidlow {}) is teleported to gobacktrigger (Map: {} X: {} Y: {} Z: {} O: {}).", guid.GetCounter(), mapId, GetPositionX(), GetPositionY(), GetPositionZ(), GetOrientation());
+                TC_LOG_ERROR("entities.player", "Player (guidlow %d) is teleported to gobacktrigger (Map: %u X: %f Y: %f Z: %f O: %f).", guid.GetCounter(), mapId, GetPositionX(), GetPositionY(), GetPositionZ(), GetOrientation());
                 Relocate(at->target_X, at->target_Y, at->target_Z, GetOrientation());
                 mapId = at->target_mapId;
             }
             else
             {
-                TC_LOG_ERROR("entities.player", "Player (guidlow {}) is teleported to home (Map: {} X: {} Y: {} Z: {} O: {}).", guid.GetCounter(), mapId, GetPositionX(), GetPositionY(), GetPositionZ(), GetOrientation());
+                TC_LOG_ERROR("entities.player", "Player (guidlow %d) is teleported to home (Map: %u X: %f Y: %f Z: %f O: %f).", guid.GetCounter(), mapId, GetPositionX(), GetPositionY(), GetPositionZ(), GetOrientation());
                 RelocateToHomebind();
             }
         }
@@ -19092,11 +19130,11 @@ bool Player::LoadFromDB(ObjectGuid guid, CharacterDatabaseQueryHolder const& hol
             PlayerInfo const* info = sObjectMgr->GetPlayerInfo(GetRace(), GetClass());
             mapId = info->mapId;
             Relocate(info->positionX, info->positionY, info->positionZ, 0.0f);
-            TC_LOG_ERROR("entities.player", "Player (guidlow {}) have invalid coordinates (X: {} Y: {} Z: {} O: {}). Teleport to default race/class locations.", guid.GetCounter(), GetPositionX(), GetPositionY(), GetPositionZ(), GetOrientation());
+            TC_LOG_ERROR("entities.player", "Player (guidlow %d) have invalid coordinates (X: %f Y: %f Z: %f O: %f). Teleport to default race/class locations.", guid.GetCounter(), GetPositionX(), GetPositionY(), GetPositionZ(), GetOrientation());
             map = sMapMgr->CreateMap(mapId, this);
             if (!map)
             {
-                TC_LOG_ERROR("entities.player", "Player (guidlow {}) has invalid default map coordinates (X: {} Y: {} Z: {} O: {}). or instance couldn't be created", guid.GetCounter(), GetPositionX(), GetPositionY(), GetPositionZ(), GetOrientation());
+                TC_LOG_ERROR("entities.player", "Player (guidlow %d) has invalid default map coordinates (X: %f Y: %f Z: %f O: %f). or instance couldn't be created", guid.GetCounter(), GetPositionX(), GetPositionY(), GetPositionZ(), GetOrientation());
                 return false;
             }
         }
@@ -19141,7 +19179,7 @@ bool Player::LoadFromDB(ObjectGuid guid, CharacterDatabaseQueryHolder const& hol
         }
         else
         {
-            TC_LOG_ERROR("entities.player", "Player {}(GUID: {}) logged in to a reset instance (map: {}) and there is no area-trigger leading to this map. Thus he can't be ported back to the entrance. This _might_ be an exploit attempt.", GetName().c_str(), GetGUID().GetCounter(), mapId);
+            TC_LOG_ERROR("entities.player", "Player %s(GUID: %u) logged in to a reset instance (map: %u) and there is no area-trigger leading to this map. Thus he can't be ported back to the entrance. This _might_ be an exploit attempt.", GetName().c_str(), GetGUID().GetCounter(), mapId);
             RelocateToHomebind();
         }
     }
@@ -19263,7 +19301,7 @@ bool Player::LoadFromDB(ObjectGuid guid, CharacterDatabaseQueryHolder const& hol
     if (GetSpecsCount() > MAX_TALENT_SPECS || GetActiveSpec() > MAX_TALENT_SPEC || GetSpecsCount() < MIN_TALENT_SPECS)
     {
         SetActiveSpec(0);
-        TC_LOG_ERROR("entities.player", "Player {}(GUID: {}) has SpecCount = {} and ActiveSpec = {}.", GetName().c_str(), GetGUID().GetCounter(), GetSpecsCount(), GetActiveSpec());
+        TC_LOG_ERROR("entities.player", "Player %s(GUID: %u) has SpecCount = %u and ActiveSpec = %u.", GetName().c_str(), GetGUID().GetCounter(), GetSpecsCount(), GetActiveSpec());
     }
 
     // Only load selected specializations, learning mastery spells requires this
@@ -19393,7 +19431,7 @@ bool Player::LoadFromDB(ObjectGuid guid, CharacterDatabaseQueryHolder const& hol
             SetAtLoginFlag(AT_LOGIN_RESET_TALENTS); // invalid tree, reset talents
     }
 
-    TC_LOG_DEBUG("entities.player.loading", "The value of player {} after load item and aura is: ", m_name.c_str());
+    TC_LOG_DEBUG("entities.player.loading", "The value of player %s after load item and aura is: ", m_name.c_str());
     outDebugValues();
 
     if (HasFlag(PLAYER_FIELD_PLAYER_FLAGS, PLAYER_FLAGS_PVP_TIMER))
@@ -19497,20 +19535,11 @@ bool Player::LoadFromDB(ObjectGuid guid, CharacterDatabaseQueryHolder const& hol
     if (transferDate && HasAtLoginFlag(AT_LOGIN_FIRST))
         sServiceMgr->AddSpecificPlayerData(guid, 0, GetRace(), GetClass(), this, true, false);
 
-    m_fishingSteps = fields[63].GetUInt8();
-
     if (auto res = holder.GetPreparedResult(PLAYER_LOGIN_QUERY_LOAD_BONUS_ROLL))
         m_bonusRollBonusChance = (*res)[0].GetFloat();
 
     _LoadDeserterInfo(holder.GetPreparedResult(PLAYER_LOGIN_QUERY_LOAD_DESERTER_INFO));
     _LoadBattlegroundStats(holder.GetPreparedResult(PLAYER_LOGIN_QUERY_LOAD_BATTLGEROUND_STATS));
-
-#ifdef VALE_PHASE
-    // Restore the character's Vale phase from the hidden marker quest. This is
-    // applied here (before the player is added to the map) so the first
-    // SMSG_PHASE_SHIFT_CHANGE already contains the correct phase/terrain swap.
-    ApplyValePhase(false);
-#endif
 
     return true;
 }
@@ -19541,7 +19570,7 @@ void Player::_LoadCUFProfiles(PreparedQueryResult result)
 
         if (id >= MAX_CUF_PROFILES)
         {
-            TC_LOG_ERROR("entities.player", "Player::_LoadCUFProfiles - Player (GUID: {}, name: {}) has an CUF profile with invalid id (id: {}), max is {}.", GetGUID().GetCounter(), GetName().c_str(), id, MAX_CUF_PROFILES);
+            TC_LOG_ERROR("entities.player", "Player::_LoadCUFProfiles - Player (GUID: %u, name: %s) has an CUF profile with invalid id (id: %u), max is %i.", GetGUID().GetCounter(), GetName().c_str(), id, MAX_CUF_PROFILES);
             continue;
         }
 
@@ -19628,12 +19657,12 @@ void Player::_LoadActions(PreparedQueryResult result)
 
 void Player::_LoadAuras(PreparedQueryResult result, PreparedQueryResult effectResult, uint32 timediff)
 {
-    TC_LOG_DEBUG("entities.player.loading", "Loading auras for player {}", GetGUID().GetCounter());
+    TC_LOG_DEBUG("entities.player.loading", "Loading auras for player %u", GetGUID().GetCounter());
 
     /*                                                           0       1        2         3                 4         5      6       7         8              9            10
     QueryResult* result = CharacterDatabase.PQuery("SELECT caster_guid, spell, effect_mask, recalculate_mask, stackcount, amount0, amount1, amount2, base_amount0, base_amount1, base_amount2,
                                                         11          12          13
-                                                    maxduration, remaintime, remaincharges FROM character_aura WHERE guid = '{}'", GetGUID().GetCounter());
+                                                    maxduration, remaintime, remaincharges FROM character_aura WHERE guid = '%u'", GetGUID().GetCounter());
     */
 
     struct EffectData
@@ -19688,7 +19717,7 @@ void Player::_LoadAuras(PreparedQueryResult result, PreparedQueryResult effectRe
             SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(spellid);
             if (!spellInfo)
             {
-                TC_LOG_ERROR("entities.player", "Unknown aura (spellid {}), ignore.", spellid);
+                TC_LOG_ERROR("entities.player", "Unknown aura (spellid %u), ignore.", spellid);
                 continue;
             }
 
@@ -19731,7 +19760,7 @@ void Player::_LoadAuras(PreparedQueryResult result, PreparedQueryResult effectRe
 
                 aura->SetLoadedState(maxduration, remaintime, remaincharges, stackcount, recalculatemask, &damage[0]);
                 aura->ApplyForTargets();
-                TC_LOG_INFO("entities.player", "Added aura spellid {}, effectmask {}", spellInfo->Id, effMask);
+                TC_LOG_INFO("entities.player", "Added aura spellid %u, effectmask %u", spellInfo->Id, effMask);
             }
         }
         while (result->NextRow());
@@ -19754,13 +19783,13 @@ void Player::_LoadGlyphAuras()
                         continue;
                     }
                     else
-                        TC_LOG_ERROR("entities.player", "Player {} has glyph with typeflags {} in slot with typeflags {}, removing.", m_name.c_str(), gp->TypeFlags, gs->TypeFlags);
+                        TC_LOG_ERROR("entities.player", "Player %s has glyph with typeflags %u in slot with typeflags %u, removing.", m_name.c_str(), gp->TypeFlags, gs->TypeFlags);
                 }
                 else
-                    TC_LOG_ERROR("entities.player", "Player {} has not existing glyph slot entry {} on index {}", m_name.c_str(), GetGlyphSlot(i), i);
+                    TC_LOG_ERROR("entities.player", "Player %s has not existing glyph slot entry %u on index %u", m_name.c_str(), GetGlyphSlot(i), i);
             }
             else
-                TC_LOG_ERROR("entities.player", "Player {} has not existing glyph entry {} on index {}", m_name.c_str(), glyph, i);
+                TC_LOG_ERROR("entities.player", "Player %s has not existing glyph entry %u on index %u", m_name.c_str(), glyph, i);
 
             // On any error remove glyph
             SetGlyph(i, 0);
@@ -19790,7 +19819,7 @@ void Player::LoadCorpse(PreparedQueryResult result)
 
 void Player::_LoadInventory(PreparedQueryResult result, uint32 timeDiff)
 {
-    //QueryResult* result = CharacterDatabase.PQuery("SELECT data, text, bag, slot, item, item_template FROM character_inventory JOIN item_instance ON character_inventory.item = item_instance.guid WHERE character_inventory.guid = '{}' ORDER BY bag, slot", GetGUID().GetCounter());
+    //QueryResult* result = CharacterDatabase.PQuery("SELECT data, text, bag, slot, item, item_template FROM character_inventory JOIN item_instance ON character_inventory.item = item_instance.guid WHERE character_inventory.guid = '%u' ORDER BY bag, slot", GetGUID().GetCounter());
     //NOTE: the "order by `bag`" is important because it makes sure
     //the bagMap is filled before items in the bags are loaded
     //NOTE2: the "order by `slot`" is needed because mainhand weapons are (wrongly?)
@@ -19876,7 +19905,7 @@ void Player::_LoadInventory(PreparedQueryResult result, uint32 timeDiff)
                     }
                     else
                     {
-                        TC_LOG_ERROR("entities.player", "Player::_LoadInventory: player (GUID: {}, name: '{}') has item (GUID: {}, entry: {}) which doesnt have a valid bag (Bag GUID: {}, slot: {}). Possible cheat?",
+                        TC_LOG_ERROR("entities.player", "Player::_LoadInventory: player (GUID: %u, name: '%s') has item (GUID: %u, entry: %u) which doesnt have a valid bag (Bag GUID: %u, slot: %u). Possible cheat?",
                             GetGUID().GetCounter(), GetName().c_str(), item->GetGUID().GetCounter(), item->GetEntry(), bagGuid, slot);
                         item->DeleteFromInventoryDB(trans);
                         // Send items from invalid bags via mail for autotransferred characters - who knows what custom bags may've been used on their source server
@@ -19896,7 +19925,7 @@ void Player::_LoadInventory(PreparedQueryResult result, uint32 timeDiff)
                     item->SetState(ITEM_UNCHANGED, this);
                 else
                 {
-                    TC_LOG_ERROR("entities.player", "Player::_LoadInventory: player (GUID: {}, name: '{}') has item (GUID: {}, entry: {}) which can't be loaded into inventory (Bag GUID: {}, slot: {}) by reason {}. Item will be sent by mail.",
+                    TC_LOG_ERROR("entities.player", "Player::_LoadInventory: player (GUID: %u, name: '%s') has item (GUID: %u, entry: %u) which can't be loaded into inventory (Bag GUID: %u, slot: %u) by reason %u. Item will be sent by mail.",
                         GetGUID().GetCounter(), GetName().c_str(), item->GetGUID().GetCounter(), item->GetEntry(), bagGuid, slot, err);
                     item->DeleteFromInventoryDB(trans);
                     problematicItems.push_back(item);
@@ -19945,26 +19974,26 @@ void Player::_LoadVoidStorage(PreparedQueryResult result)
 
         if (!itemId)
         {
-            TC_LOG_ERROR("entities.player", "Player::_LoadVoidStorage - Player (GUID: {}, name: {}) has an item with an invalid id (item id: " "{}" ", entry: {}).", GetGUID().GetCounter(), GetName().c_str(), itemId, itemEntry);
+            TC_LOG_ERROR("entities.player", "Player::_LoadVoidStorage - Player (GUID: %u, name: %s) has an item with an invalid id (item id: " UI64FMTD ", entry: %u).", GetGUID().GetCounter(), GetName().c_str(), itemId, itemEntry);
             continue;
         }
 
         if (!sObjectMgr->GetItemTemplate(itemEntry))
         {
-            TC_LOG_ERROR("entities.player", "Player::_LoadVoidStorage - Player (GUID: {}, name: {}) has an item with an invalid entry (item id: " "{}" ", entry: {}).", GetGUID().GetCounter(), GetName().c_str(), itemId, itemEntry);
+            TC_LOG_ERROR("entities.player", "Player::_LoadVoidStorage - Player (GUID: %u, name: %s) has an item with an invalid entry (item id: " UI64FMTD ", entry: %u).", GetGUID().GetCounter(), GetName().c_str(), itemId, itemEntry);
             continue;
         }
 
         if (slot >= VOID_STORAGE_MAX_SLOT)
         {
-            TC_LOG_ERROR("entities.player", "Player::_LoadVoidStorage - Player (GUID: {}, name: {}) has an item with an invalid slot (item id: " "{}" ", entry: {}, slot: {}).", GetGUID().GetCounter(), GetName().c_str(), itemId, itemEntry, slot);
+            TC_LOG_ERROR("entities.player", "Player::_LoadVoidStorage - Player (GUID: %u, name: %s) has an item with an invalid slot (item id: " UI64FMTD ", entry: %u, slot: %u).", GetGUID().GetCounter(), GetName().c_str(), itemId, itemEntry, slot);
             continue;
         }
 
         std::string name;
         if (!creatorGuid.IsEmpty() && !sObjectMgr->GetPlayerNameByGUID(creatorGuid, name))
         {
-            TC_LOG_ERROR("entities.player", "Player::_LoadVoidStorage - Player (GUID: {}, name: {}) has an item with an invalid creator guid, set to 0 (item id: " "{}" ", entry: {}, creatorGuid: {}).", GetGUID().GetCounter(), GetName().c_str(), itemId, itemEntry, creatorGuid.GetCounter());
+            TC_LOG_ERROR("entities.player", "Player::_LoadVoidStorage - Player (GUID: %u, name: %s) has an item with an invalid creator guid, set to 0 (item id: " UI64FMTD ", entry: %u, creatorGuid: %u).", GetGUID().GetCounter(), GetName().c_str(), itemId, itemEntry, creatorGuid.GetCounter());
             creatorGuid = ObjectGuid::Empty;
         }
 
@@ -19989,14 +20018,14 @@ Item* Player::_LoadItem(CharacterDatabaseTransaction trans, uint32 zoneId, uint3
             // Do not allow to have item limited to another map/zone in alive state
             if (IsAlive() && item->IsLimitedToAnotherMapOrZone(GetMapId(), zoneId))
             {
-                TC_LOG_DEBUG("entities.player.loading", "Player::_LoadInventory: player (GUID: {}, name: '{}', map: {}) has item (GUID: {}, entry: {}) limited to another map ({}). Deleting item.",
+                TC_LOG_DEBUG("entities.player.loading", "Player::_LoadInventory: player (GUID: %u, name: '%s', map: %u) has item (GUID: %u, entry: %u) limited to another map (%u). Deleting item.",
                     GetGUID().GetCounter(), GetName().c_str(), GetMapId(), item->GetGUID().GetCounter(), item->GetEntry(), zoneId);
                 remove = true;
             }
             // "Conjured items disappear if you are logged out for more than 15 minutes"
             else if (timeDiff > 15 * MINUTE && proto->Flags & ITEM_PROTO_FLAG_CONJURED)
             {
-                TC_LOG_DEBUG("entities.player.loading", "Player::_LoadInventory: player (GUID: {}, name: '{}', diff: {}) has conjured item (GUID: {}, entry: {}) with expired lifetime (15 minutes). Deleting item.",
+                TC_LOG_DEBUG("entities.player.loading", "Player::_LoadInventory: player (GUID: %u, name: '%s', diff: %u) has conjured item (GUID: %u, entry: %u) with expired lifetime (15 minutes). Deleting item.",
                     GetGUID().GetCounter(), GetName().c_str(), timeDiff, item->GetGUID().GetCounter(), item->GetEntry());
                 remove = true;
             }
@@ -20005,7 +20034,7 @@ Item* Player::_LoadItem(CharacterDatabaseTransaction trans, uint32 zoneId, uint3
                 if (item->GetUInt32Value(ITEM_FIELD_CREATE_PLAYED_TIME) + 2 * HOUR < GetTotalPlayedTime())
                 {
                     uint32 timer = GetTotalPlayedTime() - item->GetUInt32Value(ITEM_FIELD_CREATE_PLAYED_TIME);
-                    TC_LOG_DEBUG("entities.player.loading", "Player::_LoadInventory: player (GUID: {}, name: '{}') has item (GUID: {}, entry: {}) with expired refund time ({}). Deleting refund data and removing refundable flag.",
+                    TC_LOG_DEBUG("entities.player.loading", "Player::_LoadInventory: player (GUID: %u, name: '%s') has item (GUID: %u, entry: %u) with expired refund time (%u). Deleting refund data and removing refundable flag.",
                         GetGUID().GetCounter(), GetName().c_str(), item->GetGUID().GetCounter(), item->GetEntry(), timer);
 
                     stmt = CharacterDatabase.GetPreparedStatement(CHAR_DEL_ITEM_REFUND_INSTANCE);
@@ -20028,7 +20057,7 @@ Item* Player::_LoadItem(CharacterDatabaseTransaction trans, uint32 zoneId, uint3
                     }
                     else
                     {
-                        TC_LOG_DEBUG("entities.player.loading", "Player::_LoadInventory: player (GUID: {}, name: '{}') has item (GUID: {}, entry: {}) with refundable flags, but without data in item_refund_instance. Removing flag.",
+                        TC_LOG_DEBUG("entities.player.loading", "Player::_LoadInventory: player (GUID: %u, name: '%s') has item (GUID: %u, entry: %u) with refundable flags, but without data in item_refund_instance. Removing flag.",
                             GetGUID().GetCounter(), GetName().c_str(), item->GetGUID().GetCounter(), item->GetEntry());
                         item->RemoveFlag(ITEM_FIELD_DYNAMIC_FLAGS, ITEM_FLAG_REFUNDABLE);
                     }
@@ -20055,7 +20084,7 @@ Item* Player::_LoadItem(CharacterDatabaseTransaction trans, uint32 zoneId, uint3
                 }
                 else
                 {
-                    TC_LOG_DEBUG("entities.player.loading", "Player::_LoadInventory: player (GUID: {}, name: '{}') has item (GUID: {}, entry: {}) with ITEM_FLAG_BOP_TRADEABLE flag, but without data in item_soulbound_trade_data. Removing flag.",
+                    TC_LOG_DEBUG("entities.player.loading", "Player::_LoadInventory: player (GUID: %u, name: '%s') has item (GUID: %u, entry: %u) with ITEM_FLAG_BOP_TRADEABLE flag, but without data in item_soulbound_trade_data. Removing flag.",
                         GetGUID().GetCounter(), GetName().c_str(), item->GetGUID().GetCounter(), item->GetEntry());
                     item->RemoveFlag(ITEM_FIELD_DYNAMIC_FLAGS, ITEM_FLAG_BOP_TRADEABLE);
                 }
@@ -20077,7 +20106,7 @@ Item* Player::_LoadItem(CharacterDatabaseTransaction trans, uint32 zoneId, uint3
         }
         else
         {
-            TC_LOG_ERROR("entities.player", "Player::_LoadInventory: player (GUID: {}, name: '{}') has broken item (GUID: {}, entry: {}) in inventory. Deleting item.",
+            TC_LOG_ERROR("entities.player", "Player::_LoadInventory: player (GUID: %u, name: '%s') has broken item (GUID: %u, entry: %u) in inventory. Deleting item.",
                 GetGUID().GetCounter(), GetName().c_str(), itemGuid, itemEntry);
             remove = true;
         }
@@ -20092,7 +20121,7 @@ Item* Player::_LoadItem(CharacterDatabaseTransaction trans, uint32 zoneId, uint3
     }
     else
     {
-        TC_LOG_ERROR("entities.player", "Player::_LoadInventory: player (GUID: {}, name: '{}') has unknown item (entry: {}) in inventory. Deleting item.",
+        TC_LOG_ERROR("entities.player", "Player::_LoadInventory: player (GUID: %u, name: '%s') has unknown item (entry: %u) in inventory. Deleting item.",
             GetGUID().GetCounter(), GetName().c_str(), itemEntry);
         Item::DeleteFromInventoryDB(trans, itemGuid);
         Item::DeleteFromDB(trans, itemGuid);
@@ -20123,7 +20152,7 @@ void Player::_LoadMailedItems(Mail* mail)
 
         if (!proto)
         {
-            TC_LOG_ERROR("entities.player", "Player {} has unknown item_template (ProtoType) in mailed items(GUID: {} template: {}) in mail ({}), deleted.", GetGUID().GetCounter(), itemGuid, itemTemplate, mail->messageID);
+            TC_LOG_ERROR("entities.player", "Player %u has unknown item_template (ProtoType) in mailed items(GUID: %u template: %u) in mail (%u), deleted.", GetGUID().GetCounter(), itemGuid, itemTemplate, mail->messageID);
 
             stmt = CharacterDatabase.GetPreparedStatement(CHAR_DEL_INVALID_MAIL_ITEM);
             stmt->setUInt32(0, itemGuid);
@@ -20139,7 +20168,7 @@ void Player::_LoadMailedItems(Mail* mail)
 
         if (!item->LoadFromDB(itemGuid, ObjectGuid(HighGuid::Player, fields[20].GetUInt32()), fields, itemTemplate, this))
         {
-            TC_LOG_ERROR("entities.player", "Player::_LoadMailedItems - Item in mail ({}) doesn't exist !!!! - item guid: {}, deleted from mail", mail->messageID, itemGuid);
+            TC_LOG_ERROR("entities.player", "Player::_LoadMailedItems - Item in mail (%u) doesn't exist !!!! - item guid: %u, deleted from mail", mail->messageID, itemGuid);
 
             stmt = CharacterDatabase.GetPreparedStatement(CHAR_DEL_MAIL_ITEM);
             stmt->setUInt32(0, itemGuid);
@@ -20160,12 +20189,12 @@ void Player::_LoadMailedItems(Mail* mail)
 void Player::_LoadMailInit(PreparedQueryResult resultUnread, PreparedQueryResult resultDelivery)
 {
     //set a count of unread mails
-    //QueryResult* resultMails = CharacterDatabase.PQuery("SELECT COUNT(id) FROM mail WHERE receiver = '{}' AND (checked & 1)=0 AND deliver_time <= '" "{}" "'", GUID_LOPART(playerGuid), (uint64)cTime);
+    //QueryResult* resultMails = CharacterDatabase.PQuery("SELECT COUNT(id) FROM mail WHERE receiver = '%u' AND (checked & 1)=0 AND deliver_time <= '" UI64FMTD "'", GUID_LOPART(playerGuid), (uint64)cTime);
     if (resultUnread)
         unReadMails = uint8((*resultUnread)[0].GetUInt64());
 
     // store nearest delivery time (it > 0 and if it < current then at next player update SendNewMaill will be called)
-    //resultMails = CharacterDatabase.PQuery("SELECT MIN(deliver_time) FROM mail WHERE receiver = '{}' AND (checked & 1)=0", GUID_LOPART(playerGuid));
+    //resultMails = CharacterDatabase.PQuery("SELECT MIN(deliver_time) FROM mail WHERE receiver = '%u' AND (checked & 1)=0", GUID_LOPART(playerGuid));
     if (resultDelivery)
         m_nextMailDelivereTime = time_t((*resultDelivery)[0].GetUInt32());
 }
@@ -20202,7 +20231,7 @@ void Player::_LoadMail()
 
             if (m->mailTemplateId && !sMailTemplateStore.LookupEntry(m->mailTemplateId))
             {
-                TC_LOG_ERROR("entities.player", "Player::_LoadMail - Mail ({}) have not existed MailTemplateId ({}), remove at load", m->messageID, m->mailTemplateId);
+                TC_LOG_ERROR("entities.player", "Player::_LoadMail - Mail (%u) have not existed MailTemplateId (%u), remove at load", m->messageID, m->mailTemplateId);
                 m->mailTemplateId = 0;
             }
 
@@ -20245,7 +20274,7 @@ void Player::_LoadQuestStatus(PreparedQueryResult result)
     ////                                                       0      1       2        3        4           5          6         7           8           9           10
     //QueryResult* result = CharacterDatabase.PQuery("SELECT quest, status, explored, timer, mobcount1, mobcount2, mobcount3, mobcount4, itemcount1, itemcount2, itemcount3,
     //                                                    11           12
-    //                                                itemcount4, playercount FROM character_queststatus WHERE guid = '{}'", GetGUID().GetCounter());
+    //                                                itemcount4, playercount FROM character_queststatus WHERE guid = '%u'", GetGUID().GetCounter());
 
     if (result)
     {
@@ -20267,7 +20296,7 @@ void Player::_LoadQuestStatus(PreparedQueryResult result)
                 else
                 {
                     questStatusData.Status = QUEST_STATUS_INCOMPLETE;
-                    TC_LOG_ERROR("entities.player", "Player {} (GUID: {}) has invalid quest {} status ({}), replaced by QUEST_STATUS_INCOMPLETE(3).",
+                    TC_LOG_ERROR("entities.player", "Player %s (GUID: %u) has invalid quest %d status (%u), replaced by QUEST_STATUS_INCOMPLETE(3).",
                         GetName().c_str(), GetGUID().GetCounter(), quest_id, qstatus);
                 }
 
@@ -20300,7 +20329,7 @@ void Player::_LoadQuestStatus(PreparedQueryResult result)
                     ++slot;
                 }
 
-                TC_LOG_DEBUG("entities.player.loading", "Quest status is {{}} for quest {{}} for player (GUID: {})", questStatusData.Status, quest_id, GetGUID().GetCounter());
+                TC_LOG_DEBUG("entities.player.loading", "Quest status is {%u} for quest {%u} for player (GUID: %u)", questStatusData.Status, quest_id, GetGUID().GetCounter());
             }
         }
         while (result->NextRow());
@@ -20326,7 +20355,7 @@ void Player::_LoadQuestObjectiveStatus(PreparedQueryResult result)
             const QuestObjective* objective = sObjectMgr->GetQuestObjective(objectiveId);
             if (!objective)
             {
-                TC_LOG_ERROR("entities.player", "Player {} ({}) has invalid Quest Objective ID {} in Quest Objective status data! Skipping.", GetName().c_str(), GetGUID().GetCounter(), objectiveId);
+                TC_LOG_ERROR("entities.player", "Player %s (%u) has invalid Quest Objective ID %u in Quest Objective status data! Skipping.", GetName().c_str(), GetGUID().GetCounter(), objectiveId);
                 continue;
             }
 
@@ -20400,7 +20429,7 @@ void Player::_LoadDailyQuestStatus(PreparedQueryResult result)
     //for (uint32 quest_daily_idx = 0; quest_daily_idx < PLAYER_MAX_DAILY_QUESTS; ++quest_daily_idx)
         //SetUInt32Value(PLAYER_FIELD_DAILY_QUESTS_1+quest_daily_idx, 0);
 
-    //QueryResult* result = CharacterDatabase.PQuery("SELECT quest, time FROM character_queststatus_daily WHERE guid = '{}'", GetGUID().GetCounter());
+    //QueryResult* result = CharacterDatabase.PQuery("SELECT quest, time FROM character_queststatus_daily WHERE guid = '%u'", GetGUID().GetCounter());
 
     if (result)
     {
@@ -20420,7 +20449,7 @@ void Player::_LoadDailyQuestStatus(PreparedQueryResult result)
             if (uint32 questBit = GetQuestUniqueBitFlag(quest_id))
                 _completedQuestBits.set(questBit - 1);
 
-            TC_LOG_DEBUG("entities.player.loading", "Daily quest ({}) cooldown for player (GUID: {})", quest_id, GetGUID().GetCounter());
+            TC_LOG_DEBUG("entities.player.loading", "Daily quest (%u) cooldown for player (GUID: %u)", quest_id, GetGUID().GetCounter());
         }
         while (result->NextRow());
     }
@@ -20446,7 +20475,7 @@ void Player::_LoadWeeklyQuestStatus(PreparedQueryResult result)
             if (uint32 questBit = GetQuestUniqueBitFlag(quest_id))
                 _completedQuestBits.set(questBit - 1);
 
-            TC_LOG_DEBUG("entities.player.loading", "Weekly quest {{}} cooldown for player (GUID: {})", quest_id, GetGUID().GetCounter());
+            TC_LOG_DEBUG("entities.player.loading", "Weekly quest {%u} cooldown for player (GUID: %u)", quest_id, GetGUID().GetCounter());
         }
         while (result->NextRow());
     }
@@ -20473,7 +20502,7 @@ void Player::_LoadSeasonalQuestStatus(PreparedQueryResult result)
             if (uint32 questBit = GetQuestUniqueBitFlag(quest_id))
                 _completedQuestBits.set(questBit - 1);
 
-            TC_LOG_DEBUG("entities.player.loading", "Seasonal quest {{}} cooldown for player (GUID: {})", quest_id, GetGUID().GetCounter());
+            TC_LOG_DEBUG("entities.player.loading", "Seasonal quest {%u} cooldown for player (GUID: %u)", quest_id, GetGUID().GetCounter());
         }
         while (result->NextRow());
     }
@@ -20499,7 +20528,7 @@ void Player::_LoadMonthlyQuestStatus(PreparedQueryResult result)
             if (uint32 questBit = GetQuestUniqueBitFlag(quest_id))
                 _completedQuestBits.set(questBit - 1);
 
-            TC_LOG_DEBUG("entities.player.loading", "Monthly quest {{}} cooldown for player (GUID: {})", quest_id, GetGUID().GetCounter());
+            TC_LOG_DEBUG("entities.player.loading", "Monthly quest {%u} cooldown for player (GUID: %u)", quest_id, GetGUID().GetCounter());
         }
         while (result->NextRow());
     }
@@ -20509,12 +20538,44 @@ void Player::_LoadMonthlyQuestStatus(PreparedQueryResult result)
 
 void Player::_LoadSpells(PreparedQueryResult result)
 {
-    //QueryResult* result = CharacterDatabase.PQuery("SELECT spell, active, disabled FROM character_spell WHERE guid = '{}'", GetGUID().GetCounter());
+    //QueryResult* result = CharacterDatabase.PQuery("SELECT spell, active, disabled FROM character_spell WHERE guid = '%u'", GetGUID().GetCounter());
+
+    // #922: AddSpell refuses a recipe of a primary profession the character does not know (the AcquireMethod 0 gate in
+    // Player::AddSpell), so the recipe never enters m_spells and its character_spell row stays behind. When the
+    // profession is learned again (bots: BotFactory InitTradeSkills + the trainer spells at every login/refresh) the
+    // recipe comes back as PLAYERSPELL_NEW, _SaveSpells INSERTs it, MySQL 1062 rolls back the whole save - the skill
+    // row with it - and the same happens at every login. AC deletes such an orphan row at load
+    // (AC PlayerStorage.cpp:6670-6682, Player::_LoadSpells, "orphan character_spell row (MySQL 1062 on later re-learn)").
+    auto isRecipeOfUnknownProfession = [this](uint32 spellId) -> bool
+    {
+        SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(spellId);
+        if (!spellInfo || spellInfo->IsAccountWide() || spellInfo->HasEffect(SPELL_EFFECT_SKILL))
+            return false;
+
+        SkillLineAbilityMapBounds const bounds = sSpellMgr->GetSkillLineAbilityMapBounds(spellId);
+        for (auto itr = bounds.first; itr != bounds.second; ++itr)
+            if (!itr->second->AcquireMethod && IsPrimaryProfessionSkill(itr->second->SkillLine) && !HasSkill(itr->second->SkillLine))
+                return true;
+        return false;
+    };
 
     if (result)
     {
         do
-            AddSpell((*result)[0].GetUInt32(), (*result)[1].GetBool(), false, false, (*result)[2].GetBool(), true);
+        {
+            uint32 const spellId = (*result)[0].GetUInt32();
+            AddSpell(spellId, (*result)[1].GetBool(), false, false, (*result)[2].GetBool(), true);
+
+            if (m_spells.find(spellId) == m_spells.end() && isRecipeOfUnknownProfession(spellId))
+            {
+                TC_LOG_DEBUG("entities.player.loading", "Player::_LoadSpells: %s (guid %u) has recipe %u of a profession it does not know - deleting the orphan character_spell row",
+                    GetName().c_str(), GetGUID().GetCounter(), spellId);
+                CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_DEL_CHAR_SPELL_BY_SPELL);
+                stmt->setUInt32(0, spellId);
+                stmt->setUInt32(1, GetGUID().GetCounter());
+                CharacterDatabase.Execute(stmt);
+            }
+        }
         while (result->NextRow());
     }
 }
@@ -20526,7 +20587,7 @@ void Player::_LoadBoundInstances(PreparedQueryResult result)
 
     Group* group = GetGroup();
 
-    //QueryResult* result = CharacterDatabase.PQuery("SELECT id, permanent, map, difficulty, resettime FROM character_instance LEFT JOIN instance ON instance = id WHERE guid = '{}'", GUID_LOPART(m_guid));
+    //QueryResult* result = CharacterDatabase.PQuery("SELECT id, permanent, map, difficulty, resettime FROM character_instance LEFT JOIN instance ON instance = id WHERE guid = '%u'", GUID_LOPART(m_guid));
     if (result)
     {
         do
@@ -20550,12 +20611,12 @@ void Player::_LoadBoundInstances(PreparedQueryResult result)
 
             if (!mapEntry || (!mapEntry->IsDungeon() && !mapEntry->IsScenario()))
             {
-                TC_LOG_ERROR("entities.player", "_LoadBoundInstances: player {}({}) has bind to not existed or not dungeon map {} ({})", GetName().c_str(), GetGUID().GetCounter(), mapId, mapname.c_str());
+                TC_LOG_ERROR("entities.player", "_LoadBoundInstances: player %s(%d) has bind to not existed or not dungeon map %d (%s)", GetName().c_str(), GetGUID().GetCounter(), mapId, mapname.c_str());
                 deleteInstance = true;
             }
             else if (difficulty >= MAX_DIFFICULTY && !mapEntry->IsScenario())
             {
-                TC_LOG_ERROR("entities.player", "_LoadBoundInstances: player {}({}) has bind to not existed difficulty {} instance for map {} ({})", GetName().c_str(), GetGUID().GetCounter(), difficulty, mapId, mapname.c_str());
+                TC_LOG_ERROR("entities.player", "_LoadBoundInstances: player %s(%d) has bind to not existed difficulty %d instance for map %u (%s)", GetName().c_str(), GetGUID().GetCounter(), difficulty, mapId, mapname.c_str());
                 deleteInstance = true;
             }
             else
@@ -20563,12 +20624,12 @@ void Player::_LoadBoundInstances(PreparedQueryResult result)
                 MapDifficulty const* mapDiff = sDBCManager.GetMapDifficultyData(mapId, Difficulty(difficulty));
                 if (!mapDiff && !mapEntry->IsScenario())
                 {
-                    TC_LOG_ERROR("entities.player", "_LoadBoundInstances: player {}({}) has bind to not existed difficulty {} instance for map {} ({})", GetName().c_str(), GetGUID().GetCounter(), difficulty, mapId, mapname.c_str());
+                    TC_LOG_ERROR("entities.player", "_LoadBoundInstances: player %s(%d) has bind to not existed difficulty %d instance for map %u (%s)", GetName().c_str(), GetGUID().GetCounter(), difficulty, mapId, mapname.c_str());
                     deleteInstance = true;
                 }
                 else if (!perm && group)
                 {
-                    TC_LOG_ERROR("entities.player", "_LoadBoundInstances: player {}({}) is in group {} but has a non-permanent character bind to map {} ({}), {}, {}", GetName().c_str(), GetGUID().GetCounter(), group->GetGUID().GetCounter(), mapId, mapname.c_str(), instanceId, difficulty);
+                    TC_LOG_ERROR("entities.player", "_LoadBoundInstances: player %s(%d) is in group %d but has a non-permanent character bind to map %d (%s), %d, %d", GetName().c_str(), GetGUID().GetCounter(), group->GetGUID().GetCounter(), mapId, mapname.c_str(), instanceId, difficulty);
                     deleteInstance = true;
                 }
             }
@@ -20709,7 +20770,7 @@ InstancePlayerBind* Player::BindToInstance(InstanceSave* save, bool permanent, b
         bind.save = save;
         bind.perm = permanent;
         if (!load)
-            TC_LOG_DEBUG("maps", "Player::BindToInstance: {}({}) is now bound to map {}, instance {}, difficulty {}", GetName().c_str(), GetGUID().GetCounter(), save->GetMapId(), save->GetInstanceId(), save->GetDifficulty());
+            TC_LOG_DEBUG("maps", "Player::BindToInstance: %s(%d) is now bound to map %d, instance %d, difficulty %d", GetName().c_str(), GetGUID().GetCounter(), save->GetMapId(), save->GetInstanceId(), save->GetDifficulty());
         sScriptMgr->OnPlayerBindToInstance(this, save->GetDifficulty(), save->GetMapId(), permanent);
         return &bind;
     }
@@ -20901,7 +20962,18 @@ bool Player::Satisfy(AccessRequirement const* ar, uint32 target_map, bool report
         if (!mapEntry)
             return false;
 
-        if (!sWorld->getBoolConfig(CONFIG_INSTANCE_IGNORE_LEVEL))
+        // #702: LFG.AnyLevel (off by default) - a dungeon-finder group enters a 5-man instance whatever its level range;
+        // the queue already let it in (LFGMgr::InitializeLockedDungeons) and AutoBalance scales the content.
+        // #830: also a Raid Finder group (LFG.AnyLevel.Raids) and a scenario group (LFG.AnyLevel.Scenarios); both terms are
+        // false with those keys off (and everything is false with LFG.AnyLevel.Enable off), so this is phase 1's expression.
+        Group const* lfgGroup = GetGroup();
+        bool const lfgAnyLevel = lfg::AnyLevel::AppliesToLevel(GetLevel()) &&
+            (mapEntry->IsNonRaidDungeon() ||
+             (mapEntry->IsRaid() && lfg::AnyLevel::Raids() && lfgGroup && lfgGroup->GetRaidDifficulty() == RAID_DIFFICULTY_25MAN_LFR) ||
+             (mapEntry->IsScenario() && lfg::AnyLevel::Scenarios())) &&
+            lfgGroup && lfgGroup->isLFGGroup();
+
+        if (!sWorld->getBoolConfig(CONFIG_INSTANCE_IGNORE_LEVEL) && !lfgAnyLevel)
         {
             if (ar->levelMin && GetLevel() < ar->levelMin)
                 LevelMin = ar->levelMin;
@@ -21005,7 +21077,7 @@ bool Player::_LoadHomeBind(PreparedQueryResult result)
     PlayerInfo const* info = sObjectMgr->GetPlayerInfo(GetRace(), GetClass());
     if (!info)
     {
-        TC_LOG_ERROR("entities.player", "Player (Name {}) has incorrect race/class ({}/{}) pair. Can't be loaded.",
+        TC_LOG_ERROR("entities.player", "Player (Name %s) has incorrect race/class (%u/%u) pair. Can't be loaded.",
             GetName().c_str(), uint32(GetRace()), uint32(GetClass()));
         return false;
     }
@@ -21054,7 +21126,7 @@ bool Player::_LoadHomeBind(PreparedQueryResult result)
         CharacterDatabase.Execute(stmt);
     }
 
-    TC_LOG_DEBUG("entities.player", "Setting player home position - mapid: {}, areaid: {}, X: {}, Y: {}, Z: {}",
+    TC_LOG_DEBUG("entities.player", "Setting player home position - mapid: %u, areaid: %u, X: %f, Y: %f, Z: %f",
         m_homebindMapId, m_homebindAreaId, m_homebindX, m_homebindY, m_homebindZ);
 
     return true;
@@ -21079,7 +21151,7 @@ void Player::SaveToDB(bool create /*=false*/)
     // first save/honor gain after midnight will also update the player's honor fields
     UpdateHonorFields();
 
-    TC_LOG_DEBUG("entities.unit", "The value of player {} at save: ", m_name.c_str());
+    TC_LOG_DEBUG("entities.unit", "The value of player %s at save: ", m_name.c_str());
     outDebugValues();
 
     CharacterDatabasePreparedStatement* stmt = nullptr;
@@ -21273,11 +21345,18 @@ void Player::SaveToDB(bool create /*=false*/)
         stmt->setUInt16(index++, GetZoneId());
         stmt->setUInt32(index++, uint32(m_deathExpireTime));
 
+        // #960: save a route only while it is being flown. A route still in m_taxi after its flight ended (the flight
+        // generator was finalized by MotionMaster::Clear or a far teleport's Unit::RemoveFromWorld, or a cross-map hop
+        // that never resumed) can never resume from here: at the next login ContinueTaxiFlight replayed it from a node
+        // on another map or past the end (74 '... dropped' lines per boot at 1000 bots) or flew the bot from wherever it
+        // stood. AC saves its route only in flight too (AC DoFinalize clears m_taxi, WaypointMovementGenerator.cpp:670).
+        bool const saveTaxiRoute = IsInFlight() && !m_taxi.empty();
         ss.str("");
-        ss << m_taxi.SaveTaxiDestinationsToString();
+        if (saveTaxiRoute)
+            ss << m_taxi.SaveTaxiDestinationsToString();
 
         stmt->setString(index++, ss.str());
-        stmt->setUInt16(index++, uint16(m_taxi.GetLastNodeIndex()));
+        stmt->setUInt16(index++, saveTaxiRoute ? uint16(m_taxi.GetLastNodeIndex()) : uint16(0));
         stmt->setUInt32(index++, GetUInt32Value(PLAYER_FIELD_LIFETIME_HONORABLE_KILLS));
         stmt->setUInt16(index++, GetUInt16Value(PLAYER_FIELD_YESTERDAY_HONORABLE_KILLS, 0));
         stmt->setUInt16(index++, GetUInt16Value(PLAYER_FIELD_YESTERDAY_HONORABLE_KILLS, 1));
@@ -21378,20 +21457,6 @@ void Player::SaveToDB(bool create /*=false*/)
     _SaveBattlegroundStats(trans);
     m_battlePetMgr->SaveToDb(trans);
 
-    if (m_fishingSteps != 0)
-    {
-        stmt = CharacterDatabase.GetPreparedStatement(CHAR_INS_CHAR_FISHINGSTEPS);
-        stmt->setUInt32(0, GetGUID().GetCounter());
-        stmt->setUInt8(1, m_fishingSteps);
-        trans->Append(stmt);
-    }
-    else
-    {
-        stmt = CharacterDatabase.GetPreparedStatement(CHAR_DEL_CHAR_FISHINGSTEPS);
-        stmt->setUInt32(0, GetGUID().GetCounter());
-        trans->Append(stmt);
-    }
-
     // check if stats should only be saved on logout
     // save stats can be out of transaction
     if (m_session->isLogingOut() || !sWorld->getBoolConfig(CONFIG_STATS_SAVE_ONLY_ON_LOGOUT))
@@ -21404,7 +21469,7 @@ void Player::SaveToDB(bool create /*=false*/)
         pet->SavePetToDB();
 
     if (GetSession()->GetMute().Timer > 0)
-        LoginDatabase.PExecute("UPDATE mute_active SET mute_timer = '{}' WHERE realmid = '{}' AND account = '{}'", GetSession()->GetMute().Timer, realm.Id.Realm, GetSession()->GetAccountId());
+        LoginDatabase.PExecute("UPDATE mute_active SET mute_timer = '%u' WHERE realmid = '%u' AND account = '%u'", GetSession()->GetMute().Timer, realm.Id.Realm, GetSession()->GetAccountId());
 
     // we save the data here to prevent spamming
     sAnticheatMgr->SavePlayerData(this);
@@ -21574,7 +21639,7 @@ void Player::_SaveInventory(CharacterDatabaseTransaction trans)
         }
         else
         {
-            TC_LOG_ERROR("entities.player", "Can't find item guid {} but is in refundable storage for player {} ! Removing.", *itr, GetGUID().GetCounter());
+            TC_LOG_ERROR("entities.player", "Can't find item guid %u but is in refundable storage for player %u ! Removing.", *itr, GetGUID().GetCounter());
             m_refundableItems.erase(itr);
         }
     }
@@ -21605,7 +21670,7 @@ void Player::_SaveInventory(CharacterDatabaseTransaction trans)
                 uint32 bagTestGUID = 0;
                 if (Item* test2 = GetItemByPos(INVENTORY_SLOT_BAG_0, item->GetBagSlot()))
                     bagTestGUID = test2->GetGUID().GetCounter();
-                TC_LOG_ERROR("entities.player", "Player(GUID: {} Name: {})::_SaveInventory - the bag({}) and slot({}) values for the item with guid {} (state {}) are incorrect, the player doesn't have an item at that position!", lowGuid, GetName().c_str(), item->GetBagSlot(), item->GetSlot(), item->GetGUID().GetCounter(), (int32)item->GetState());
+                TC_LOG_ERROR("entities.player", "Player(GUID: %u Name: %s)::_SaveInventory - the bag(%u) and slot(%u) values for the item with guid %u (state %d) are incorrect, the player doesn't have an item at that position!", lowGuid, GetName().c_str(), item->GetBagSlot(), item->GetSlot(), item->GetGUID().GetCounter(), (int32)item->GetState());
                 // according to the test that was just performed nothing should be in this slot, delete
                 stmt = CharacterDatabase.GetPreparedStatement(CHAR_DEL_CHAR_INVENTORY_BY_BAG_SLOT);
                 stmt->setUInt32(0, bagTestGUID);
@@ -21621,7 +21686,7 @@ void Player::_SaveInventory(CharacterDatabaseTransaction trans)
             }
             else if (test != item)
             {
-                TC_LOG_ERROR("entities.player", "Player(GUID: {} Name: {})::_SaveInventory - the bag({}) and slot({}) values for the item with guid {} are incorrect, the item with guid {} is there instead!", lowGuid, GetName().c_str(), item->GetBagSlot(), item->GetSlot(), item->GetGUID().GetCounter(), test->GetGUID().GetCounter());
+                TC_LOG_ERROR("entities.player", "Player(GUID: %u Name: %s)::_SaveInventory - the bag(%u) and slot(%u) values for the item with guid %u are incorrect, the item with guid %u is there instead!", lowGuid, GetName().c_str(), item->GetBagSlot(), item->GetSlot(), item->GetGUID().GetCounter(), test->GetGUID().GetCounter());
                 // save all changes to the item...
                 if (item->GetState() != ITEM_NEW) // only for existing items, no dupes
                     item->SaveToDB(trans);
@@ -21636,7 +21701,7 @@ void Player::_SaveInventory(CharacterDatabaseTransaction trans)
                 // Remove record about deleted item, if it was recovered from buyback slot after it has already been saved
                 if (item->HasDeletedItemRecord())
                 {
-                    CharacterDatabase.PQuery("DELETE FROM item_deleted WHERE old_item_guid = '{}' AND owner_guid = '{}'", item->GetGUID().GetCounter(), GetGUID().GetCounter());
+                    CharacterDatabase.PQuery("DELETE FROM item_deleted WHERE old_item_guid = '%u' AND owner_guid = '%u'", item->GetGUID().GetCounter(), GetGUID().GetCounter());
                     item->SetHasDeletedItemRecord(false);
                 }
                 // no break
@@ -21666,28 +21731,26 @@ void Player::_SaveVoidStorage(CharacterDatabaseTransaction trans)
     CharacterDatabasePreparedStatement* stmt = nullptr;
     uint32 lowGuid = GetGUID().GetCounter();
 
+    // #746: one statement clears the player's slots (idx_player), then only the filled slots are written. The old loop
+    // appended a DELETE for each of the 80 empty slots on every save - about half of all statements the single
+    // CharacterDatabase async worker ran with 1000 bots. Same saved state.
+    trans->PAppend("DELETE FROM character_void_storage WHERE playerGuid = %u", lowGuid);
+
     for (uint8 i = 0; i < VOID_STORAGE_MAX_SLOT; ++i)
     {
         if (!_voidStorageItems[i]) // unused item
-        {
-            // DELETE FROM void_storage WHERE slot = ? AND playerGuid = ?
-            stmt = CharacterDatabase.GetPreparedStatement(CHAR_DEL_CHAR_VOID_STORAGE_ITEM_BY_SLOT);
-            stmt->setUInt8(0, i);
-            stmt->setUInt32(1, lowGuid);
-        }
-        else
-        {
-            // REPLACE INTO character_inventory (itemId, playerGuid, itemEntry, slot, creatorGuid) VALUES (?, ?, ?, ?, ?)
-            stmt = CharacterDatabase.GetPreparedStatement(CHAR_REP_CHAR_VOID_STORAGE_ITEM);
-            stmt->setUInt64(0, _voidStorageItems[i]->ItemId);
-            stmt->setUInt32(1, lowGuid);
-            stmt->setUInt32(2, _voidStorageItems[i]->ItemEntry);
-            stmt->setUInt8(3, i);
-            stmt->setUInt32(4, _voidStorageItems[i]->CreatorGuid);
-            stmt->setUInt32(5, _voidStorageItems[i]->ItemRandomPropertyId);
-            stmt->setUInt32(6, _voidStorageItems[i]->ItemSuffixFactor);
-            stmt->setUInt32(7, _voidStorageItems[i]->ItemUpgradeId);
-        }
+            continue;
+
+        // REPLACE INTO character_inventory (itemId, playerGuid, itemEntry, slot, creatorGuid) VALUES (?, ?, ?, ?, ?)
+        stmt = CharacterDatabase.GetPreparedStatement(CHAR_REP_CHAR_VOID_STORAGE_ITEM);
+        stmt->setUInt64(0, _voidStorageItems[i]->ItemId);
+        stmt->setUInt32(1, lowGuid);
+        stmt->setUInt32(2, _voidStorageItems[i]->ItemEntry);
+        stmt->setUInt8(3, i);
+        stmt->setUInt32(4, _voidStorageItems[i]->CreatorGuid);
+        stmt->setUInt32(5, _voidStorageItems[i]->ItemRandomPropertyId);
+        stmt->setUInt32(6, _voidStorageItems[i]->ItemSuffixFactor);
+        stmt->setUInt32(7, _voidStorageItems[i]->ItemUpgradeId);
 
         trans->Append(stmt);
     }
@@ -22165,18 +22228,18 @@ void Player::outDebugValues() const
     if (!sLog->ShouldLog("entities.unit", LOG_LEVEL_DEBUG))
         return;
 
-    TC_LOG_DEBUG("entities.unit", "HP is: \t\t\t{}\t\tMP is: \t\t\t{}", GetMaxHealth(), GetMaxPower(POWER_MANA));
-    TC_LOG_DEBUG("entities.unit", "AGILITY is: \t\t{}\t\tSTRENGTH is: \t\t{}", GetStat(STAT_AGILITY), GetStat(STAT_STRENGTH));
-    TC_LOG_DEBUG("entities.unit", "INTELLECT is: \t\t{}\t\tSPIRIT is: \t\t{}", GetStat(STAT_INTELLECT), GetStat(STAT_SPIRIT));
-    TC_LOG_DEBUG("entities.unit", "STAMINA is: \t\t{}", GetStat(STAT_STAMINA));
-    TC_LOG_DEBUG("entities.unit", "Armor is: \t\t{}\t\tBlock is: \t\t{}", GetArmor(), GetFloatValue(PLAYER_FIELD_BLOCK_PERCENTAGE));
-    TC_LOG_DEBUG("entities.unit", "HolyRes is: \t\t{}\t\tFireRes is: \t\t{}", GetResistance(SPELL_SCHOOL_HOLY), GetResistance(SPELL_SCHOOL_FIRE));
-    TC_LOG_DEBUG("entities.unit", "NatureRes is: \t\t{}\t\tFrostRes is: \t\t{}", GetResistance(SPELL_SCHOOL_NATURE), GetResistance(SPELL_SCHOOL_FROST));
-    TC_LOG_DEBUG("entities.unit", "ShadowRes is: \t\t{}\t\tArcaneRes is: \t\t{}", GetResistance(SPELL_SCHOOL_SHADOW), GetResistance(SPELL_SCHOOL_ARCANE));
-    TC_LOG_DEBUG("entities.unit", "MIN_DAMAGE is: \t\t{}\tMAX_DAMAGE is: \t\t{}", GetFloatValue(UNIT_FIELD_MIN_DAMAGE), GetFloatValue(UNIT_FIELD_MAX_DAMAGE));
-    TC_LOG_DEBUG("entities.unit", "MIN_OFFHAND_DAMAGE is: \t{}\tMAX_OFFHAND_DAMAGE is: \t{}", GetFloatValue(UNIT_FIELD_MIN_OFF_HAND_DAMAGE), GetFloatValue(UNIT_FIELD_MAX_OFF_HAND_DAMAGE));
-    TC_LOG_DEBUG("entities.unit", "MIN_RANGED_DAMAGE is: \t{}\tMAX_RANGED_DAMAGE is: \t{}", GetFloatValue(UNIT_FIELD_MIN_RANGED_DAMAGE), GetFloatValue(UNIT_FIELD_MAX_RANGED_DAMAGE));
-    TC_LOG_DEBUG("entities.unit", "ATTACK_TIME is: \t{}\t\tRANGE_ATTACK_TIME is: \t{}", GetAttackTime(BASE_ATTACK), GetAttackTime(RANGED_ATTACK));
+    TC_LOG_DEBUG("entities.unit", "HP is: \t\t\t%u\t\tMP is: \t\t\t%u", GetMaxHealth(), GetMaxPower(POWER_MANA));
+    TC_LOG_DEBUG("entities.unit", "AGILITY is: \t\t%f\t\tSTRENGTH is: \t\t%f", GetStat(STAT_AGILITY), GetStat(STAT_STRENGTH));
+    TC_LOG_DEBUG("entities.unit", "INTELLECT is: \t\t%f\t\tSPIRIT is: \t\t%f", GetStat(STAT_INTELLECT), GetStat(STAT_SPIRIT));
+    TC_LOG_DEBUG("entities.unit", "STAMINA is: \t\t%f", GetStat(STAT_STAMINA));
+    TC_LOG_DEBUG("entities.unit", "Armor is: \t\t%u\t\tBlock is: \t\t%f", GetArmor(), GetFloatValue(PLAYER_FIELD_BLOCK_PERCENTAGE));
+    TC_LOG_DEBUG("entities.unit", "HolyRes is: \t\t%u\t\tFireRes is: \t\t%u", GetResistance(SPELL_SCHOOL_HOLY), GetResistance(SPELL_SCHOOL_FIRE));
+    TC_LOG_DEBUG("entities.unit", "NatureRes is: \t\t%u\t\tFrostRes is: \t\t%u", GetResistance(SPELL_SCHOOL_NATURE), GetResistance(SPELL_SCHOOL_FROST));
+    TC_LOG_DEBUG("entities.unit", "ShadowRes is: \t\t%u\t\tArcaneRes is: \t\t%u", GetResistance(SPELL_SCHOOL_SHADOW), GetResistance(SPELL_SCHOOL_ARCANE));
+    TC_LOG_DEBUG("entities.unit", "MIN_DAMAGE is: \t\t%f\tMAX_DAMAGE is: \t\t%f", GetFloatValue(UNIT_FIELD_MIN_DAMAGE), GetFloatValue(UNIT_FIELD_MAX_DAMAGE));
+    TC_LOG_DEBUG("entities.unit", "MIN_OFFHAND_DAMAGE is: \t%f\tMAX_OFFHAND_DAMAGE is: \t%f", GetFloatValue(UNIT_FIELD_MIN_OFF_HAND_DAMAGE), GetFloatValue(UNIT_FIELD_MAX_OFF_HAND_DAMAGE));
+    TC_LOG_DEBUG("entities.unit", "MIN_RANGED_DAMAGE is: \t%f\tMAX_RANGED_DAMAGE is: \t%f", GetFloatValue(UNIT_FIELD_MIN_RANGED_DAMAGE), GetFloatValue(UNIT_FIELD_MAX_RANGED_DAMAGE));
+    TC_LOG_DEBUG("entities.unit", "ATTACK_TIME is: \t%u\t\tRANGE_ATTACK_TIME is: \t%u", GetAttackTime(BASE_ATTACK), GetAttackTime(RANGED_ATTACK));
 }
 
 /*********************************************************/
@@ -22330,7 +22393,7 @@ void Player::SendDungeonDifficulty(uint32 difficulty)
 
 void Player::SendRaidDifficulty(uint32 difficulty)
 {
-    WorldPacket data(SMSG_RAID_DIFFICULTY_SET, 4);
+    WorldPacket data(SMSG_SET_RAID_DIFFICULTY, 4);
     data << uint32(difficulty);
     GetSession()->SendPacket(&data);
 }
@@ -22500,7 +22563,7 @@ Pet* Player::GetPet() const
             return pet;
 
         //there may be a guardian in slot
-        //TC_LOG_ERROR("entities.player", "Player::GetPet: Pet {} not exist.", GUID_LOPART(pet_guid));
+        //TC_LOG_ERROR("entities.player", "Player::GetPet: Pet %u not exist.", GUID_LOPART(pet_guid));
         //const_cast<Player*>(this)->SetPetGUID(0);
     }
 
@@ -22622,7 +22685,6 @@ void Player::StopCastingCharm()
     if (!charm)
         return;
 
-    
     if (charm->GetTypeId() == TYPEID_UNIT)
     {
         if (charm->ToCreature()->HasUnitTypeMask(UNIT_MASK_PUPPET))
@@ -22635,7 +22697,7 @@ void Player::StopCastingCharm()
 
     if (GetCharmGUID())
     {
-        TC_LOG_FATAL("entities.player", "Player {} (GUID: " "{}" " is not able to uncharm unit (GUID: " "{}" " Entry: {}, Type: {})", GetName().c_str(), GetGUID().GetRawValue(), GetCharmGUID().GetRawValue(), charm->GetEntry(), charm->GetTypeId());
+        TC_LOG_FATAL("entities.player", "Player %s (GUID: " UI64FMTD " is not able to uncharm unit (GUID: " UI64FMTD " Entry: %u, Type: %u)", GetName().c_str(), GetGUID().GetRawValue(), GetCharmGUID().GetRawValue(), charm->GetEntry(), charm->GetTypeId());
         if (charm->GetCharmerGUID())
         {
             TC_LOG_FATAL("entities.player", "Charmed unit has charmer guid " UI64FMTD, charm->GetCharmerGUID().GetRawValue());
@@ -22748,7 +22810,7 @@ void Player::Whisper(uint32 textId, Player* target, bool isBossWhisper)
     BroadcastText const* bct = sObjectMgr->GetBroadcastText(textId);
     if (!bct)
     {
-        TC_LOG_ERROR("entities.unit", "WorldObject::MonsterWhisper: `broadcast_text` was not {} found", textId);
+        TC_LOG_ERROR("entities.unit", "WorldObject::MonsterWhisper: `broadcast_text` was not %u found", textId);
         return;
     }
 
@@ -22886,7 +22948,7 @@ void Player::PossessSpellInitialize()
 
     if (!charmInfo)
     {
-        TC_LOG_ERROR("entities.player", "Player::PossessSpellInitialize(): charm (" "{}" ") has no charminfo!", charm->GetGUID().GetRawValue());
+        TC_LOG_ERROR("entities.player", "Player::PossessSpellInitialize(): charm (" UI64FMTD ") has no charminfo!", charm->GetGUID().GetRawValue());
         return;
     }
 
@@ -22961,7 +23023,7 @@ void Player::VehicleSpellInitialize()
 
         if (!sConditionMgr->IsObjectMeetingVehicleSpellConditions(vehicle->GetEntry(), spellId, this, vehicle))
         {
-            TC_LOG_DEBUG("condition", "VehicleSpellInitialize: conditions not met for Vehicle entry {} spell {}", vehicle->ToCreature()->GetEntry(), spellId);
+            TC_LOG_DEBUG("condition", "VehicleSpellInitialize: conditions not met for Vehicle entry %u spell %u", vehicle->ToCreature()->GetEntry(), spellId);
             data << uint16(0) << uint8(0) << uint8(i + 8);
             continue;
         }
@@ -23035,7 +23097,7 @@ void Player::CharmSpellInitialize()
     CharmInfo* charmInfo = charm->GetCharmInfo();
     if (!charmInfo)
     {
-        TC_LOG_ERROR("entities.player", "Player::CharmSpellInitialize(): the player's charm (" "{}" ") has no charminfo!", charm->GetGUID().GetRawValue());
+        TC_LOG_ERROR("entities.player", "Player::CharmSpellInitialize(): the player's charm (" UI64FMTD ") has no charminfo!", charm->GetGUID().GetRawValue());
         return;
     }
 
@@ -23144,7 +23206,7 @@ bool Player::IsAffectedBySpellmod(SpellInfo const* spellInfo, SpellModifier* mod
 
 void Player::AddSpellMod(SpellModifier* mod, bool apply)
 {
-    TC_LOG_DEBUG("spells", "Player::AddSpellMod {}", mod->spellId);
+    TC_LOG_DEBUG("spells", "Player::AddSpellMod %d", mod->spellId);
     OpcodeServer opcode = (mod->type == SPELLMOD_FLAT) ? SMSG_SET_FLAT_SPELL_MODIFIER : SMSG_SET_PCT_SPELL_MODIFIER;
 
     int i = 0;
@@ -23416,7 +23478,7 @@ void Player::RemovePetitionsAndSigns(ObjectGuid guid, uint32 type)
 
     if (result)
     {
-        do                                                  // this part effectively does nothing, since the deletion / modification only takes place _after_ the QueryPetition. Though I don't know if the result remains intact if I execute the delete query beforehand.
+        do                                                  // this part effectively does nothing, since the deletion / modification only takes place _after_ the PetitionQuery. Though I don't know if the result remains intact if I execute the delete query beforehand.
         {                                                   // and SendPetitionQueryOpcode reads data from the DB
             Field* fields = result->Fetch();
             ObjectGuid ownerguid = ObjectGuid(HighGuid::Player, fields[0].GetUInt32());
@@ -23747,7 +23809,7 @@ void Player::ContinueTaxiFlight()
     if (!sourceNode)
         return;
 
-    TC_LOG_DEBUG("entities.unit", "WORLD: Restart character {} taxi flight", GetGUID().GetCounter());
+    TC_LOG_DEBUG("entities.unit", "WORLD: Restart character %u taxi flight", GetGUID().GetCounter());
 
     uint32 mountDisplayId = sObjectMgr->GetTaxiMountDisplayId(sourceNode, GetTeam(), true);
     if (!mountDisplayId)
@@ -23758,9 +23820,20 @@ void Player::ContinueTaxiFlight()
     TaxiPathNodeList const& nodeList = sTaxiPathNodesByPath[path];
 
     uint32 startNode = m_taxi.GetLastNodeIndex() + 1;
-    if (startNode >= nodeList.size())
+    // #953 (AC Player::ContinueTaxiFlight skips nodes at another map, AC Player.cpp:10655-10657): a saved flight whose
+    // next node is on another map (a cross-map route interrupted at the hop) was replayed on the player's own map, so
+    // it flew the other map's leg here and landed off the world (zone 0; 85 random bots after 9 h at 1000 bots). A
+    // route that cannot continue from this map is dropped, and so is one already past its last node.
+    // #960: AC drops such a route silently (AC Player.cpp:10676-10681, "no proper node was found" ->
+    // ClearTaxiDestinations). Since SaveToDB stores a route only in flight, what still reaches this is rows saved before
+    // #960 and a flight saved while it waited at a map border for its cross-map hop (AC drops that one too).
+    if (startNode >= nodeList.size() || nodeList[startNode].MapId != GetMapId())
     {
-        TC_LOG_ERROR("shitlog","Player::ContinueTaxiFlight node {}, path : {}", startNode, path);
+        TC_LOG_DEBUG("entities.unit", "Player::ContinueTaxiFlight %s (guid %u) node %u, path : %u, map %u - dropped",
+            GetName().c_str(), GetGUID().GetCounter(), startNode, path, GetMapId());
+        if (IsInFlight())
+            GetMotionMaster()->MovementExpired();
+        CleanupAfterTaxiFlight();
         return;
     }
 
@@ -23910,7 +23983,7 @@ void Player::InitDisplayIds()
     PlayerInfo const* info = sObjectMgr->GetPlayerInfo(GetRace(), GetClass());
     if (!info)
     {
-        TC_LOG_ERROR("entities.player", "Player {} has incorrect race/class pair. Can't init display ids.", GetGUID().GetCounter());
+        TC_LOG_ERROR("entities.player", "Player %u has incorrect race/class pair. Can't init display ids.", GetGUID().GetCounter());
         return;
     }
 
@@ -23926,7 +23999,7 @@ void Player::InitDisplayIds()
             SetNativeDisplayId(info->displayId_m);
             break;
         default:
-            TC_LOG_ERROR("entities.player", "Invalid gender {} for player", gender);
+            TC_LOG_ERROR("entities.player", "Invalid gender %u for player", gender);
             return;
     }
 }
@@ -24035,7 +24108,7 @@ bool Player::BuyCurrencyFromVendorSlot(ObjectGuid vendorGuid, uint32 vendorSlot,
     Creature* creature = GetNPCIfCanInteractWith(vendorGuid, UNIT_NPC_FLAG_VENDOR);
     if (!creature)
     {
-        TC_LOG_DEBUG("network", "WORLD: BuyCurrencyFromVendorSlot - Unit (GUID: {}) not found or you can't interact with him.", vendorGuid.GetCounter());
+        TC_LOG_DEBUG("network", "WORLD: BuyCurrencyFromVendorSlot - Unit (GUID: %u) not found or you can't interact with him.", vendorGuid.GetCounter());
         SendBuyError(BUY_ERR_DISTANCE_TOO_FAR, NULL, currency, 0);
         return false;
     }
@@ -24075,7 +24148,7 @@ bool Player::BuyCurrencyFromVendorSlot(ObjectGuid vendorGuid, uint32 vendorSlot,
         iece = sItemExtendedCostStore.LookupEntry(crItem->ExtendedCost);
         if (!iece)
         {
-            TC_LOG_ERROR("entities.player", "Currency {} have wrong ExtendedCost field value {}", currency, crItem->ExtendedCost);
+            TC_LOG_ERROR("entities.player", "Currency %u have wrong ExtendedCost field value %u", currency, crItem->ExtendedCost);
             return false;
         }
 
@@ -24200,7 +24273,7 @@ bool Player::BuyItemFromVendorSlot(ObjectGuid vendorguid, uint32 vendorslot, uin
     Creature* creature = GetNPCIfCanInteractWith(vendorguid, UNIT_NPC_FLAG_VENDOR);
     if (!creature)
     {
-        TC_LOG_DEBUG("network", "WORLD: BuyItemFromVendor - Unit (GUID: {}) not found or you can't interact with him.", vendorguid.GetCounter());
+        TC_LOG_DEBUG("network", "WORLD: BuyItemFromVendor - Unit (GUID: %u) not found or you can't interact with him.", vendorguid.GetCounter());
         SendEquipError(EQUIP_ERR_OUT_OF_RANGE, NULL, NULL, 0);
         return false;
     }
@@ -24256,7 +24329,7 @@ bool Player::BuyItemFromVendorSlot(ObjectGuid vendorguid, uint32 vendorslot, uin
         ItemExtendedCostEntry const* iece = sItemExtendedCostStore.LookupEntry(crItem->ExtendedCost);
         if (!iece)
         {
-            TC_LOG_ERROR("entities.player", "Item {} have wrong ExtendedCost field value {}", pProto->ItemId, crItem->ExtendedCost);
+            TC_LOG_ERROR("entities.player", "Item %u have wrong ExtendedCost field value %u", pProto->ItemId, crItem->ExtendedCost);
             return false;
         }
 
@@ -24337,7 +24410,7 @@ bool Player::BuyItemFromVendorSlot(ObjectGuid vendorguid, uint32 vendorslot, uin
         uint64 maxCount = MAX_MONEY_AMOUNT / buyPricePerItem;
         if ((uint64)count > maxCount)
         {
-            TC_LOG_ERROR("entities.player", "Player {} tried to buy {} item id {}, causing overflow", GetName().c_str(), (uint32)count, pProto->ItemId);
+            TC_LOG_ERROR("entities.player", "Player %s tried to buy %u item id %u, causing overflow", GetName().c_str(), (uint32)count, pProto->ItemId);
             count = (uint8)maxCount;
         }
         price = uint64(buyPricePerItem * count); //it should not exceed MAX_MONEY_AMOUNT
@@ -24441,7 +24514,7 @@ void Player::UpdateHomebindTime(uint32 time)
         data << uint32(m_HomebindTimer);
         data << uint32(1);
         GetSession()->SendPacket(&data);
-        TC_LOG_DEBUG("maps", "PLAYER: Player '{}' (GUID: {}) will be teleported to homebind in 60 seconds", GetName().c_str(), GetGUID().GetCounter());
+        TC_LOG_DEBUG("maps", "PLAYER: Player '%s' (GUID: %u) will be teleported to homebind in 60 seconds", GetName().c_str(), GetGUID().GetCounter());
     }
 }
 
@@ -24563,7 +24636,7 @@ void Player::ModifySpellCooldown(uint32 spellId, int32 cooldown)
 {
     GetSpellHistory()->ModifyCooldown(spellId, cooldown);
 
-    TC_LOG_DEBUG("misc", "ModifySpellCooldown:: Player: {} (GUID: {}) Spell: {} cooldown: {}", GetName().c_str(), GetGUID().GetCounter(), spellId, GetSpellCooldownDelay(spellId));
+    TC_LOG_DEBUG("misc", "ModifySpellCooldown:: Player: %s (GUID: %u) Spell: %u cooldown: %u", GetName().c_str(), GetGUID().GetCounter(), spellId, GetSpellCooldownDelay(spellId));
 }
 
 void Player::SendCooldownEvent(SpellInfo const* spellInfo, uint32 itemId, Spell* spell)
@@ -24684,7 +24757,7 @@ bool Player::EnchantmentFitsRequirements(uint32 enchantmentcondition, int8 slot)
         }
     }
 
-    TC_LOG_DEBUG("entities.player.items", "Checking Condition {}, there are {} Meta Gems, {} Red Gems, {} Yellow Gems and {} Blue Gems, Activate:{}", enchantmentcondition, curcount[0], curcount[1], curcount[2], curcount[3], activate ? "yes" : "no");
+    TC_LOG_DEBUG("entities.player.items", "Checking Condition %u, there are %u Meta Gems, %u Red Gems, %u Yellow Gems and %u Blue Gems, Activate:%s", enchantmentcondition, curcount[0], curcount[1], curcount[2], curcount[3], activate ? "yes" : "no");
 
     return activate;
 }
@@ -24797,7 +24870,7 @@ void Player::SetBattlegroundEntryPoint()
             if (const WorldSafeLocsEntry* entry = sObjectMgr->GetClosestGraveYard(*this, GetTeam(), this))
                 m_bgData.joinPos = WorldLocation(entry->map_id, entry->x, entry->y, entry->z, 0.0f);
             else
-                TC_LOG_ERROR("entities.player", "SetBattlegroundEntryPoint: Dungeon map {} has no linked graveyard, setting home location as entry point.", GetMapId());
+                TC_LOG_ERROR("entities.player", "SetBattlegroundEntryPoint: Dungeon map %u has no linked graveyard, setting home location as entry point.", GetMapId());
         }
         // If new entry point is not BG or arena set it
         else if (!GetMap()->IsBattlegroundOrArena())
@@ -25045,7 +25118,7 @@ void Player::UpdateVisibilityOf(WorldObject* target)
             m_VignetteMgr.OnWorldObjectDisappear(target);
 
             #ifdef TRINITY_DEBUG
-                TC_LOG_DEBUG("maps", "Object {} (Type: {}) out of range for player {}. Distance = {}", target->GetGUID().GetCounter(), target->GetTypeId(), GetGUID().GetCounter(), GetDistance(target));
+                TC_LOG_DEBUG("maps", "Object %u (Type: %u) out of range for player %u. Distance = %f", target->GetGUID().GetCounter(), target->GetTypeId(), GetGUID().GetCounter(), GetDistance(target));
             #endif
         }
     }
@@ -25058,7 +25131,7 @@ void Player::UpdateVisibilityOf(WorldObject* target)
             m_VignetteMgr.OnWorldObjectAppear(target);
 
             #ifdef TRINITY_DEBUG
-                TC_LOG_DEBUG("maps", "Object {} (Type: {}) is visible now for player {}. Distance = {}", target->GetGUID().GetCounter(), target->GetTypeId(), GetGUID().GetCounter(), GetDistance(target));
+                TC_LOG_DEBUG("maps", "Object %u (Type: %u) is visible now for player %u. Distance = %f", target->GetGUID().GetCounter(), target->GetTypeId(), GetGUID().GetCounter(), GetDistance(target));
             #endif
 
             // target aura duration for caster show only if target exist at caster client
@@ -25148,7 +25221,7 @@ void Player::UpdateVisibilityOf(T* target, UpdateData& data, std::set<Unit*>& vi
             m_VignetteMgr.OnWorldObjectDisappear(target);
 
             #ifdef TRINITY_DEBUG
-                TC_LOG_DEBUG("maps", "Object {} (Type: {}, Entry: {}) is out of range for player {}. Distance = {}", target->GetGUID().GetCounter(), target->GetTypeId(), target->GetEntry(), GetGUID().GetCounter(), GetDistance(target));
+                TC_LOG_DEBUG("maps", "Object %u (Type: %u, Entry: %u) is out of range for player %u. Distance = %f", target->GetGUID().GetCounter(), target->GetTypeId(), target->GetEntry(), GetGUID().GetCounter(), GetDistance(target));
             #endif
         }
     }
@@ -25174,7 +25247,7 @@ void Player::UpdateVisibilityOf(T* target, UpdateData& data, std::set<Unit*>& vi
             m_VignetteMgr.OnWorldObjectAppear(target);
 
             #ifdef TRINITY_DEBUG
-                TC_LOG_DEBUG("maps", "Object {} (Type: {}, Entry: {}) is visible now for player {}. Distance = {}", target->GetGUID().GetCounter(), target->GetTypeId(), target->GetEntry(), GetGUID().GetCounter(), GetDistance(target));
+                TC_LOG_DEBUG("maps", "Object %u (Type: %u, Entry: %u) is visible now for player %u. Distance = %f", target->GetGUID().GetCounter(), target->GetTypeId(), target->GetEntry(), GetGUID().GetCounter(), GetDistance(target));
             #endif
         }
     }
@@ -25198,6 +25271,13 @@ void Player::UpdateVisibilityForPlayer()
         notifier.VisitSet(m_seer->GetMap()->GetCustomVisibilityObjects(m_seer == this ? m_zoneUpdateId : m_seer->GetZoneId()));
     }
     notifier.SendToSelf();   // send gathered data
+
+    // Moving transports are sent map-wide, outside the grids. Those with a phase rule are created or destroyed at
+    // the client here when the player's phases changed (TrinityCore master Map::SendUpdateTransportVisibility).
+    if (IsInWorld())
+        for (ObjectGuid const& guid : sTransportMgr->GetPhasedTransports())
+            if (Transport* transport = GetMap()->GetTransport(guid))
+                transport->UpdatePhaseVisibilityFor(this);
 }
 
 void Player::InitPrimaryProfessions()
@@ -25220,7 +25300,6 @@ bool Player::ModifyMoney(int64 amount, bool sendError /*= true*/)
             SetMoney(GetMoney() + amount);
         else
         {
-            sScriptMgr->OnPlayerMoneyLimit(this, static_cast<int32>(amount));
             if (sendError)
                 SendEquipError(EQUIP_ERR_TOO_MUCH_GOLD, nullptr, nullptr);
             return false;
@@ -26371,7 +26450,13 @@ bool Player::GetBGAccessByLevel(BattlegroundTypeId bgTypeId) const
         level = DEFAULT_MAX_LEVEL;
 
     if (level < bg->GetMinLevel() || level > bg->GetMaxLevel())
+    {
+        // #702 P4: Battleground.AnyLevel (off by default) - below the battleground's range only, and only when the
+        // queue join would get a fallback bracket (BattlegroundAnyLevel::AllowsLevel is false with the switch off).
+        if (level < bg->GetMinLevel() && BattlegroundAnyLevel::AllowsLevel(bg, level))
+            return true;
         return false;
+    }
 
     return true;
 }
@@ -26470,10 +26555,7 @@ bool Player::HasQuestForGO(int32 goId) const
 
 void Player::UpdateForQuestWorldObjects()
 {
-    // Leaving an LFG group can teleport us before the group refreshes quest
-    // objects. The old visibility cache survives until AddPlayerToMap, but
-    // the client has already received SMSG_NEW_WORLD and retired those objects.
-    if (!IsInWorld() || m_clientGUIDs.empty())
+    if (m_clientGUIDs.empty())
         return;
 
     UpdateData udata(GetMapId());
@@ -26610,7 +26692,7 @@ void Player::AutoUnequipOffhandIfNeed(bool force /*= false*/)
 
 OutdoorPvP* Player::GetOutdoorPvP() const
 {
-    return sOutdoorPvPMgr->GetOutdoorPvPToZoneId(GetMap(), GetZoneId());
+    return sOutdoorPvPMgr->GetOutdoorPvPToZoneId(GetZoneId());
 }
 
 bool Player::HasItemFitToSpellRequirements(SpellInfo const* spellInfo, Item const* ignoreItem) const
@@ -26651,7 +26733,7 @@ bool Player::HasItemFitToSpellRequirements(SpellInfo const* spellInfo, Item cons
             break;
         }
         default:
-            TC_LOG_ERROR("entities.player", "HasItemFitToSpellRequirements: Not handled spell requirement for item class {}", spellInfo->EquippedItemClass);
+            TC_LOG_ERROR("entities.player", "HasItemFitToSpellRequirements: Not handled spell requirement for item class %u", spellInfo->EquippedItemClass);
             break;
     }
 
@@ -26731,14 +26813,14 @@ uint32 Player::GetResurrectionSpellId()
                 case 27239: spellId = 27240; break;        // rank 6
                 case 47883: spellId = 47882; break;        // rank 7
                 default:
-                    TC_LOG_ERROR("entities.player", "Unhandled spell {}: S.Resurrection", (*itr)->GetId());
+                    TC_LOG_ERROR("entities.player", "Unhandled spell %u: S.Resurrection", (*itr)->GetId());
                     continue;
             }
 
             prio = 3;
         }
         // Twisting Nether                                  // prio: 2 (max)
-        else if ((*itr)->GetId() == 23701 && roll_chance(10))
+        else if ((*itr)->GetId() == 23701 && roll_chance_i(10))
         {
             prio = 2;
             spellId = 23700;
@@ -27087,14 +27169,24 @@ void Player::UpdateZoneDependentAuras(uint32 newZone)
 
 void Player::UpdateAreaDependentAuras(uint32 newArea)
 {
-    // An autocast spell_area spell that does not leave an aura on the player (e.g. 125642, a force cast, in area 6391)
-    // is cast again on every call because HasAura() never becomes true. If its effects update the area again, this
-    // recursed until the stack overflowed. Do not re-enter.
-    static thread_local bool updatingAreaAuras = false;
-    if (updatingAreaAuras)
+    // #174: an autocast spell_area spell can reach SPELL_EFFECT_UPDATE_ZONE_AURAS_AND_PHASES (170) through a
+    // force-cast chain (125642 -> 125641, quest 31092 in the Dread Wastes). It applies no aura, so HasAura()
+    // never turns true and each nested call recast it until the stack overflowed. Skip a nested call for the
+    // same player (AC's re-entry flag pattern, SpellAuraEffects.cpp:824-832); the outer call finishes the pass.
+    static thread_local std::vector<Player const*> s_inAreaAuraUpdate;
+    if (std::find(s_inAreaAuraUpdate.begin(), s_inAreaAuraUpdate.end(), this) != s_inAreaAuraUpdate.end())
         return;
-    updatingAreaAuras = true;
-    struct ResetGuard { ~ResetGuard() { updatingAreaAuras = false; } } resetGuard;
+    s_inAreaAuraUpdate.push_back(this);
+    struct AreaAuraUpdateGuard
+    {
+        Player const* player;
+        ~AreaAuraUpdateGuard()
+        {
+            auto it = std::find(s_inAreaAuraUpdate.begin(), s_inAreaAuraUpdate.end(), player);
+            if (it != s_inAreaAuraUpdate.end())
+                s_inAreaAuraUpdate.erase(it);
+        }
+    } areaAuraUpdateGuard{ this };
 
     // remove auras from spells with area limitations
     for (AuraMap::iterator iter = m_ownedAuras.begin(); iter != m_ownedAuras.end();)
@@ -27406,7 +27498,7 @@ void Player::SetViewpoint(WorldObject* target, bool apply)
 {
     if (apply)
     {
-        TC_LOG_DEBUG("maps", "Player::CreateViewpoint: Player {} create seer {} (TypeId: {}).", GetName().c_str(), target->GetEntry(), target->GetTypeId());
+        TC_LOG_DEBUG("maps", "Player::CreateViewpoint: Player %s create seer %u (TypeId: %u).", GetName().c_str(), target->GetEntry(), target->GetTypeId());
 
         // Clear existing farsight object before setting a new one
         if (ObjectGuid oldFarsight = GetGuidValue(PLAYER_FIELD_FARSIGHT_OBJECT))
@@ -27414,7 +27506,7 @@ void Player::SetViewpoint(WorldObject* target, bool apply)
 
         if (!AddGuidValue(PLAYER_FIELD_FARSIGHT_OBJECT, target->GetGUID()))
         {
-            TC_LOG_FATAL("entities.player", "Player::CreateViewpoint: Player {} cannot add new viewpoint!", GetName().c_str());
+            TC_LOG_FATAL("entities.player", "Player::CreateViewpoint: Player %s cannot add new viewpoint!", GetName().c_str());
             return;
         }
 
@@ -27424,11 +27516,11 @@ void Player::SetViewpoint(WorldObject* target, bool apply)
     }
     else
     {
-        TC_LOG_DEBUG("maps", "Player::CreateViewpoint: Player {} remove seer", GetName().c_str());
+        TC_LOG_DEBUG("maps", "Player::CreateViewpoint: Player %s remove seer", GetName().c_str());
 
         if (!RemoveGuidValue(PLAYER_FIELD_FARSIGHT_OBJECT, target->GetGUID()))
         {
-            TC_LOG_FATAL("entities.player", "Player::CreateViewpoint: Player {} cannot remove current viewpoint!", GetName().c_str());
+            TC_LOG_FATAL("entities.player", "Player::CreateViewpoint: Player %s cannot remove current viewpoint!", GetName().c_str());
             return;
         }
 
@@ -28009,7 +28101,7 @@ void Player::_LoadSkills(PreparedQueryResult result)
             SkillLineEntry const* pSkill = sSkillLineStore.LookupEntry(skill);
             if (!pSkill)
             {
-                TC_LOG_ERROR("entities.player", "Character {} has skill {} that does not exist.", GetGUID().GetCounter(), skill);
+                TC_LOG_ERROR("entities.player", "Character %u has skill %u that does not exist.", GetGUID().GetCounter(), skill);
                 continue;
             }
 
@@ -28027,7 +28119,7 @@ void Player::_LoadSkills(PreparedQueryResult result)
             }
             if (value == 0)
             {
-                TC_LOG_ERROR("entities.player", "Character {} has skill {} with value 0. Will be deleted.", GetGUID().GetCounter(), skill);
+                TC_LOG_ERROR("entities.player", "Character %u has skill %u with value 0. Will be deleted.", GetGUID().GetCounter(), skill);
 
                 CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_DEL_CHARACTER_SKILL);
 
@@ -28069,7 +28161,7 @@ void Player::_LoadSkills(PreparedQueryResult result)
 
             if (count >= PLAYER_MAX_SKILLS)                      // client limit
             {
-                TC_LOG_ERROR("entities.player", "Character {} has more than {} skills.", GetGUID().GetCounter(), PLAYER_MAX_SKILLS);
+                TC_LOG_ERROR("entities.player", "Character %u has more than %u skills.", GetGUID().GetCounter(), PLAYER_MAX_SKILLS);
                 break;
             }
         }
@@ -28198,7 +28290,7 @@ void Player::HandleFall(MovementInfo const& movementInfo)
     // calculate total z distance of the fall
     float z_diff = m_lastFallZ - movementInfo.pos.GetPositionZ();
     m_lastFallAbsoluteTime = getMSTime();
-    //TC_LOG_DEBUG("misc", "zDiff = {}", z_diff);
+    //TC_LOG_DEBUG("misc", "zDiff = %f", z_diff);
 
     //Players with low fall distance, Feather Fall or physical immunity (charges used) are ignored
     // 14.57 can be calculated by resolving damageperc formula below to 0
@@ -28241,7 +28333,7 @@ void Player::HandleFall(MovementInfo const& movementInfo)
             }
 
             //Z given by moveinfo, LastZ, FallTime, WaterZ, MapZ, Damage, Safefall reduction
-            TC_LOG_DEBUG("entities.player", "FALLDAMAGE z={} sz={} pZ={} FallTime={} mZ={} damage={} SF={}", movementInfo.pos.GetPositionZ(), height, GetPositionZ(), movementInfo.jump.fallTime, height, damage, safe_fall);
+            TC_LOG_DEBUG("entities.player", "FALLDAMAGE z=%f sz=%f pZ=%f FallTime=%d mZ=%f damage=%d SF=%d", movementInfo.pos.GetPositionZ(), height, GetPositionZ(), movementInfo.jump.fallTime, height, damage, safe_fall);
         }
     }
 }
@@ -28363,7 +28455,7 @@ bool Player::LearnTalent(uint16 talentId)
     uint32 spellid = talentInfo->SpellID;
     if (spellid == 0)
     {
-        TC_LOG_ERROR("entities.player", "Talent.dbc have for talent: {} spell id = 0", talentId);
+        TC_LOG_ERROR("entities.player", "Talent.dbc have for talent: %u spell id = 0", talentId);
         return false;
     }
 
@@ -28376,7 +28468,7 @@ bool Player::LearnTalent(uint16 talentId)
 
     LearnSpell(spellid, false);
 
-    TC_LOG_INFO("misc", "TalentID: {} Spell: {} Spec: {}\n", talentId, spellid, GetActiveSpec());
+    TC_LOG_INFO("misc", "TalentID: %u Spell: %u Spec: %u\n", talentId, spellid, GetActiveSpec());
     return true;
 }
 
@@ -28638,7 +28730,7 @@ void Player::SetEquipmentSet(uint32 index, EquipmentSet eqset)
 
         if (!found)                                          // something wrong...
         {
-            TC_LOG_ERROR("entities.player", "Player {} tried to save equipment set " "{}" " (index {}), but that equipment set not found!", GetName().c_str(), eqset.Guid, index);
+            TC_LOG_ERROR("entities.player", "Player %s tried to save equipment set " UI64FMTD " (index %u), but that equipment set not found!", GetName().c_str(), eqset.Guid, index);
             return;
         }
     }
@@ -29078,23 +29170,31 @@ void Player::ResetTimeSync()
 {
     m_timeSyncTimer = 0;
     m_timeSyncClient = 0;
-    m_timeSyncServer = getMSTime();
+    m_timeSyncQueue.clear();
 }
 
 void Player::SendTimeSync()
 {
-    m_timeSyncQueue.push(m_movementCounter++);
+    // An in-process bot has no remote clock or socket. ResetTimeSync leaves its timer stopped.
+    if (GetSession()->IsBot())
+        return;
+
+    // Keep at most one minute of unanswered probes per client.
+    if (m_timeSyncQueue.size() == 6)
+        m_timeSyncQueue.pop_front();
+    uint32 const counter = m_movementCounter++;
+    m_timeSyncQueue.push_back({counter, getMSTime()});
 
     WorldPacket data(SMSG_TIME_SYNC_REQ, 4);
-    data << uint32(m_timeSyncQueue.back());
+    data << counter;
     GetSession()->SendPacket(&data);
 
     // Schedule next sync in 10 sec
     m_timeSyncTimer = 10000;
-    m_timeSyncServer = getMSTime();
 
-    if (m_timeSyncQueue.size() > 3)
-        TC_LOG_ERROR("network", "Not received CMSG_TIME_SYNC_RESP for over 30 seconds from player {} ({}), possible cheater", GetGUID().GetCounter(), GetName().c_str());
+    // #8: no client means no reply - the 60 s offline session after a socket close is not a cheater.
+    if (m_timeSyncQueue.size() > 3 && !GetSession()->PlayerDisconnected())
+        TC_LOG_ERROR("network", "Not received CMSG_TIME_SYNC_RESP for over 30 seconds from player %u (%s), possible cheater", GetGUID().GetCounter(), GetName().c_str());
 }
 
 void Player::SetReputation(uint32 factionentry, uint32 value)
@@ -29568,7 +29668,7 @@ void Player::SetRandomWinner(bool isWinner)
 
 void Player::_LoadRandomBGStatus(PreparedQueryResult result)
 {
-    //QueryResult result = CharacterDatabase.PQuery("SELECT guid FROM character_battleground_random WHERE guid = '{}'", GetGUIDLow());
+    //QueryResult result = CharacterDatabase.PQuery("SELECT guid FROM character_battleground_random WHERE guid = '%u'", GetGUIDLow());
 
     if (result)
         m_IsBGRandomWinner = true;
@@ -29589,7 +29689,7 @@ void Player::SetBgWeekendWinner(bool isWinner)
 
 void Player::_LoadWeekendBGStatus(PreparedQueryResult result)
 {
-    // QueryResult result = CharacterDatabase.PQuery("SELECT guid FROM character_battleground_weekend WHERE guid = '{}'", GetGUIDLow());
+    // QueryResult result = CharacterDatabase.PQuery("SELECT guid FROM character_battleground_weekend WHERE guid = '%u'", GetGUIDLow());
 
     if (result)
         m_IsBGWeekendWinner = true;
@@ -29725,7 +29825,7 @@ void Player::AddVoidStorageItemAtSlot(uint8 slot, const VoidStorageItem& item)
 
     if (_voidStorageItems[slot])
     {
-        TC_LOG_ERROR("misc", "Player::AddVoidStorageItemAtSlot - Player (GUID: {}, name: {}) tried to add an item to an used slot (item id: " "{}" ", entry: {}, slot: {}).", GetGUID().GetCounter(), GetName().c_str(), _voidStorageItems[slot]->ItemId, _voidStorageItems[slot]->ItemEntry, slot);
+        TC_LOG_ERROR("misc", "Player::AddVoidStorageItemAtSlot - Player (GUID: %u, name: %s) tried to add an item to an used slot (item id: " UI64FMTD ", entry: %u, slot: %u).", GetGUID().GetCounter(), GetName().c_str(), _voidStorageItems[slot]->ItemId, _voidStorageItems[slot]->ItemEntry, slot);
         GetSession()->SendVoidStorageTransferResult(VOID_TRANSFER_ERROR_INTERNAL_ERROR_1);
         return;
     }
@@ -29880,10 +29980,9 @@ std::string Player::GetMapAreaAndZoneString()
     std::string zoneName = "Unknown";
     if (AreaTableEntry const* area = sAreaTableStore.LookupEntry(areaId))
     {
-        int locale = GetSession()->GetSessionDbcLocale();
-        areaName = area->area_name[locale];
+        areaName = area->area_name;
         if (AreaTableEntry const* zone = sAreaTableStore.LookupEntry(area->ParentAreaID))
-            zoneName = zone->area_name[locale];
+            zoneName = zone->area_name;
     }
 
     std::ostringstream str;
@@ -29934,7 +30033,7 @@ Pet* Player::SummonPet(uint32 entry, float x, float y, float z, float ang, uint3
     pet->Relocate(x, y, z, ang);
     if (!pet->IsPositionValid())
     {
-        TC_LOG_ERROR("misc", "Pet (guidlow {}, entry {}) not summoned. Suggested coordinates isn't valid (X: {} Y: {})", pet->GetGUID().GetCounter(), pet->GetEntry(), pet->GetPositionX(), pet->GetPositionY());
+        TC_LOG_ERROR("misc", "Pet (guidlow %d, entry %d) not summoned. Suggested coordinates isn't valid (X: %f Y: %f)", pet->GetGUID().GetCounter(), pet->GetEntry(), pet->GetPositionX(), pet->GetPositionY());
         delete pet;
         return nullptr;
     }
@@ -29943,10 +30042,14 @@ Pet* Player::SummonPet(uint32 entry, float x, float y, float z, float ang, uint3
     uint32 pet_number = sObjectMgr->GeneratePetNumber();
     if (!pet->Create(map->GenerateLowGuid<HighGuid::Pet>(), map, GetPhaseMask(), entry, pet_number))
     {
-        TC_LOG_ERROR("misc", "no such creature entry {}", entry);
+        TC_LOG_ERROR("misc", "no such creature entry %u", entry);
         delete pet;
         return nullptr;
     }
+
+    // #202: no #221 pet lift here (AC places the pet with GetClosePoint/Relocate only). Lifting from MAX_HEIGHT
+    // put pets summoned indoors/underground on the terrain surface, beyond visibility, and the next
+    // Player::Update dismissed them (Call Pet loop).
 
     pet->AddToTransportIfNeeded(GetTransport());
 
@@ -30047,7 +30150,7 @@ void Player::SanitizeMovementInfo(MovementInfo* mi, bool afterAnticheat)
     { \
         if (check) \
         { \
-            TC_LOG_DEBUG("entities.unit", "Player::ReadMovementInfo: Violation of MovementFlags found ({}). " \
+            TC_LOG_DEBUG("entities.unit", "Player::ReadMovementInfo: Violation of MovementFlags found (%s). " \
                 "MovementFlags: %u, MovementFlags2: %u for player GUID: %u. Mask %u will be removed.", \
                 STRINGIZE(check), mi->GetMovementFlags(), mi->GetExtraMovementFlags(), GetGUID().GetCounter(), maskToRemove); \
             mi->RemoveMovementFlag((maskToRemove)); \
@@ -30195,7 +30298,7 @@ void Player::_LoadResearchDigsites(PreparedQueryResult result)
         ResearchSiteEntry const* digsiteEntry = sResearchSiteStore.LookupEntry(digsiteId);
         if (!digsiteInfo || !digsiteEntry)
         {
-            TC_LOG_ERROR("entities.player", "Player::_LoadResearchDigsites - Player {} (GUID: {}) is trying to load non existing digsite {}. Deleting digsite.", GetName().c_str(), GetGUID().GetCounter(), digsiteId);
+            TC_LOG_ERROR("entities.player", "Player::_LoadResearchDigsites - Player %s (GUID: %u) is trying to load non existing digsite %u. Deleting digsite.", GetName().c_str(), GetGUID().GetCounter(), digsiteId);
             CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_DEL_CHAR_RESEARCH_DIGSITE);
             stmt->setUInt32(0, GetGUID().GetCounter());
             stmt->setUInt32(1, digsiteId);
@@ -30206,7 +30309,7 @@ void Player::_LoadResearchDigsites(PreparedQueryResult result)
         int32 index = GetDigsiteIndexForMap(digsiteEntry->MapId);
         if (index == -1)
         {
-            TC_LOG_ERROR("entities.player", "Player::_LoadResearchDigsites - Player {} (GUID: {}) is trying to load digsite {} with invalid map id {}.", GetName().c_str(), GetGUID().GetCounter(), digsiteId, digsiteEntry->MapId);
+            TC_LOG_ERROR("entities.player", "Player::_LoadResearchDigsites - Player %s (GUID: %u) is trying to load digsite %u with invalid map id %u.", GetName().c_str(), GetGUID().GetCounter(), digsiteId, digsiteEntry->MapId);
             CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_DEL_CHAR_RESEARCH_DIGSITE);
             stmt->setUInt32(0, GetGUID().GetCounter());
             stmt->setUInt32(1, digsiteId);
@@ -30216,7 +30319,7 @@ void Player::_LoadResearchDigsites(PreparedQueryResult result)
 
         if (tempDigsite[index].size() >= MAX_DIGSITES_PER_CONTINENT)
         {
-            TC_LOG_ERROR("entities.player", "Player::_LoadResearchDigsites - Player {} (GUID: {}) is trying to load digsite {} with map id {}, but he has already {} active digsites in the map. Deleting digsite.", GetName().c_str(),
+            TC_LOG_ERROR("entities.player", "Player::_LoadResearchDigsites - Player %s (GUID: %u) is trying to load digsite %u with map id %u, but he has already %u active digsites in the map. Deleting digsite.", GetName().c_str(),
                          GetGUID().GetCounter(), digsiteId, digsiteEntry->MapId, MAX_DIGSITES_PER_CONTINENT);
             CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_DEL_CHAR_RESEARCH_DIGSITE);
             stmt->setUInt32(0, GetGUID().GetCounter());
@@ -30429,7 +30532,7 @@ ResearchDigsiteInfo const* Player::GetRandomResearchDigsiteForContinent(uint32 m
 
         // Patch 4.1.0: Players now have a much smaller chance of getting a dig site for a race for which they have completed all rare finds.
         if (HasCompletedAllRareProjectsForRace(digsite->branchId))
-            if (!roll_chance(25))
+            if (!roll_chance_i(25))
                 continue;
 
         // check if digsite is already active
@@ -30483,7 +30586,7 @@ void Player::_LoadResearchHistory(PreparedQueryResult result)
         uint32 projectId = fields[0].GetUInt32();
         if (!sResearchProjectStore.LookupEntry(projectId))
         {
-            TC_LOG_ERROR("entities.player", "Player::_LoadResearchHistory - Player(GUID: {}, name : {}) is trying to load history for non existing reasearch project(id: {}).", GetGUID().GetCounter(), GetName().c_str(), projectId);
+            TC_LOG_ERROR("entities.player", "Player::_LoadResearchHistory - Player(GUID: %u, name : %s) is trying to load history for non existing reasearch project(id: %u).", GetGUID().GetCounter(), GetName().c_str(), projectId);
             continue;
         }
 
@@ -30508,13 +30611,13 @@ void Player::_LoadResearchProjects(PreparedQueryResult result)
         ResearchProjectEntry const* projectEntry = sResearchProjectStore.LookupEntry(projectId);
         if (!projectEntry)
         {
-            TC_LOG_ERROR("entities.player", "Player::_LoadResearchProjects - Player (GUID: {}, name: {}) is trying to load non existing reasearch project (id: {}).", GetGUID().GetCounter(), GetName().c_str(), projectId);
+            TC_LOG_ERROR("entities.player", "Player::_LoadResearchProjects - Player (GUID: %u, name: %s) is trying to load non existing reasearch project (id: %u).", GetGUID().GetCounter(), GetName().c_str(), projectId);
             continue;
         }
 
         if (_researchProjects.find(projectEntry->ResearchBranchId) != _researchProjects.end())
         {
-            TC_LOG_ERROR("entities.player", "Player::_LoadResearchProjects - Player (GUID: {}, name: {}) is trying to load reasearch project (id: {}) for branch id {}, but he is already researching another project for this branch.",
+            TC_LOG_ERROR("entities.player", "Player::_LoadResearchProjects - Player (GUID: %u, name: %s) is trying to load reasearch project (id: %u) for branch id %u, but he is already researching another project for this branch.",
                          GetGUID().GetCounter(), GetName().c_str(), projectId, projectEntry->ResearchBranchId);
             continue;
         }
@@ -30680,7 +30783,7 @@ uint32 Player::GetRandomResearchProjectForRace(uint32 researchBranchId)
     {
         std::map<uint32, float>::iterator itr = explicitlyChancedProjects.begin();
         std::advance(itr, urand(0, explicitlyChancedProjects.size() - 1));
-        if (roll_chance(itr->second))
+        if (roll_chance_f(itr->second))
             return itr->first;
     }
 
@@ -30880,12 +30983,12 @@ void Player::LoadPetList()
         uint32 pet = fields[1].GetUInt32();
         if (slot > PET_SLOT_STABLE_LAST)
         {
-            TC_LOG_ERROR("shitlog", "Player::LoadPetList Player {} has pet {} with invalid slot {}", GetGUID().GetCounter(), pet, slot);
+            TC_LOG_ERROR("shitlog", "Player::LoadPetList Player %u has pet %u with invalid slot %u", GetGUID().GetCounter(), pet, slot);
             continue;
         }
         if (m_petList.find(slot) != m_petList.end())
         {
-            TC_LOG_ERROR("shitlog", "Player::LoadPetList Player {} has pet duplicated slot {}", GetGUID().GetCounter(), slot);
+            TC_LOG_ERROR("shitlog", "Player::LoadPetList Player %u has pet duplicated slot %u", GetGUID().GetCounter(), slot);
             continue;
         }
         auto& data = m_petList[slot];
@@ -31536,7 +31639,7 @@ void Player::CleanNotForMyClass(bool talents, bool common)
                     RewardedQuestSet::iterator qIter = m_RewardedQuests.find(itr.data);
                     if (qIter == m_RewardedQuests.end())
                         continue;
-                    trans->PAppend("DELETE FROM character_queststatus_rewarded WHERE guid = {} AND quest = {}", GetGUID().GetCounter(), *qIter);
+                    trans->PAppend("DELETE FROM character_queststatus_rewarded WHERE guid = %u AND quest = %u", GetGUID().GetCounter(), *qIter);
                     m_RewardedQuests.erase(qIter);
                 }
             }
@@ -31589,7 +31692,7 @@ void Player::ChangeClass(uint32 oldClass, uint32 newClass)
         Quest const* quest = sObjectMgr->GetQuestTemplate(*qIter);
         if (quest && (quest->GetAllowableClasses() & (1 << (oldClass - 1))) && !(quest->GetAllowableClasses() & (1 << (newClass - 1))))
         {
-            trans->PAppend("DELETE FROM character_queststatus_rewarded WHERE guid = {} AND quest = {}", guid, *qIter);
+            trans->PAppend("DELETE FROM character_queststatus_rewarded WHERE guid = %u AND quest = %u", guid, *qIter);
             m_RewardedQuests.erase(qIter++);
         }
         else
@@ -31625,7 +31728,7 @@ void Player::ChangeClass(uint32 oldClass, uint32 newClass)
             ++qsIter;
     }
     // get all pets and abadon it
-    if (QueryResult result = CharacterDatabase.PQuery("SELECT id FROM character_pet WHERE owner = {}", guid))
+    if (QueryResult result = CharacterDatabase.PQuery("SELECT id FROM character_pet WHERE owner = %u", guid))
     {
         do
         {
@@ -31956,7 +32059,7 @@ void Player::AddTotalBGCount(bool win)
 
     if (sWorld->getBoolConfig(CONFIG_ICORE_RICH_PVP_REWARD_ENABLED))
     {
-        if (GetTotalBGCount() % sWorld->getIntConfig(CONFIG_ICORE_RICH_PVP_REWARD_GAMES) == 0 && roll_chance(sWorld->getIntConfig(CONFIG_ICORE_RICH_PVP_REWARD_CHANCE)))
+        if (GetTotalBGCount() % sWorld->getIntConfig(CONFIG_ICORE_RICH_PVP_REWARD_GAMES) == 0 && roll_chance_i(sWorld->getIntConfig(CONFIG_ICORE_RICH_PVP_REWARD_CHANCE)))
         {
             if (Item* item = Item::CreateItem(sWorld->getIntConfig(CONFIG_ICORE_RICH_PVP_REWARD), 1))
             {

@@ -380,7 +380,7 @@ class boss_strawman : public CreatureScript
                 //me->DespawnOrUnsummon();
             }
 
-            void SpellHit(WorldObject* /*caster*/, const SpellInfo* spell) override
+            void SpellHit(Unit* /*caster*/, const SpellInfo* spell) override
             {
                 if ((spell->SchoolMask == SPELL_SCHOOL_MASK_FIRE) && (!(rand()%10)))
                 {
@@ -822,43 +822,26 @@ class npc_grandmother : public CreatureScript
     public:
         npc_grandmother() : CreatureScript("npc_grandmother") { }
 
-    
-
-        
-        struct npc_grandmotherAI : public ScriptedAI
+        bool OnGossipSelect(Player* player, Creature* creature, uint32 /*sender*/, uint32 action) override
         {
-            npc_grandmotherAI(Creature* creature) : ScriptedAI(creature) { }
-
-            bool OnGossipHello(Player* player) override
+            player->PlayerTalkClass->ClearMenus();
+            if (action == GOSSIP_ACTION_INFO_DEF)
             {
+                if (Creature* bigBadWolf = creature->SummonCreature(CREATURE_BIG_BAD_WOLF, 0.0f, 0.0f, 0.0f, 0.0f, TEMPSUMMON_TIMED_OR_DEAD_DESPAWN, Milliseconds(HOUR*2*IN_MILLISECONDS)))
+                    bigBadWolf->AI()->AttackStart(player);
 
-                player->ADD_GOSSIP_ITEM_DB(GOSSIP_GRANDMA, 0, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF);
-                player->SEND_GOSSIP_MENU(8990, me->GetGUID());
-
-                return true;
-        
+                creature->DespawnOrUnsummon();
             }
-        
-            bool OnGossipSelect(Player* player, uint32 sender, uint32 action) override
-            {
 
-                        player->PlayerTalkClass->ClearMenus();
-                        if (action == GOSSIP_ACTION_INFO_DEF)
-                        {
-                            if (Creature* bigBadWolf = me->SummonCreature(CREATURE_BIG_BAD_WOLF, 0.0f, 0.0f, 0.0f, 0.0f, TEMPSUMMON_TIMED_OR_DEAD_DESPAWN, Milliseconds(HOUR*2*IN_MILLISECONDS)))
-                                bigBadWolf->AI()->AttackStart(player);
+            return true;
+        }
 
-                            me->DespawnOrUnsummon();
-                        }
-
-                        return true;
-        
-            }
-};
-
-        CreatureAI* GetAI(Creature* creature) const override
+        bool OnGossipHello(Player* player, Creature* creature) override
         {
-            return new npc_grandmotherAI(creature);
+            player->ADD_GOSSIP_ITEM_DB(GOSSIP_GRANDMA, 0, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF);
+            player->SEND_GOSSIP_MENU(8990, creature->GetGUID());
+
+            return true;
         }
 };
 
@@ -1150,7 +1133,7 @@ class boss_julianne : public CreatureScript
                 //me->DespawnOrUnsummon();
             }
 
-            void SpellHit(WorldObject* /*caster*/, const SpellInfo* spell) override
+            void SpellHit(Unit* /*caster*/, const SpellInfo* spell) override
             {
                 if (spell->Id == SPELL_DRINK_POISON)
                 {

@@ -209,12 +209,31 @@ void WorldSession::SendBfLeaveMessage(ObjectGuid guid, BFLeaveReason reason)
 }
 
 // Send by client when he click on accept for queue
-void WorldSession::HandleBfQueueInviteResponse(WorldPackets::Battleground::BattlefieldMgrQueueInviteResponse& packet)
+void WorldSession::HandleBfQueueInviteResponse(WorldPacket& recvData)
 {
-    ObjectGuid guid = packet.Guid;
-    uint8 accepted = packet.Accepted;
+    uint8 accepted;
+    ObjectGuid guid;
 
-    TC_LOG_DEBUG("misc", "HandleQueueInviteResponse: GUID:" "{}" " Accepted:{}", (uint64)guid, accepted);
+    guid[3] = recvData.ReadBit();
+    guid[6] = recvData.ReadBit();
+    guid[0] = recvData.ReadBit();
+    guid[2] = recvData.ReadBit();
+    accepted = recvData.ReadBit();
+    guid[1] = recvData.ReadBit();
+    guid[5] = recvData.ReadBit();
+    guid[7] = recvData.ReadBit();
+    guid[4] = recvData.ReadBit();
+
+    recvData.ReadByteSeq(guid[4]);
+    recvData.ReadByteSeq(guid[1]);
+    recvData.ReadByteSeq(guid[2]);
+    recvData.ReadByteSeq(guid[6]);
+    recvData.ReadByteSeq(guid[0]);
+    recvData.ReadByteSeq(guid[7]);
+    recvData.ReadByteSeq(guid[5]);
+    recvData.ReadByteSeq(guid[3]);
+
+    TC_LOG_DEBUG("misc", "HandleQueueInviteResponse: GUID:" UI64FMTD " Accepted:%u", (uint64)guid, accepted);
 
     Battlefield* bf = sBattlefieldMgr->GetBattlefieldByGUID(guid);
     if (!bf)
@@ -225,12 +244,31 @@ void WorldSession::HandleBfQueueInviteResponse(WorldPackets::Battleground::Battl
 }
 
 // Send by client on clicking in accept or refuse of invitation windows for join game
-void WorldSession::HandleBfEntryInviteResponse(WorldPackets::Battleground::BattlefieldMgrEntryInviteResponse& packet)
+void WorldSession::HandleBfEntryInviteResponse(WorldPacket& recvData)
 {
-    ObjectGuid guid = packet.Guid;
-    uint8 accepted = packet.Accepted;
+    uint8 accepted;
+    ObjectGuid guid;
 
-    TC_LOG_DEBUG("misc", "HandleBattlefieldInviteResponse: GUID:" "{}" " Accepted:{}", (uint64) guid, accepted);
+    guid[0] = recvData.ReadBit();
+    guid[7] = recvData.ReadBit();
+    accepted = recvData.ReadBit();
+    guid[4] = recvData.ReadBit();
+    guid[3] = recvData.ReadBit();
+    guid[1] = recvData.ReadBit();
+    guid[6] = recvData.ReadBit();
+    guid[2] = recvData.ReadBit();
+    guid[5] = recvData.ReadBit();
+
+    recvData.ReadByteSeq(guid[1]);
+    recvData.ReadByteSeq(guid[6]);
+    recvData.ReadByteSeq(guid[2]);
+    recvData.ReadByteSeq(guid[5]);
+    recvData.ReadByteSeq(guid[3]);
+    recvData.ReadByteSeq(guid[4]);
+    recvData.ReadByteSeq(guid[7]);
+    recvData.ReadByteSeq(guid[0]);
+
+    TC_LOG_DEBUG("misc", "HandleBattlefieldInviteResponse: GUID:" UI64FMTD " Accepted:%u", (uint64) guid, accepted);
 
     Battlefield* bf = sBattlefieldMgr->GetBattlefieldByGUID(guid);
     if (!bf)
@@ -243,11 +281,29 @@ void WorldSession::HandleBfEntryInviteResponse(WorldPackets::Battleground::Battl
             bf->KickPlayerFromBattlefield(_player->GetGUID());
 }
 
-void WorldSession::HandleBfQueueRequest(WorldPackets::Battleground::BattlefieldMgrQueueRequest& packet)
+void WorldSession::HandleBfQueueRequest(WorldPacket& recvData)
 {
-    ObjectGuid guid = packet.Guid;
+    ObjectGuid guid;
 
-    TC_LOG_DEBUG("misc", "HandleBfQueueRequest: GUID:" "{}" " ", (uint64) guid);
+    guid[5] = recvData.ReadBit();
+    guid[0] = recvData.ReadBit();
+    guid[6] = recvData.ReadBit();
+    guid[3] = recvData.ReadBit();
+    guid[7] = recvData.ReadBit();
+    guid[2] = recvData.ReadBit();
+    guid[4] = recvData.ReadBit();
+    guid[1] = recvData.ReadBit();
+
+    recvData.ReadByteSeq(guid[5]);
+    recvData.ReadByteSeq(guid[4]);
+    recvData.ReadByteSeq(guid[0]);
+    recvData.ReadByteSeq(guid[1]);
+    recvData.ReadByteSeq(guid[6]);
+    recvData.ReadByteSeq(guid[2]);
+    recvData.ReadByteSeq(guid[7]);
+    recvData.ReadByteSeq(guid[3]);
+
+    TC_LOG_DEBUG("misc", "HandleBfQueueRequest: GUID:" UI64FMTD " ", (uint64) guid);
 
     Battlefield* bf = sBattlefieldMgr->GetBattlefieldByGUID(guid);
     if (!bf)
@@ -263,7 +319,7 @@ void WorldSession::HandleBfQueueRequest(WorldPackets::Battleground::BattlefieldM
     }
 }
 
-void WorldSession::HandleBfExitRequest(WorldPackets::Battleground::BattlefieldMgrExitRequest& /*packet*/)
+void WorldSession::HandleBfExitRequest(WorldPacket& recvData)
 {
     TC_LOG_DEBUG("misc", "HandleBfExitRequest");
 

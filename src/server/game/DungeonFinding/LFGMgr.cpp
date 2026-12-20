@@ -23,12 +23,14 @@
 #include "SocialMgr.h"
 #include "Language.h"
 #include "LFGMgr.h"
+#include "LFGAnyLevel.h"  // #702: LFG.AnyLevel.* (off by default)
 #include "LFGScripts.h"
 #include "LFGGroupData.h"
 #include "LFGPlayerData.h"
 #include "LFGQueue.h"
 #include "Group.h"
 #include "Player.h"
+#include "MoveSpline.h"
 #include "RBAC.h"
 #include "GroupMgr.h"
 #include "GameEventMgr.h"
@@ -54,6 +56,13 @@ static void AlmostAssert(char const* filter, Args... args)
 
 namespace lfg
 {
+
+// True when the guid is an online playerbot (a server-side session without a client).
+static bool IsBotSession(ObjectGuid guid)
+{
+    Player* player = ObjectAccessor::FindPlayer(guid);
+    return player && player->GetSession() && player->GetSession()->IsBot();
+}
 
 
 LFGMgr::LFGMgr(): m_QueueTimer(0), m_ShortageCheckTimer(0), m_lfgProposalId(1),
@@ -151,25 +160,25 @@ void LFGMgr::LoadRewards()
 
         if (!GetLFGDungeonEntry(dungeonId))
         {
-            TC_LOG_ERROR("sql.sql", "Dungeon {} specified in table `lfg_dungeon_rewards` does not exist!", dungeonId);
+            TC_LOG_ERROR("sql.sql", "Dungeon %u specified in table `lfg_dungeon_rewards` does not exist!", dungeonId);
             continue;
         }
 
         if (!maxLevel || maxLevel > sWorld->getIntConfig(CONFIG_MAX_PLAYER_LEVEL))
         {
-            TC_LOG_ERROR("sql.sql", "Level {} specified for dungeon {} in table `lfg_dungeon_rewards` can never be reached!", maxLevel, dungeonId);
+            TC_LOG_ERROR("sql.sql", "Level %u specified for dungeon %u in table `lfg_dungeon_rewards` can never be reached!", maxLevel, dungeonId);
             maxLevel = sWorld->getIntConfig(CONFIG_MAX_PLAYER_LEVEL);
         }
 
         if (!firstQuestId || !sObjectMgr->GetQuestTemplate(firstQuestId))
         {
-            TC_LOG_ERROR("sql.sql", "First quest {} specified for dungeon {} in table `lfg_dungeon_rewards` does not exist!", firstQuestId, dungeonId);
+            TC_LOG_ERROR("sql.sql", "First quest %u specified for dungeon %u in table `lfg_dungeon_rewards` does not exist!", firstQuestId, dungeonId);
             continue;
         }
 
         if (otherQuestId && !sObjectMgr->GetQuestTemplate(otherQuestId))
         {
-            TC_LOG_ERROR("sql.sql", "Other quest {} specified for dungeon {} in table `lfg_dungeon_rewards` does not exist!", otherQuestId, dungeonId);
+            TC_LOG_ERROR("sql.sql", "Other quest %u specified for dungeon %u in table `lfg_dungeon_rewards` does not exist!", otherQuestId, dungeonId);
             otherQuestId = 0;
         }
 
@@ -178,7 +187,7 @@ void LFGMgr::LoadRewards()
     }
     while (result->NextRow());
 
-    TC_LOG_INFO("server.loading", ">> Loaded {} lfg dungeon rewards in {} ms", count, GetMSTimeDiffToNow(oldMSTime));
+    TC_LOG_INFO("server.loading", ">> Loaded %u lfg dungeon rewards in %u ms", count, GetMSTimeDiffToNow(oldMSTime));
 }
 
 LFGDungeonData const* LFGMgr::GetLFGDungeon(uint32 id)
@@ -230,7 +239,7 @@ void LFGMgr::LoadLFGDungeons(bool reload /* = false */)
         LFGDungeonContainer::iterator dungeonItr = LfgDungeonStore.find(dungeonId);
         if (dungeonItr == LfgDungeonStore.end())
         {
-            TC_LOG_ERROR("sql.sql", "table `lfg_dungeon_template` contains coordinates for wrong dungeon {}", dungeonId);
+            TC_LOG_ERROR("sql.sql", "table `lfg_dungeon_template` contains coordinates for wrong dungeon %u", dungeonId);
             continue;
         }
 
@@ -245,7 +254,7 @@ void LFGMgr::LoadLFGDungeons(bool reload /* = false */)
     }
     while (result->NextRow());
 
-    TC_LOG_INFO("server.loading", ">> Loaded {} lfg entrance positions in {} ms", count, GetMSTimeDiffToNow(oldMSTime));
+    TC_LOG_INFO("server.loading", ">> Loaded %u lfg entrance positions in %u ms", count, GetMSTimeDiffToNow(oldMSTime));
 
     // Fill all other teleport coords from areatriggers
     for (LFGDungeonContainer::iterator itr = LfgDungeonStore.begin(); itr != LfgDungeonStore.end(); ++itr)
@@ -259,7 +268,9 @@ void LFGMgr::LoadLFGDungeons(bool reload /* = false */)
             AreaTriggerStruct const* at = sObjectMgr->GetMapEntranceTrigger(dungeon.map);
             if (!at)
             {
-                TC_LOG_ERROR("lfg", "LFGMgr::LoadLFGDungeons: Failed to load dungeon {} (Id: {}), cant find areatrigger for map {}", dungeon.name.c_str(), dungeon.id, dungeon.map);
+                // #962: the 5.4.8 LfgDungeons.dbc keeps dead entries (Prince Sarsarun 299/310 on map 734, the unused AhnQirajTerrace map).
+                // They have no entrance and are skipped from the dungeon cache below, so this is expected, not an error.
+                TC_LOG_DEBUG("lfg", "LFGMgr::LoadLFGDungeons: Skipping dungeon %s (Id: %u), no entrance areatrigger for map %u", dungeon.name.c_str(), dungeon.id, dungeon.map);
                 continue;
             }
 
@@ -401,6 +412,93 @@ void LFGMgr::Update(uint32 diff)
         m_ShortageCheckTimer += diff;
 }
 
+// #830 (#702 phase 3, LFGAnyLevel.h): which entries LFG.AnyLevel unlocks for a player at or above LFG.AnyLevel.MinLevel.
+// Phase 1 (#828): 5-man normal/heroic dungeons (unchanged). #830: Raid Finder wings (LFG.AnyLevel.Raids), scenarios
+// (LFG.AnyLevel.Scenarios), random 5-man entries (LFG.AnyLevel.Random) and random scenarios (LFG.AnyLevel.Scenarios).
+// An entry Blizzard retired (min level above the level cap: 99-99 in the 5.4.8 DBC - the BC/WotLK heroic randoms 260/262,
+// Temple of Kotmogu 540, the test scenarios) stays locked, and flex (RAID_DIFFICULTY_1025MAN_FLEX) is never unlocked. Only
+// called while LFG.AnyLevel.Enable is on.
+static bool AnyLevelCovers(LFGDungeonData const& dungeon)
+{
+    bool const retired = dungeon.minlevel > sWorld->getIntConfig(CONFIG_MAX_PLAYER_LEVEL);
+    if (dungeon.type == LFG_TYPE_DUNGEON || dungeon.type == LFG_TYPE_HEROIC)
+    {
+        switch (dungeon.difficulty)
+        {
+            case DUNGEON_DIFFICULTY_NORMAL:
+            case DUNGEON_DIFFICULTY_HEROIC:
+                return true;                                            // phase 1
+            case RAID_DIFFICULTY_25MAN_LFR:
+                return !retired && AnyLevel::Raids();
+            case SCENARIO_DIFFICULTY_NORMAL:
+            case SCENARIO_DIFFICULTY_HEROIC:
+                return !retired && AnyLevel::Scenarios();
+            default:
+                return false;
+        }
+    }
+
+    if (dungeon.type == LFG_TYPE_RANDOM && !retired)
+        return dungeon.category == LFG_CATEGORY_SCENARIO ? AnyLevel::Scenarios() :
+            (dungeon.category == LFG_CATEGORY_DUNGEON && AnyLevel::Random());
+
+    return false;
+}
+
+// #830 (JoinLfg, only while LFG.AnyLevel.Enable is on): the pool of a random queue. Phase 1 lifted the level locks of
+// every 5-man, which silently widened a random queue to its whole dungeon group (a level-20 Random Classic could pick
+// Upper Blackrock Spire). A member keeps the stock pool - the dungeons outside its native level range (and, when
+// LFG.AnyLevel.IgnoreItemLevel lifted it, its item level) are dropped and reported in `locks` as the stock lock list
+// would - unless the key of that random's kind is on (AnyLevelCovers) AND the member is outside the random entry's own
+// level range: then the whole group stays (any-level random: one expansion's set, like Blizzard's per-expansion
+// Timewalking queues) and AutoBalance scales the instance. A member below LFG.AnyLevel.MinLevel has the stock locks already.
+static void AnyLevelRandomPool(LFGMgr* mgr, uint32 rDungeonId, LfgDungeonSet& dungeons, LfgGuidSet const& players, LfgLockPartyMap& locks)
+{
+    LFGDungeonData const* randomEntry = mgr->GetLFGDungeon(rDungeonId);
+    if (!randomEntry)
+        return;
+
+    bool const keyOn = AnyLevelCovers(*randomEntry);
+    for (ObjectGuid const& guid : players)
+    {
+        Player* member = ObjectAccessor::FindConnectedPlayer(guid);
+        if (!member)
+            continue;
+
+        uint32 const level = member->GetLevel();
+        if (!AnyLevel::AppliesToLevel(level))
+            continue;
+
+        bool const outOfRange = level < randomEntry->minlevel || (randomEntry->maxlevel && level > randomEntry->maxlevel);
+        if (keyOn && outOfRange)
+            continue;
+
+        float const itemLevel = member->GetAverageItemLevel();
+        for (auto itr = dungeons.begin(); itr != dungeons.end();)
+        {
+            LFGDungeonData const* dungeon = mgr->GetLFGDungeon(*itr);
+            uint32 status = 0;
+            if (dungeon && dungeon->minlevel > level)
+                status = LFG_LOCKSTATUS_TOO_LOW_LEVEL;
+            else if (dungeon && dungeon->maxlevel && dungeon->maxlevel < level)
+                status = LFG_LOCKSTATUS_TOO_HIGH_LEVEL;
+            // #1008: a playerbot has no stock item-level lock (InitializeLockedDungeons), so none is put back here either
+            else if (dungeon && dungeon->requiredItemLevel > itemLevel && AnyLevel::IgnoreItemLevel() &&
+                     !(member->GetSession() && member->GetSession()->IsBot()))
+                status = LFG_LOCKSTATUS_TOO_LOW_GEAR_SCORE;
+
+            if (!status)
+            {
+                ++itr;
+                continue;
+            }
+
+            locks[guid][*itr] = LfgLockInfoData(status, dungeon->requiredItemLevel, itemLevel);
+            itr = dungeons.erase(itr);
+        }
+    }
+}
+
 /**
     Generate the dungeon lock map for a given player
 
@@ -418,11 +516,29 @@ void LFGMgr::InitializeLockedDungeons(Player* player, uint8 level /* = 0 */)
 
     float itemLevel = player->GetAverageItemLevel();
 
+    // #1008 (public #14): a playerbot session skips the per-dungeon lfg_dungeon_template.requiredItemLevel lock. AC has no
+    // such lock (its only gear lock is access_requirement.reqItemLevel, AC LFGMgr.cpp:548, which stays below for everyone);
+    // MoP adds lfg_dungeon_template.requiredItemLevel, and
+    // the bots' expansion gear cut (#878, BotFactory: a level-80 bot wears no Cataclysm item, a level-85 bot no MoP item)
+    // keeps a level-80 bot at about ilvl 190-213 while every Cataclysm entry open at level 80 (300 Random Cataclysm,
+    // 302 Throne of the Tides, 303 Blackrock Caverns) needs 226. So every level-80 random bot was REJECTED by JoinLfg
+    // for Cataclysm, and the 81-85 pool alone rarely fills a group. Real players keep the MoP lock.
+    bool const ignoreItemLevelLock = player->GetSession()->IsBot();
+
+    // #702: LFG.AnyLevel (off by default, LFGAnyLevel.h) - a player of at least LFG.AnyLevel.MinLevel gets no level lock
+    // (and, with LFG.AnyLevel.IgnoreItemLevel, no item-level lock) on 5-man normal/heroic dungeons; AutoBalance scales the
+    // instance to the group. With the switch off anyLevel is false and every check below is the stock one.
+    bool const anyLevel = AnyLevel::AppliesToLevel(level);
+
     for (LfgDungeonSet::const_iterator it = dungeons.begin(); it != dungeons.end(); ++it)
     {
         LFGDungeonData const* dungeon = GetLFGDungeon(*it);
         if (!dungeon) // should never happen - We provide a list from sLFGDungeonStore
             continue;
+
+        // #830: AnyLevelCovers adds Raid Finder / scenarios / random entries under their own keys; with those keys off it is
+        // phase 1's rule (5-man normal/heroic). Not evaluated at all while LFG.AnyLevel.Enable is off.
+        bool const anyLevelDungeon = anyLevel && AnyLevelCovers(*dungeon);
 
         uint32 lockStatus = 0;
         if (denyJoin)
@@ -437,13 +553,13 @@ void LFGMgr::InitializeLockedDungeons(Player* player, uint8 level /* = 0 */)
             lockStatus = LFG_LOCKSTATUS_RAID_LOCKED;
         else if (dungeon->expansion > expansion)
             lockStatus = LFG_LOCKSTATUS_INSUFFICIENT_EXPANSION;
-        else if (dungeon->minlevel > level)
+        else if (dungeon->minlevel > level && !anyLevelDungeon)
             lockStatus = LFG_LOCKSTATUS_TOO_LOW_LEVEL;
-        else if (dungeon->maxlevel && dungeon->maxlevel < level)
+        else if (dungeon->maxlevel && dungeon->maxlevel < level && !anyLevelDungeon)
             lockStatus = LFG_LOCKSTATUS_TOO_HIGH_LEVEL;
         else if (dungeon->seasonal && !IsSeasonActive(dungeon->id))
             lockStatus = LFG_LOCKSTATUS_NOT_IN_SEASON;
-        else if (dungeon->requiredItemLevel > itemLevel)
+        else if (dungeon->requiredItemLevel > itemLevel && !ignoreItemLevelLock && !(anyLevelDungeon && AnyLevel::IgnoreItemLevel()))
             lockStatus = LFG_LOCKSTATUS_TOO_LOW_GEAR_SCORE;
         else if (AccessRequirement const* ar = sObjectMgr->GetAccessRequirement(dungeon->map, Difficulty(dungeon->difficulty)))
         {
@@ -532,7 +648,7 @@ void LFGMgr::JoinLfg(Player* player, LfgRoles roles, LfgDungeonSet& dungeons, co
                 case LFG_TYPE_DUNGEON:
                     break;
                 default:
-                    TC_LOG_ERROR("lfg", "Wrong dungeon type {} for dungeon {}", dungeon->type, *it);
+                    TC_LOG_ERROR("lfg", "Wrong dungeon type %u for dungeon %u", dungeon->type, *it);
                     joinData.result = LFG_JOIN_DUNGEON_INVALID;
                     break;
             }
@@ -661,7 +777,8 @@ void LFGMgr::JoinLfg(Player* player, LfgRoles roles, LfgDungeonSet& dungeons, co
     else
         players.insert(player->GetGUID());
 
-    bool isRaid = category == LFG_CATEGORY_LFR || LFG_CATEGORY_FLEX;
+    // #778: the right operand was the bare enum constant (always true), so every dungeon queue was treated as a raid.
+    bool isRaid = category == LFG_CATEGORY_LFR || category == LFG_CATEGORY_FLEX;
     if ((playerOnCooldown || partyOnCooldown) && rDungeonId && !isRaid)
         joinData.result = playerOnCooldown ? LFG_JOIN_RANDOM_COOLDOWN : LFG_JOIN_PARTY_RANDOM_COOLDOWN;
 
@@ -671,16 +788,25 @@ void LFGMgr::JoinLfg(Player* player, LfgRoles roles, LfgDungeonSet& dungeons, co
         if (rDungeonId)
             dungeons = GetDungeonsByRandom(rDungeonId);
 
+        // #830: LFG.AnyLevel random pool (AnyLevelRandomPool; nothing runs while LFG.AnyLevel.Enable is off). A group that
+        // continues its dungeon (isContinue) keeps its pool.
+        LfgLockPartyMap anyLevelLocks;
+        if (rDungeonId && !isContinue && AnyLevel::Enabled())
+            AnyLevelRandomPool(this, rDungeonId, dungeons, players, anyLevelLocks);
+
         // if we have lockmap then there are no compatible dungeons
         GetCompatibleDungeons(dungeons, players, joinData.lockmap, isContinue || rDungeonId != 0);
         if (dungeons.empty())
             joinData.result = group ? LFG_JOIN_INTERNAL_ERROR : LFG_JOIN_NOT_MEET_REQS;
+        if (dungeons.empty())
+            for (auto const& member : anyLevelLocks)        // #830: empty unless AnyLevelRandomPool dropped dungeons
+                joinData.lockmap[member.first].insert(member.second.begin(), member.second.end());
     }
 
     // Can't join. Send result
     if (joinData.result != LFG_JOIN_OK)
     {
-        TC_LOG_DEBUG("lfg", "LFGMgr::Join: [" "{}" "] joining with {} members. result: {}", GetGuidForLog(guid), group ? group->GetMembersCount() : 1, joinData.result);
+        TC_LOG_DEBUG("lfg", "LFGMgr::Join: [" UI64FMTD "] joining with %u members. result: %u", GetGuidForLog(guid), group ? group->GetMembersCount() : 1, joinData.result);
         if (!dungeons.empty())                             // Only should show lockmap when have no dungeons available
             joinData.lockmap.clear();
         player->GetSession()->SendLfgJoinResult(0, joinData);
@@ -739,7 +865,7 @@ void LFGMgr::JoinLfg(Player* player, LfgRoles roles, LfgDungeonSet& dungeons, co
             {
                 if (oldGroup != gguid)
                 {
-                    AlmostAssert("LFGMgr::JoinLfg oldGroup != gguid, player: %u, oldGroup: " "{}" ", gguid: " UI64FMTD, member->GetGUID().GetCounter(), oldGroup.GetRawValue(), gguid.GetRawValue());
+                    AlmostAssert("LFGMgr::JoinLfg oldGroup != gguid, player: %u, oldGroup: " UI64FMTD ", gguid: " UI64FMTD, member->GetGUID().GetCounter(), oldGroup.GetRawValue(), gguid.GetRawValue());
                     RemovePlayerFromGroup(oldGroup, queueId, pguid);
                 }
             }
@@ -814,7 +940,7 @@ void LFGMgr::JoinLfg(Player* player, LfgRoles roles, LfgDungeonSet& dungeons, co
         std::ostringstream o;
         o << "LFGMgr::Join: [" << GetGuidForLog(guid) << "] joined (" << (group ? "group" : "player") << ") Members: " << debugNames.c_str()
           << ". Dungeons (" << uint32(dungeons.size()) << "): " << ConcatenateDungeons(dungeons);
-        TC_LOG_DEBUG("lfg", "{}", o.str().c_str());
+        TC_LOG_DEBUG("lfg", "%s", o.str().c_str());
     }
 }
 
@@ -850,11 +976,11 @@ void LFGMgr::RemoveGroupQueues(ObjectGuid guid)
 */
 void LFGMgr::LeaveLfg(ObjectGuid guid, uint32 queueId)
 {
-    TC_LOG_DEBUG("lfg", "LFGMgr::LeaveLfg: [" "{}" "] queue: {}", GetGuidForLog(guid), queueId);
+    TC_LOG_DEBUG("lfg", "LFGMgr::LeaveLfg: [" UI64FMTD "] queue: %u", GetGuidForLog(guid), queueId);
 
     if (!HasQueueId(guid, queueId))
     {
-        TC_LOG_ERROR("lfg", "LFGMgr::LeaveLfg: [" "{}" "] doesn't have queue: {}", GetGuidForLog(guid), queueId);
+        TC_LOG_ERROR("lfg", "LFGMgr::LeaveLfg: [" UI64FMTD "] doesn't have queue: %u", GetGuidForLog(guid), queueId);
         return;
     }
 
@@ -1398,6 +1524,20 @@ void LFGMgr::MakeNewGroup(LfgProposal const& proposal)
             ++soloJoinedPlayersCount;
     }
 
+    // With LFG.Boot.BotsFollowLeader, a real player leads a group filled with bots, so the vote-kick (and the rest of
+    // the leader's group controls) is in a player's hands; bots must not lead merely because they queued as tank or
+    // leader (from the public fork's pull request 34 by Nicalicious; off by default).
+    ObjectGuid humanLeader;
+    if (sConfigMgr->GetBoolDefault("LFG.Boot.BotsFollowLeader", false))
+    {
+        auto human = std::find_if(players.begin(), players.end(), [](ProposalPlayer const& p) { return !IsBotSession(p.guid) && ObjectAccessor::FindPlayer(p.guid); });
+        if (human != players.end())
+        {
+            humanLeader = human->guid;
+            players.splice(players.begin(), players, human);
+        }
+    }
+
     // Set the dungeon difficulty
     LFGDungeonData const* dungeon = GetLFGDungeon(proposal.dungeonId);
     ASSERT(dungeon);
@@ -1422,7 +1562,7 @@ void LFGMgr::MakeNewGroup(LfgProposal const& proposal)
             if (reuseGroup)
                 newQueueId = queueId;
             else
-                AlmostAssert("LFGMgr::MakeNewGroup lfgGroup: [" "{}" "] not reused", lfgGroup->GetGUID());
+                AlmostAssert("LFGMgr::MakeNewGroup lfgGroup: [" UI64FMTD "] not reused", lfgGroup->GetGUID());
         }
     }
 
@@ -1438,7 +1578,7 @@ void LFGMgr::MakeNewGroup(LfgProposal const& proposal)
         lfgGroup = nullptr;
     }
 
-    TC_LOG_DEBUG("lfg", "LFGMgr::MakeNewGroup: isContinue: {}, newQueueId: {}", uint32(isContinue), newQueueId);
+    TC_LOG_DEBUG("lfg", "LFGMgr::MakeNewGroup: isContinue: %u, newQueueId: %u", uint32(isContinue), newQueueId);
 
     std::vector<std::pair<ObjectGuid, uint32>> groupsToRemove;
 
@@ -1450,7 +1590,7 @@ void LFGMgr::MakeNewGroup(LfgProposal const& proposal)
         Player* player = ObjectAccessor::FindConnectedPlayer(pguid);
         if (!player)
         {
-            TC_LOG_DEBUG("lfg", "LFGMgr::MakeNewGroup: Player [{}] not found", pguid.GetCounter());
+            TC_LOG_DEBUG("lfg", "LFGMgr::MakeNewGroup: Player [%u] not found", pguid.GetCounter());
             continue;
         }
 
@@ -1464,7 +1604,7 @@ void LFGMgr::MakeNewGroup(LfgProposal const& proposal)
             if (lfgGroup)
             {
                 if (lfgGroup != instanceGroup)
-                    AlmostAssert("LFGMgr::MakeNewGroup grp != group, player %u, lfgGroup: [" "{}" "], instanceGroup: [" "{}" "]", player->GetGUID().GetCounter(), lfgGroup->GetGUID().GetRawValue(), instanceGroup->GetGUID().GetRawValue());
+                    AlmostAssert("LFGMgr::MakeNewGroup grp != group, player %u, lfgGroup: [" UI64FMTD "], instanceGroup: [" UI64FMTD "]", player->GetGUID().GetCounter(), lfgGroup->GetGUID().GetRawValue(), instanceGroup->GetGUID().GetRawValue());
             }
         }
 
@@ -1485,7 +1625,7 @@ void LFGMgr::MakeNewGroup(LfgProposal const& proposal)
             lfgGroup->ConvertToLFG(dungeon->difficulty == RAID_DIFFICULTY_1025MAN_FLEX);
             lfgGroup->Create(player);
             ObjectGuid gguid = lfgGroup->GetGUID();
-            TC_LOG_DEBUG("lfg", "LFGMgr::MakeNewGroup: new group created: [" "{}" "]", gguid.GetRawValue());
+            TC_LOG_DEBUG("lfg", "LFGMgr::MakeNewGroup: new group created: [" UI64FMTD "]", gguid.GetRawValue());
             AddQueue(gguid, newQueueId);
             SetState(gguid, newQueueId, LFG_STATE_DUNGEON);
         }
@@ -1548,6 +1688,9 @@ void LFGMgr::MakeNewGroup(LfgProposal const& proposal)
         lfgGroup->SetDungeonDifficulty(Difficulty(dungeon->difficulty));
         lfgGroup->SetRaidDifficulty(Difficulty(REGULAR_DIFFICULTY));
     }
+
+    if (humanLeader && IsBotSession(lfgGroup->GetLeaderGUID()))
+        lfgGroup->ChangeLeader(humanLeader);
 
     ObjectGuid gguid = lfgGroup->GetGUID();
     SetDungeon(gguid, dungeon->Entry());
@@ -1625,7 +1768,7 @@ void LFGMgr::UpdateProposal(uint32 proposalId, ObjectGuid guid, bool accept)
     LfgProposalPlayer& player = itProposalPlayer->second;
     player.accept = LfgAnswer(accept);
 
-    TC_LOG_DEBUG("lfg", "LFGMgr::UpdateProposal: Player [{}] of proposal {} selected: {}", guid.GetCounter(), proposalId, accept);
+    TC_LOG_DEBUG("lfg", "LFGMgr::UpdateProposal: Player [%u] of proposal %u selected: %u", guid.GetCounter(), proposalId, accept);
     if (!accept)
     {
         RemoveProposal(itProposal, LFG_UPDATETYPE_PROPOSAL_DECLINED);
@@ -1701,7 +1844,7 @@ void LFGMgr::RemoveProposal(LfgProposalContainer::iterator itProposal, LfgUpdate
     LfgProposal& proposal = itProposal->second;
     proposal.state = LFG_PROPOSAL_FAILED;
 
-    TC_LOG_DEBUG("lfg", "LFGMgr::RemoveProposal: Proposal {}, state FAILED, UpdateType {}", itProposal->first, type);
+    TC_LOG_DEBUG("lfg", "LFGMgr::RemoveProposal: Proposal %u, state FAILED, UpdateType %u", itProposal->first, type);
     // Mark all people that didn't answered as no accept
     if (type == LFG_UPDATETYPE_PROPOSAL_FAILED)
         for (LfgProposalPlayerContainer::iterator it = proposal.players.begin(); it != proposal.players.end(); ++it)
@@ -1752,12 +1895,12 @@ void LFGMgr::RemoveProposal(LfgProposalContainer::iterator itProposal, LfgUpdate
             auto updateType = type;
             if (itr.second.accept == LFG_ANSWER_DENY)
             {
-                TC_LOG_DEBUG("lfg", "LFGMgr::RemoveProposal: [" "{}" "] didn't accept. Removing from queue and compatible cache", GetGuidForLog(guid));
+                TC_LOG_DEBUG("lfg", "LFGMgr::RemoveProposal: [" UI64FMTD "] didn't accept. Removing from queue and compatible cache", GetGuidForLog(guid));
             }
             else
             {
                 updateType = LFG_UPDATETYPE_REMOVED_FROM_QUEUE;
-                TC_LOG_DEBUG("lfg", "LFGMgr::RemoveProposal: [" "{}" "] in same group that someone that didn't accept. Removing from queueData and compatible cache", GetGuidForLog(guid));
+                TC_LOG_DEBUG("lfg", "LFGMgr::RemoveProposal: [" UI64FMTD "] in same group that someone that didn't accept. Removing from queueData and compatible cache", GetGuidForLog(guid));
             }
 
             // Send update before RestoreState call, bacause queue will be removed if old state == LFG_STATE_NONE
@@ -1772,7 +1915,7 @@ void LFGMgr::RemoveProposal(LfgProposalContainer::iterator itProposal, LfgUpdate
         }
         else
         {
-            TC_LOG_DEBUG("lfg", "LFGMgr::RemoveProposal: Readding [" "{}" "] to queue ({}).", GetGuidForLog(guid), queueId);
+            TC_LOG_DEBUG("lfg", "LFGMgr::RemoveProposal: Readding [" UI64FMTD "] to queue (%u).", GetGuidForLog(guid), queueId);
             SetState(guid, queueId, LFG_STATE_QUEUED);
             if (gguid != guid && GetState(gguid, queueId) != LFG_STATE_QUEUED)
                 SetState(gguid, queueId, LFG_STATE_QUEUED);
@@ -1822,6 +1965,7 @@ void LFGMgr::InitBoot(ObjectGuid gguid, ObjectGuid kicker, ObjectGuid victim, st
     boot.cancelTime = time_t(time(NULL)) + LFG_TIME_BOOT;
     boot.reason = reason;
     boot.victim = victim;
+    boot.votes.clear();                                    // no votes left over from an earlier boot
 
     LfgGuidSet const& players = GetPlayers(gguid);
 
@@ -1836,9 +1980,26 @@ void LFGMgr::InitBoot(ObjectGuid gguid, ObjectGuid kicker, ObjectGuid victim, st
     boot.votes[victim] = LFG_ANSWER_DENY;                  // Victim auto vote NO
     boot.votes[kicker] = LFG_ANSWER_AGREE;                 // Kicker auto vote YES
 
+    // Bots have no vote-kick UI, so in a bot-filled group a real leader could never kick anyone. With
+    // LFG.Boot.BotsFollowLeader the group's bots copy a real leader's yes vote (from the public fork's
+    // pull request 34 by Nicalicious; off by default).
+    bool botsVoted = false;
+    if (sConfigMgr->GetBoolDefault("LFG.Boot.BotsFollowLeader", false) && !IsBotSession(kicker))
+        if (Group* group = sGroupMgr->GetGroupByGUID(gguid.GetCounter()))
+            if (group->GetLeaderGUID() == kicker)
+                for (auto& vote : boot.votes)
+                    if (vote.first != victim && vote.second == LFG_ANSWER_PENDING && IsBotSession(vote.first))
+                    {
+                        vote.second = LFG_ANSWER_AGREE;
+                        botsVoted = true;
+                    }
+
     // Notify players
     for (LfgGuidSet::const_iterator it = players.begin(); it != players.end(); ++it)
         SendLfgBootProposalUpdate(*it, boot);
+
+    if (botsVoted)
+        ResolveBoot(gguid);
 }
 
 /**
@@ -1852,14 +2013,14 @@ void LFGMgr::UpdateBoot(ObjectGuid guid, bool accept)
     uint32 queueId = GetActiveQueueId(guid);
     if (!queueId)
     {
-        TC_LOG_ERROR("lfg", "LFGMgr::UpdateBoot Active queue not found [" "{}" "]", GetGuidForLog(guid));
+        TC_LOG_ERROR("lfg", "LFGMgr::UpdateBoot Active queue not found [" UI64FMTD "]", GetGuidForLog(guid));
         return;
     }
 
     ObjectGuid gguid = GetGroup(guid, queueId);
     if (!gguid)
     {
-        TC_LOG_ERROR("lfg", "LFGMgr::UpdateBoot Group not found [" "{}" "], queue id: {}", GetGuidForLog(guid), queueId);
+        TC_LOG_ERROR("lfg", "LFGMgr::UpdateBoot Group not found [" UI64FMTD "], queue id: %u", GetGuidForLog(guid), queueId);
         return;
     }
 
@@ -1869,10 +2030,21 @@ void LFGMgr::UpdateBoot(ObjectGuid guid, bool accept)
 
     LfgPlayerBoot& boot = itBoot->second;
 
-    if (boot.votes[guid] != LFG_ANSWER_PENDING)    // Cheat check: Player can't vote twice
+    auto vote = boot.votes.find(guid);
+    if (vote == boot.votes.end() || vote->second != LFG_ANSWER_PENDING)    // Cheat check: only members, and only once
         return;
 
-    boot.votes[guid] = LfgAnswer(accept);
+    vote->second = LfgAnswer(accept);
+    ResolveBoot(gguid);
+}
+
+void LFGMgr::ResolveBoot(ObjectGuid gguid)
+{
+    LfgPlayerBootContainer::iterator itBoot = BootsStore.find(gguid);
+    if (itBoot == BootsStore.end())
+        return;
+
+    LfgPlayerBoot& boot = itBoot->second;
 
     uint8 votesNum = 0;
     uint8 agreeNum = 0;
@@ -1895,13 +2067,13 @@ void LFGMgr::UpdateBoot(ObjectGuid guid, bool accept)
     for (LfgAnswerContainer::const_iterator itVotes = boot.votes.begin(); itVotes != boot.votes.end(); ++itVotes)
     {
         ObjectGuid pguid = itVotes->first;
-        if (pguid != boot.victim || agreeNum != sLFGMgr->GetBootVotesNeeded(gguid))
+        if (pguid != boot.victim || agreeNum < sLFGMgr->GetBootVotesNeeded(gguid))
             SendLfgBootProposalUpdate(pguid, boot);
         RestoreState(pguid, GetActiveQueueId(pguid), "Boot Finished");
     }
 
     RestoreState(gguid, GetActiveQueueId(gguid), "Boot Finished");
-    if (agreeNum == sLFGMgr->GetBootVotesNeeded(gguid))           // Vote passed - Kick player
+    if (agreeNum >= sLFGMgr->GetBootVotesNeeded(gguid))           // Vote passed - Kick player (bot votes can overshoot)
     {
         if (Group* group = sGroupMgr->GetGroupByGUID(gguid.GetCounter()))
             Player::RemoveFromGroup(group, boot.victim, GROUP_REMOVEMETHOD_KICK_LFG);
@@ -1932,7 +2104,7 @@ void LFGMgr::TeleportPlayer(Player* player, bool out, bool fromOpcode /*= false*
 
     if (!dungeon)
     {
-        TC_LOG_ERROR("lfg", "TeleportPlayer: Player {} ({}) not in group/lfggroup or dungeon not found! (group: " "{}" ", dungeon: {})",
+        TC_LOG_ERROR("lfg", "TeleportPlayer: Player %s (%u) not in group/lfggroup or dungeon not found! (group: " UI64FMTD ", dungeon: %u)",
             player->GetName().c_str(), player->GetGUID().GetCounter(), group ? GetGuidForLog(group->GetGUID()) : 0, group ? GetDungeon(group->GetGUID()) : 0);
         player->GetSession()->SendLfgTeleportError(uint8(LFG_TELEPORTERROR_INVALID_LOCATION));
         return;
@@ -1940,7 +2112,7 @@ void LFGMgr::TeleportPlayer(Player* player, bool out, bool fromOpcode /*= false*
 
     if (out)
     {
-        TC_LOG_DEBUG("lfg", "TeleportPlayer: Player {} ({}) is being teleported out. Current Map {} - Expected Map {}",
+        TC_LOG_DEBUG("lfg", "TeleportPlayer: Player %s (%u) is being teleported out. Current Map %u - Expected Map %u",
             player->GetName().c_str(), player->GetGUID().GetCounter(), player->GetMapId(), uint32(dungeon->map));
         if (player->GetMapId() == uint32(dungeon->map))
             player->TeleportToBGEntryPoint();
@@ -2014,9 +2186,16 @@ void LFGMgr::TeleportPlayer(Player* player, bool out, bool fromOpcode /*= false*
         error = LFG_TELEPORTERROR_INVALID_LOCATION;
 
     if (error != LFG_TELEPORTERROR_OK)
+    {
         player->GetSession()->SendLfgTeleportError(uint8(error));
+        // #876: a member left outside after everyone accepted was invisible in the logs (the error only goes to the client).
+        TC_LOG_INFO("lfg", "TeleportPlayer: Player %s NOT teleported to map %u: error %u (map %u, falling %d [flag %d spline %d done %d], vehicle %d, alive %d)",
+            player->GetName().c_str(), dungeon->map, uint32(error), player->GetMapId(), int32(player->IsFalling()),
+            int32(player->HasUnitMovementFlag(MOVEMENTFLAG_FALLING | MOVEMENTFLAG_FALLING_FAR)), int32(player->movespline->isFalling()),
+            int32(player->movespline->Finalized()), int32(player->GetVehicle() != nullptr), int32(player->IsAlive()));
+    }
 
-    TC_LOG_DEBUG("lfg", "TeleportPlayer: Player {} is being teleported in to map {} "
+    TC_LOG_DEBUG("lfg", "TeleportPlayer: Player %s is being teleported in to map %u "
         "(x: %f, y: %f, z: %f) Result: %u", player->GetName().c_str(), dungeon->map,
         dungeon->x, dungeon->y, dungeon->z, error);
 }
@@ -2032,7 +2211,7 @@ void LFGMgr::FinishDungeon(ObjectGuid gguid, uint32 dungeonId, Map* map)
     uint32 queueId = GetActiveQueueId(gguid);
     if (!queueId)
     {
-        TC_LOG_DEBUG("lfg", "LFGMgr::FinishDungeon: [" "{}" "] Finished dungeon {} but group has no active queue", gguid.GetRawValue(), dungeonId);
+        TC_LOG_DEBUG("lfg", "LFGMgr::FinishDungeon: [" UI64FMTD "] Finished dungeon %u but group has no active queue", gguid.GetRawValue(), dungeonId);
         return;
     }
 
@@ -2042,13 +2221,13 @@ void LFGMgr::FinishDungeon(ObjectGuid gguid, uint32 dungeonId, Map* map)
     uint32 gDungeonId = GetDungeon(gguid);
     if (gDungeonId != dungeonId)
     {
-        TC_LOG_DEBUG("lfg", "LFGMgr::FinishDungeon: [" "{}" "] Finished dungeon {} but group queued for {}. Ignoring", gguid.GetRawValue(), dungeonId, gDungeonId);
+        TC_LOG_DEBUG("lfg", "LFGMgr::FinishDungeon: [" UI64FMTD "] Finished dungeon %u but group queued for %u. Ignoring", gguid.GetRawValue(), dungeonId, gDungeonId);
         return;
     }
 
     if (GetState(gguid, queueId) == LFG_STATE_FINISHED_DUNGEON) // Shouldn't happen. Do not reward multiple times
     {
-        TC_LOG_DEBUG("lfg", "LFGMgr::FinishDungeon: [" "{}" "] Already rewarded group. Ignoring", gguid.GetRawValue());
+        TC_LOG_DEBUG("lfg", "LFGMgr::FinishDungeon: [" UI64FMTD "] Already rewarded group. Ignoring", gguid.GetRawValue());
         return;
     }
 
@@ -2069,7 +2248,7 @@ void LFGMgr::FinishDungeon(ObjectGuid gguid, uint32 dungeonId, Map* map)
 
         if (queueData.State == LFG_STATE_FINISHED_DUNGEON)
         {
-            TC_LOG_DEBUG("lfg", "LFGMgr::FinishDungeon: [" "{}" "] Already rewarded player. Ignoring", guid.GetRawValue());
+            TC_LOG_DEBUG("lfg", "LFGMgr::FinishDungeon: [" UI64FMTD "] Already rewarded player. Ignoring", guid.GetRawValue());
             continue;
         }
 
@@ -2090,13 +2269,13 @@ void LFGMgr::FinishDungeon(ObjectGuid gguid, uint32 dungeonId, Map* map)
         Player* player = ObjectAccessor::FindPlayer(guid);
         if (!player || !player->IsInWorld())
         {
-            TC_LOG_DEBUG("lfg", "LFGMgr::FinishDungeon: [{}] not found in world", guid.GetCounter());
+            TC_LOG_DEBUG("lfg", "LFGMgr::FinishDungeon: [%u] not found in world", guid.GetCounter());
             continue;
         }
 
         if (player->GetMap() != map)
         {
-            TC_LOG_DEBUG("lfg", "LFGMgr::FinishDungeon: [{}] is in map {} and should be in {} to get reward", guid.GetCounter(), player->GetMapId(), mapId);
+            TC_LOG_DEBUG("lfg", "LFGMgr::FinishDungeon: [%u] is in map %u and should be in %u to get reward", guid.GetCounter(), player->GetMapId(), mapId);
             continue;
         }
 
@@ -2114,7 +2293,7 @@ void LFGMgr::FinishDungeon(ObjectGuid gguid, uint32 dungeonId, Map* map)
                 LfgPlayerRewardData data = LfgPlayerRewardData(dungeon->Entry(), GetDungeon(gguid, false), false, NULL, NULL);
                 player->GetSession()->SendLfgPlayerReward(data);
             }
-            TC_LOG_DEBUG("lfg", "LFGMgr::FinishDungeon: [{}] dungeon {} is not random or seasonal", guid.GetCounter(), rDungeonId);
+            TC_LOG_DEBUG("lfg", "LFGMgr::FinishDungeon: [%u] dungeon %u is not random or seasonal", guid.GetCounter(), rDungeonId);
             continue;
         }
 
@@ -2142,7 +2321,7 @@ void LFGMgr::FinishDungeon(ObjectGuid gguid, uint32 dungeonId, Map* map)
                         if (auto factionEntry = sFactionStore.LookupEntry(bonusRepFaction))
                         {
                             float donerep = player->CalculateReputationGain(REPUTATION_SOURCE_DAILY_QUEST, quest->GetQuestLevel(), 300, bonusRepFaction);
-                            player->GetReputationMgr().ModifyReputation(factionEntry, int32(donerep));
+                            player->GetReputationMgr().ModifyReputation(factionEntry, donerep);
                         }
                     }
                 }
@@ -2166,7 +2345,7 @@ void LFGMgr::FinishDungeon(ObjectGuid gguid, uint32 dungeonId, Map* map)
         }
 
         // Give rewards
-        TC_LOG_DEBUG("lfg", "LFGMgr::FinishDungeon: [{}] done dungeon {}, {} previously done.", player->GetGUID().GetCounter(), GetDungeon(gguid), done? " " : " not");
+        TC_LOG_DEBUG("lfg", "LFGMgr::FinishDungeon: [%u] done dungeon %u, %s previously done.", player->GetGUID().GetCounter(), GetDungeon(gguid), done? " " : " not");
         LfgPlayerRewardData data = LfgPlayerRewardData(dungeon->Entry(), GetDungeon(gguid, false), done, quest, ctaQuest);
         player->GetSession()->SendLfgPlayerReward(data);
         player->RemoveAurasDueToSpell(LFG_SPELL_DUNGEON_COOLDOWN);
@@ -2207,7 +2386,7 @@ void LFGMgr::FinishDungeon(ObjectGuid gguid, uint32 dungeonId, Map* map)
             case LFG_STATE_DUNGEON:
             case LFG_STATE_FINISHED_DUNGEON:
             default:
-                TC_LOG_ERROR("lfg", "LFGMgr::FinishDungeon: Prior to finishing dungeon group {} state was {}", gguid.GetCounter(), GetStateString(oldState).c_str());
+                TC_LOG_ERROR("lfg", "LFGMgr::FinishDungeon: Prior to finishing dungeon group %u state was %s", gguid.GetCounter(), GetStateString(oldState).c_str());
                 break;
         }
     }
@@ -2239,6 +2418,39 @@ LfgDungeonSet const& LFGMgr::GetDungeonsByRandom(uint32 randomdungeon)
 */
 LfgReward const* LFGMgr::GetRandomDungeonReward(uint32 dungeon, uint8 level)
 {
+    // #830: LFG.AnyLevel.Loot = 1 (LFGAnyLevel.h; off by default, and 0 whenever LFG.AnyLevel.Enable is off). A random entry
+    // or Raid Finder wing outside the player's level range (an any-level queue) rewards the random 5-man reward of the
+    // player's OWN level: the random 5-man entry whose level range holds the player, same heroic-ness as the queued one,
+    // newest expansion first, then the lowest id; none (e.g. a normal at level 90, levels 10-14) = the queued entry's own
+    // reward, as before. Seasonal bosses keep their holiday reward. FinishDungeon and the SMSG_LFG_PLAYER_INFO reward
+    // preview (LFGHandler.cpp) both come through here.
+    if (AnyLevel::Loot() == AnyLevel::LOOT_LEVEL_RANDOM_REWARD && AnyLevel::AppliesToLevel(level))
+    {
+        LFGDungeonData const* queued = GetLFGDungeon(dungeon & 0x00FFFFFF);
+        if (queued && !queued->seasonal && (queued->type == LFG_TYPE_RANDOM || queued->difficulty == RAID_DIFFICULTY_25MAN_LFR) &&
+            (level < queued->minlevel || (queued->maxlevel && level > queued->maxlevel)))
+        {
+            bool const heroic = queued->difficulty == DUNGEON_DIFFICULTY_HEROIC || queued->difficulty == SCENARIO_DIFFICULTY_HEROIC;
+            LFGDungeonData const* best = nullptr;
+            for (auto const& itr : LfgDungeonStore)
+            {
+                LFGDungeonData const& candidate = itr.second;
+                if (candidate.type != LFG_TYPE_RANDOM || candidate.category != LFG_CATEGORY_DUNGEON || candidate.seasonal)
+                    continue;
+                if ((candidate.difficulty == DUNGEON_DIFFICULTY_HEROIC) != heroic)
+                    continue;
+                if (level < candidate.minlevel || (candidate.maxlevel && level > candidate.maxlevel))
+                    continue;
+                if (RewardMapStore.find(candidate.id) == RewardMapStore.end())
+                    continue;
+                if (!best || candidate.expansion > best->expansion || (candidate.expansion == best->expansion && candidate.id < best->id))
+                    best = &candidate;
+            }
+            if (best)
+                dungeon = best->id;
+        }
+    }
+
     LfgReward const* rew = NULL;
     LfgRewardContainerBounds bounds = RewardMapStore.equal_range(dungeon & 0x00FFFFFF);
     for (LfgRewardContainer::const_iterator itr = bounds.first; itr != bounds.second; ++itr)
@@ -2278,7 +2490,7 @@ uint32 LFGMgr::ConvertToServerQueueId(ObjectGuid guid, uint32 clientQueueId) con
 
 void LFGMgr::AddQueue(ObjectGuid guid, uint32 queueId, ObjectGuid originalGroup)
 {
-    TC_LOG_DEBUG("lfg", "LFGMgr::AddQueue {} [" "{}" "] queue: {}", guid.IsGroup() ? "Group" : "Player", GetGuidForLog(guid), queueId);
+    TC_LOG_DEBUG("lfg", "LFGMgr::AddQueue %s [" UI64FMTD "] queue: %u", guid.IsGroup() ? "Group" : "Player", GetGuidForLog(guid), queueId);
 
     if (guid.IsGroup())
     {
@@ -2291,7 +2503,7 @@ void LFGMgr::AddQueue(ObjectGuid guid, uint32 queueId, ObjectGuid originalGroup)
 
 void LFGMgr::RemoveQueue(ObjectGuid guid, uint32 queueId)
 {
-    TC_LOG_DEBUG("lfg", "LFGMgr::RemoveQueue: {} [" "{}" "] queueId: {}. Queue removed", guid.IsGroup() ? "Group" : "Player", GetGuidForLog(guid), queueId);
+    TC_LOG_DEBUG("lfg", "LFGMgr::RemoveQueue: %s [" UI64FMTD "] queueId: %u. Queue removed", guid.IsGroup() ? "Group" : "Player", GetGuidForLog(guid), queueId);
 
     if (guid.IsGroup())
     {
@@ -2363,7 +2575,7 @@ LfgState LFGMgr::GetState(ObjectGuid guid, uint32 queueId) const
         state = it != PlayersStore.end() ? it->second.GetState(queueId) : LFG_STATE_NONE;
     }
 
-    TC_LOG_TRACE("lfg", "LFGMgr::GetState: [" "{}" "] = {}", GetGuidForLog(guid), state);
+    TC_LOG_TRACE("lfg", "LFGMgr::GetState: [" UI64FMTD "] = %u", GetGuidForLog(guid), state);
     return state;
 }
 
@@ -2375,7 +2587,7 @@ LfgState LFGMgr::GetOldState(ObjectGuid guid, uint32 queueId)
     else
         state = PlayersStore[guid].GetOldState(queueId);
 
-    TC_LOG_TRACE("lfg", "LFGMgr::GetOldState: [" "{}" "] = {}, queueId: {}", GetGuidForLog(guid), state, queueId);
+    TC_LOG_TRACE("lfg", "LFGMgr::GetOldState: [" UI64FMTD "] = %u, queueId: %u", GetGuidForLog(guid), state, queueId);
     return state;
 }
 
@@ -2387,7 +2599,7 @@ uint32 LFGMgr::GetDungeon(ObjectGuid guid, bool asId /*= true */)
     if (itr != GroupsStore.end())
         dungeon = itr->second.GetDungeon(asId);
 
-    TC_LOG_TRACE("lfg", "LFGMgr::GetDungeon: [" "{}" "] asId: {} = {}", GetGuidForLog(guid), asId, dungeon);
+    TC_LOG_TRACE("lfg", "LFGMgr::GetDungeon: [" UI64FMTD "] asId: %u = %u", GetGuidForLog(guid), asId, dungeon);
     return dungeon;
 }
 
@@ -2399,33 +2611,33 @@ uint32 LFGMgr::GetDungeonMapId(ObjectGuid guid)
         if (LFGDungeonData const* dungeon = GetLFGDungeon(dungeonId))
             mapId = dungeon->map;
 
-    TC_LOG_TRACE("lfg", "LFGMgr::GetDungeonMapId: [" "{}" "] = {} (DungeonId = {})", GetGuidForLog(guid), mapId, dungeonId);
+    TC_LOG_TRACE("lfg", "LFGMgr::GetDungeonMapId: [" UI64FMTD "] = %u (DungeonId = %u)", GetGuidForLog(guid), mapId, dungeonId);
     return mapId;
 }
 
 uint8 LFGMgr::GetRoles(ObjectGuid guid, uint32 queueId)
 {
     uint8 roles = PlayersStore[guid].GetRoles(queueId);
-    TC_LOG_TRACE("lfg", "LFGMgr::GetRoles: [" "{}" "] = {}, queueId: {}", GetGuidForLog(guid), roles, queueId);
+    TC_LOG_TRACE("lfg", "LFGMgr::GetRoles: [" UI64FMTD "] = %u, queueId: %u", GetGuidForLog(guid), roles, queueId);
     return roles;
 }
 
 LfgDungeonSet const& LFGMgr::GetSelectedDungeons(ObjectGuid guid, uint32 queueId)
 {
-    TC_LOG_TRACE("lfg", "LFGMgr::GetSelectedDungeons: [" "{}" "]", GetGuidForLog(guid));
+    TC_LOG_TRACE("lfg", "LFGMgr::GetSelectedDungeons: [" UI64FMTD "]", GetGuidForLog(guid));
     return PlayersStore[guid].GetSelectedDungeons(queueId);
 }
 
 LfgLockMap const& LFGMgr::GetLockedDungeons(ObjectGuid guid)
 {
-    TC_LOG_TRACE("lfg", "LFGMgr::GetLockedDungeons: [" "{}" "]", GetGuidForLog(guid));
+    TC_LOG_TRACE("lfg", "LFGMgr::GetLockedDungeons: [" UI64FMTD "]", GetGuidForLog(guid));
     return PlayersStore[guid].GetLockedDungeons();
 }
 
 uint8 LFGMgr::GetKicksLeft(ObjectGuid guid)
 {
     uint8 kicks = GroupsStore[guid].GetKicksLeft();
-    TC_LOG_TRACE("lfg", "LFGMgr::GetKicksLeft: [" "{}" "] = {}", GetGuidForLog(guid), kicks);
+    TC_LOG_TRACE("lfg", "LFGMgr::GetKicksLeft: [" UI64FMTD "] = %u", GetGuidForLog(guid), kicks);
     return kicks;
 }
 
@@ -2438,7 +2650,7 @@ void LFGMgr::RestoreState(ObjectGuid guid, uint32 queueId, char const* debugMsg)
         {
             std::string const& ps = GetStateString(data.GetState(queueId));
             std::string const& os = GetStateString(data.GetOldState(queueId));
-            TC_LOG_DEBUG("lfg", "LFGMgr::RestoreState: Group: [" "{}" "] ({}) queueId: {} state: {}, oldState: {}",
+            TC_LOG_DEBUG("lfg", "LFGMgr::RestoreState: Group: [" UI64FMTD "] (%s) queueId: %u state: %s, oldState: %s",
                 guid.GetRawValue(), debugMsg, queueId, ps.c_str(), os.c_str());
         }
 
@@ -2451,7 +2663,7 @@ void LFGMgr::RestoreState(ObjectGuid guid, uint32 queueId, char const* debugMsg)
         {
             std::string const& ps = GetStateString(data.GetState(queueId));
             std::string const& os = GetStateString(data.GetOldState(queueId));
-            TC_LOG_DEBUG("lfg", "LFGMgr::RestoreState: Player: [" "{}" "] ({}) queueId: {}, state: {}, oldState: {}",
+            TC_LOG_DEBUG("lfg", "LFGMgr::RestoreState: Player: [" UI64FMTD "] (%s) queueId: %u, state: %s, oldState: %s",
                 GetGuidForLog(guid), debugMsg, queueId, ps.c_str(), os.c_str());
         }
         data.RestoreState(queueId);
@@ -2467,7 +2679,7 @@ void LFGMgr::SetState(ObjectGuid guid, uint32 queueId, LfgState state)
         {
             std::ostringstream ss;
             Queuer(guid, queueId).OutDebug(ss, nullptr);
-            TC_LOG_ERROR("lfg", "LFGMgr::SetState(" "{}" " ({}), state: {}, queueId: {}) while queuer still in queues, stack trace:\n", GetGuidForLog(guid), ss.str().c_str(), (uint32)state, queueId);
+            TC_LOG_ERROR("lfg", "LFGMgr::SetState(" UI64FMTD " (%s), state: %u, queueId: %u) while queuer still in queues, stack trace:\n", GetGuidForLog(guid), ss.str().c_str(), (uint32)state, queueId);
         }
     }
 
@@ -2479,7 +2691,7 @@ void LFGMgr::SetState(ObjectGuid guid, uint32 queueId, LfgState state)
             std::string const& ns = GetStateString(state);
             std::string const& ps = GetStateString(data.GetState(queueId));
             std::string const& os = GetStateString(data.GetOldState(queueId));
-            TC_LOG_DEBUG("lfg", "LFGMgr::SetState: Group: [" "{}" "] queueId: {}, newState: {}, previous: {}, oldState: {}",
+            TC_LOG_DEBUG("lfg", "LFGMgr::SetState: Group: [" UI64FMTD "] queueId: %u, newState: %s, previous: %s, oldState: %s",
                 guid.GetRawValue(), queueId, ns.c_str(), ps.c_str(), os.c_str());
         }
         data.SetState(queueId, state);
@@ -2492,7 +2704,7 @@ void LFGMgr::SetState(ObjectGuid guid, uint32 queueId, LfgState state)
             std::string const& ns = GetStateString(state);
             std::string const& ps = GetStateString(data.GetState(queueId));
             std::string const& os = GetStateString(data.GetOldState(queueId));
-            TC_LOG_DEBUG("lfg", "LFGMgr::SetState: Player: [" "{}" "] queueId: {}, newState: {}, previous: {}, oldState: {}",
+            TC_LOG_DEBUG("lfg", "LFGMgr::SetState: Player: [" UI64FMTD "] queueId: %u, newState: %s, previous: %s, oldState: %s",
                 GetGuidForLog(guid), queueId, ns.c_str(), ps.c_str(), os.c_str());
         }
         data.SetState(queueId, state);
@@ -2501,13 +2713,13 @@ void LFGMgr::SetState(ObjectGuid guid, uint32 queueId, LfgState state)
 
 void LFGMgr::SetDungeon(ObjectGuid guid, uint32 dungeon)
 {
-    TC_LOG_DEBUG("lfg", "LFGMgr::SetDungeon: [" "{}" "] dungeon {}", GetGuidForLog(guid), dungeon);
+    TC_LOG_DEBUG("lfg", "LFGMgr::SetDungeon: [" UI64FMTD "] dungeon %u", GetGuidForLog(guid), dungeon);
     GroupsStore[guid].SetDungeon(dungeon);
 }
 
 void LFGMgr::SetRoles(ObjectGuid guid, uint32 queueId, LfgRoles roles)
 {
-    TC_LOG_DEBUG("lfg", "LFGMgr::SetRoles: [" "{}" "] queueId: {}, roles: {}", GetGuidForLog(guid), queueId, roles);
+    TC_LOG_DEBUG("lfg", "LFGMgr::SetRoles: [" UI64FMTD "] queueId: %u, roles: %u", GetGuidForLog(guid), queueId, roles);
     PlayersStore[guid].SetRoles(queueId, roles);
 }
 
@@ -2518,7 +2730,7 @@ void LFGMgr::SetJoinTime(ObjectGuid guid, uint32 queueId, time_t time)
 
 void LFGMgr::SetSelectedDungeons(ObjectGuid guid, uint32 queueId, LfgDungeonSet const& dungeons)
 {
-    TC_LOG_DEBUG("lfg", "LFGMgr::SetSelectedDungeons: [" "{}" "] Queue Id: {}, Dungeons: {}", GetGuidForLog(guid), queueId, ConcatenateDungeons(dungeons).c_str());
+    TC_LOG_DEBUG("lfg", "LFGMgr::SetSelectedDungeons: [" UI64FMTD "] Queue Id: %u, Dungeons: %s", GetGuidForLog(guid), queueId, ConcatenateDungeons(dungeons).c_str());
     PlayersStore[guid].SetSelectedDungeons(queueId, dungeons);
 }
 
@@ -2531,7 +2743,7 @@ uint32 LFGMgr::GetRandomDungeon(ObjectGuid guid, uint32 queueId) const
 
 void LFGMgr::SetRandomDungeon(ObjectGuid guid, uint32 queueId, uint32 dungeon)
 {
-    TC_LOG_DEBUG("lfg", "LFGMgr::SetRandomDungeon: [" "{}" "] Queue Id: {}, Dungeon: {}", GetGuidForLog(guid), queueId, dungeon);
+    TC_LOG_DEBUG("lfg", "LFGMgr::SetRandomDungeon: [" UI64FMTD "] Queue Id: %u, Dungeon: %u", GetGuidForLog(guid), queueId, dungeon);
 
     auto itr = PlayersStore.find(guid);
     ASSERT(itr != PlayersStore.end());
@@ -2540,25 +2752,25 @@ void LFGMgr::SetRandomDungeon(ObjectGuid guid, uint32 queueId, uint32 dungeon)
 
 void LFGMgr::SetLockedDungeons(ObjectGuid guid, LfgLockMap const& lock)
 {
-    TC_LOG_TRACE("lfg", "LFGMgr::SetLockedDungeons: [" "{}" "]", GetGuidForLog(guid));
+    TC_LOG_TRACE("lfg", "LFGMgr::SetLockedDungeons: [" UI64FMTD "]", GetGuidForLog(guid));
     PlayersStore[guid].SetLockedDungeons(lock);
 }
 
 void LFGMgr::SetKicksLeft(ObjectGuid guid, uint8 kicksLeft)
 {
-    TC_LOG_DEBUG("lfg", "LFGMgr::SetKicksLeft: [{}] KicksLeft: {}", guid.GetCounter(), kicksLeft);
+    TC_LOG_DEBUG("lfg", "LFGMgr::SetKicksLeft: [%u] KicksLeft: %u", guid.GetCounter(), kicksLeft);
     GroupsStore[guid].SetKicksLeft(kicksLeft);
 }
 
 void LFGMgr::DecreaseKicksLeft(ObjectGuid guid)
 {
-    TC_LOG_DEBUG("lfg", "LFGMgr::DecreaseKicksLeft: [{}]", guid.GetCounter());
+    TC_LOG_DEBUG("lfg", "LFGMgr::DecreaseKicksLeft: [%u]", guid.GetCounter());
     GroupsStore[guid].DecreaseKicksLeft();
 }
 
 void LFGMgr::RemovePlayerData(ObjectGuid guid)
 {
-    TC_LOG_DEBUG("lfg", "LFGMgr::RemovePlayerData: [{}]", guid.GetCounter());
+    TC_LOG_DEBUG("lfg", "LFGMgr::RemovePlayerData: [%u]", guid.GetCounter());
     LfgPlayerDataContainer::iterator it = PlayersStore.find(guid);
     if (it != PlayersStore.end())
         PlayersStore.erase(it);
@@ -2566,7 +2778,7 @@ void LFGMgr::RemovePlayerData(ObjectGuid guid)
 
 void LFGMgr::ReformQueue(ObjectGuid guid, uint32 oldQueueId, uint32 newQueueId)
 {
-    TC_LOG_DEBUG("lfg", "LFGMgr::ReformQueue: [{}] old queue: {}, new queue: {}", guid.GetCounter(), oldQueueId, newQueueId);
+    TC_LOG_DEBUG("lfg", "LFGMgr::ReformQueue: [%u] old queue: %u, new queue: %u", guid.GetCounter(), oldQueueId, newQueueId);
 
     auto itr = PlayersStore.find(guid);
     ASSERT(itr != PlayersStore.end());
@@ -2583,7 +2795,7 @@ void LFGMgr::RemoveFinishedDungeons(ObjectGuid guid)
             {
                 if (itr.second.State == LFG_STATE_FINISHED_DUNGEON)
                 {
-                    TC_LOG_DEBUG("lfg", "LFGMgr::RemoveFinishedDungeons: Group [" "{}" "] Queue {} removed", GetGuidForLog(guid), itr.first);
+                    TC_LOG_DEBUG("lfg", "LFGMgr::RemoveFinishedDungeons: Group [" UI64FMTD "] Queue %u removed", GetGuidForLog(guid), itr.first);
                     RemoveQueue(guid, itr.first);
                 }
             }
@@ -2597,7 +2809,7 @@ void LFGMgr::RemoveFinishedDungeons(ObjectGuid guid)
             {
                 if (itr.second.State == LFG_STATE_FINISHED_DUNGEON)
                 {
-                    TC_LOG_DEBUG("lfg", "LFGMgr::RemoveFinishedDungeons: Player [" "{}" "] Queue {} removed", GetGuidForLog(guid), itr.first);
+                    TC_LOG_DEBUG("lfg", "LFGMgr::RemoveFinishedDungeons: Player [" UI64FMTD "] Queue %u removed", GetGuidForLog(guid), itr.first);
                     RemoveQueue(guid, itr.first);
                 }
             }
@@ -2610,9 +2822,25 @@ void LFGMgr::RemoveGroupData(ObjectGuid group)
     auto it = GroupsStore.find(group);
     if (it == GroupsStore.end())
     {
-        TC_LOG_DEBUG("lfg", "LFGMgr::RemoveGroupData: group not found [" "{}" "]", group.GetRawValue());
+        TC_LOG_DEBUG("lfg", "LFGMgr::RemoveGroupData: group not found [" UI64FMTD "]", group.GetRawValue());
         return;
     }
+
+    // #539: a group disbanded while QUEUED must leave the QueueManager too. Without this its queuer
+    // (m_queuerData) outlived the members' per-player queue data removed below, and the next
+    // QueueManager::UpdateQueueTimers read GetSelectedDungeons() for a player that no longer had that
+    // queueId (LfgDataOwner::GetQueueData const returns end()->second) - ACCESS_VIOLATION at
+    // LFGQueue.cpp:655 (crash 2026-10-04 21:47:51, a headless leader's `leavegroup` = Group::Disband
+    // while its group sat in the dungeon-finder queue). AC never keeps a dangling entry: its
+    // RemoveGroupData resets every member to LFG_STATE_NONE and its queue update does not dereference
+    // per-player data (AC LFGMgr.cpp:2659-2680, LFGQueue.cpp UpdateQueueTimers). Same effect as
+    // LeaveLfg's QUEUED branch above, done here because Disband does not call OnRemoveMember.
+    // Must run BEFORE the players are removed: GetQueueManager(group) picks the manager by a member's team.
+    // PROPOSAL is left alone on purpose - the proposal owns its queuers (RemoveProposal re-adds/removes them).
+    if (auto queues = GetGroupQueues(group))
+        for (auto&& itr : *queues)
+            if (GetState(group, itr.first) == LFG_STATE_QUEUED)
+                GetQueueManager(group).RemoveFromQueue(Queuer{ group, itr.first });
 
     // Make copy because I want RemovePlayerFromGroup for logging
     LfgGuidSet players = it->second.GetPlayers();
@@ -2634,7 +2862,7 @@ void LFGMgr::RemoveGroupData(ObjectGuid group)
     }
 
     GroupsStore.erase(it);
-    TC_LOG_DEBUG("lfg", "LFGMgr::RemoveGroupData: Group removed [" "{}" "]", group.GetRawValue());
+    TC_LOG_DEBUG("lfg", "LFGMgr::RemoveGroupData: Group removed [" UI64FMTD "]", group.GetRawValue());
 }
 
 uint8 LFGMgr::GetTeam(ObjectGuid guid)
@@ -2647,12 +2875,12 @@ int32 LFGMgr::RemovePlayerFromGroup(ObjectGuid gguid, uint32 queueId, ObjectGuid
     auto itr = GroupsStore.find(gguid);
     if (itr == GroupsStore.end())
     {
-        TC_LOG_DEBUG("lfg", "LFGMgr::RemovePlayerFromGroup: group not found [" "{}" "]", gguid.GetRawValue());
+        TC_LOG_DEBUG("lfg", "LFGMgr::RemovePlayerFromGroup: group not found [" UI64FMTD "]", gguid.GetRawValue());
         return -1;
     }
 
     bool hasAnotherQueues = false;
-    TC_LOG_DEBUG("lfg", "LFGMgr::RemovePlayerFromGroup: player [{}] group [" "{}" "]", guid.GetCounter(), gguid.GetRawValue());
+    TC_LOG_DEBUG("lfg", "LFGMgr::RemovePlayerFromGroup: player [%u] group [" UI64FMTD "]", guid.GetCounter(), gguid.GetRawValue());
     // FIXME: Stupid logic right now. We don't remove player in LeaveLfg or whatever
     if (auto queues = GetPlayerQueues(guid))
     {
@@ -2671,7 +2899,7 @@ int32 LFGMgr::RemovePlayerFromGroup(ObjectGuid gguid, uint32 queueId, ObjectGuid
     // Currently should not occur
     if (hasAnotherQueues)
     {
-        TC_LOG_ERROR("lfg", "LFGMgr::RemovePlayerFromGroup hasAnotherQueues guid [{}] group [" "{}" "]", guid.GetCounter(), gguid.GetRawValue());
+        TC_LOG_ERROR("lfg", "LFGMgr::RemovePlayerFromGroup hasAnotherQueues guid [%u] group [" UI64FMTD "]", guid.GetCounter(), gguid.GetRawValue());
         return itr->second.GetPlayerCount();
     }
 
@@ -2683,11 +2911,11 @@ void LFGMgr::RemovePlayerFromGroup(ObjectGuid gguid, ObjectGuid guid)
     auto itr = GroupsStore.find(gguid);
     if (itr == GroupsStore.end())
     {
-        TC_LOG_DEBUG("lfg", "LFGMgr::RemovePlayerFromGroup: group not found [" "{}" "]", gguid.GetRawValue());
+        TC_LOG_DEBUG("lfg", "LFGMgr::RemovePlayerFromGroup: group not found [" UI64FMTD "]", gguid.GetRawValue());
         return;
     }
 
-    TC_LOG_DEBUG("lfg", "LFGMgr::RemovePlayerFromGroup: player [{}] group [" "{}" "]", guid.GetCounter(), gguid.GetRawValue());
+    TC_LOG_DEBUG("lfg", "LFGMgr::RemovePlayerFromGroup: player [%u] group [" UI64FMTD "]", guid.GetCounter(), gguid.GetRawValue());
 
     if (auto queues = GetPlayerQueues(guid))
     {
@@ -2704,7 +2932,7 @@ void LFGMgr::RemovePlayerFromGroup(ObjectGuid gguid, ObjectGuid guid)
 
 void LFGMgr::AddPlayerToGroup(ObjectGuid gguid, uint32 queueId, ObjectGuid guid)
 {
-    TC_LOG_DEBUG("lfg", "LFGMgr::AddPlayerToGroup: player [{}] group [" "{}" "] queue: {}", guid.GetCounter(), gguid.GetRawValue(), queueId);
+    TC_LOG_DEBUG("lfg", "LFGMgr::AddPlayerToGroup: player [%u] group [" UI64FMTD "] queue: %u", guid.GetCounter(), gguid.GetRawValue(), queueId);
     SetGroup(guid, queueId, gguid);
     GroupsStore[gguid].AddPlayer(guid);
 }
@@ -2714,7 +2942,7 @@ void LFGMgr::SetLeader(ObjectGuid gguid, ObjectGuid leader)
     auto itr = GroupsStore.find(gguid);
     if (itr == GroupsStore.end())
     {
-        AlmostAssert("LFGMgr::SetLeader group [" "{}" "] not found", gguid);
+        AlmostAssert("LFGMgr::SetLeader group [" UI64FMTD "] not found", gguid);
         return;
     }
     itr->second.SetLeader(leader);
@@ -2875,7 +3103,7 @@ void LFGMgr::SetupGroupMember(ObjectGuid guid, ObjectGuid gguid)
 {
     if (GroupsStore.find(gguid) == GroupsStore.end())
     {
-        TC_LOG_ERROR("lfg", "LFGMgr::SetupGroupMember: group [" "{}" "] not found (player " "{}" ")", gguid.GetRawValue(), guid.GetRawValue());
+        TC_LOG_ERROR("lfg", "LFGMgr::SetupGroupMember: group [" UI64FMTD "] not found (player " UI64FMTD ")", gguid.GetRawValue(), guid.GetRawValue());
         return;
     }
     LfgDungeonSet dungeons;
@@ -2937,11 +3165,18 @@ uint32 LFGMgr::GetLFGDungeonEntry(uint32 id)
 LfgDungeonSet LFGMgr::GetRandomAndSeasonalDungeons(uint8 level, uint8 expansion)
 {
     LfgDungeonSet randomDungeons;
+    // #830: LFG.AnyLevel.Raids (off by default) also lists the Raid Finder wings outside the player's level range. The 5.4.8
+    // Raid Finder dropdown has no level filter of its own (FrameXML RaidFinder.lua:165-200, tekkub/wow-ui-source tag 5.4.8),
+    // unlike the random dungeon / scenario dropdowns (LFGFrame.lua:2131-2135 LFG_IsRandomDungeonDisplayable), so only the
+    // wings are worth listing; out-of-range random entries are queued with .lfgjoin (LFGAnyLevel.cpp).
+    bool const anyLevelLfr = AnyLevel::Raids() && AnyLevel::AppliesToLevel(level);
     for (lfg::LFGDungeonContainer::const_iterator itr = LfgDungeonStore.begin(); itr != LfgDungeonStore.end(); ++itr)
     {
         lfg::LFGDungeonData const& dungeon = itr->second;
         if (((dungeon.type == lfg::LFG_TYPE_RANDOM || dungeon.difficulty == RAID_DIFFICULTY_25MAN_LFR) || (dungeon.seasonal && sLFGMgr->IsSeasonActive(dungeon.id)))
             && dungeon.expansion <= expansion && dungeon.minlevel <= level && level <= dungeon.maxlevel)
+            randomDungeons.insert(dungeon.Entry());
+        else if (anyLevelLfr && dungeon.difficulty == RAID_DIFFICULTY_25MAN_LFR && dungeon.expansion <= expansion && AnyLevelCovers(dungeon))
             randomDungeons.insert(dungeon.Entry());
     }
     return randomDungeons;
@@ -2949,7 +3184,7 @@ LfgDungeonSet LFGMgr::GetRandomAndSeasonalDungeons(uint8 level, uint8 expansion)
 
 void LFGMgr::SetRolesForCTAReward(ObjectGuid guid, uint32 queueId, LfgRoles roles)
 {
-    TC_LOG_DEBUG("lfg", "LFGMgr::SetRolesForCTAReward [{}] queue {} roles {}", guid.GetCounter(), queueId, uint32(roles));
+    TC_LOG_DEBUG("lfg", "LFGMgr::SetRolesForCTAReward [%u] queue %u roles %u", guid.GetCounter(), queueId, uint32(roles));
 
     PlayersStore[guid].SetCTARoles(queueId, roles);
 }

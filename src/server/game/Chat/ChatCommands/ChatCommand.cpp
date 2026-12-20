@@ -287,13 +287,13 @@ namespace ChatCommands
         std::string zoneName = "Unknown";
         if (AreaTableEntry const* area = sAreaTableStore.LookupEntry(areaId))
         {
-            areaName = area->area_name[sObjectMgr->GetDBCLocaleIndex()];
+            areaName = area->area_name;
             if (AreaTableEntry const* zone = sAreaTableStore.LookupEntry(area->ParentAreaID))
-                zoneName = zone->area_name[sObjectMgr->GetDBCLocaleIndex()];
+                zoneName = zone->area_name;
         }
 
         std::string fullCmd(fullCommand);
-        sLog->OutCommand(session->GetAccountId(), "Command: {} [Player: {} (Guid: {}) (Account: {}) X: {} Y: {} Z: {} Map: {} ({}) Area: {} ({}) Zone: {} Selected {}: {} (GUID: {})]",
+        sLog->outCommand(session->GetAccountId(), "Command: %s [Player: %s (Guid: %u) (Account: %u) X: %f Y: %f Z: %f Map: %u (%s) Area: %u (%s) Zone: %s Selected %s: %s (GUID: %u)]",
             fullCmd.c_str(), player->GetName().c_str(), player->GetGUID().GetCounter(),
             session->GetAccountId(), player->GetPositionX(), player->GetPositionY(),
             player->GetPositionZ(), player->GetMapId(),

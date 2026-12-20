@@ -283,7 +283,7 @@ class boss_maloriak : public CreatureScript
                 }
             }
 
-            void SpellHit(WorldObject* /*caster*/, const SpellInfo* spell) override
+            void SpellHit(Unit* /*caster*/, const SpellInfo* spell) override
             {
                 switch (spell->Id)
                 {

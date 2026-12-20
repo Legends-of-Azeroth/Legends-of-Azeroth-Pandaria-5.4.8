@@ -33,6 +33,8 @@
 
 class AreaTrigger;
 class AuctionHouseObject;
+class Aura;
+class AuraApplication;
 class AuraScript;
 class Battleground;
 class BattlegroundMap;
@@ -316,7 +318,7 @@ protected:
             : _mapEntry(sMapStore.LookupEntry(mapId))
         {
             if (!_mapEntry)
-                TC_LOG_ERROR("scripts", "Invalid MapScript for {}; no such map ID.", mapId);
+                TC_LOG_ERROR("scripts", "Invalid MapScript for %u; no such map ID.", mapId);
         }
 
 public:
@@ -377,6 +379,9 @@ protected:
 
 public:
 
+    // Called when a dummy spell effect is triggered on the item.
+    virtual bool OnDummyEffect(Unit* /*caster*/, uint32 /*spellId*/, SpellEffIndex /*effIndex*/, Item* /*target*/) { return false; }
+
     // Called when a player accepts a quest from the item.
     virtual bool OnQuestAccept(Player* /*player*/, Item* /*item*/, Quest const* /*quest*/) { return false; }
 
@@ -385,9 +390,6 @@ public:
 
     // Called when the item expires (is destroyed).
     virtual bool OnExpire(Player* /*player*/, ItemTemplate const* /*proto*/) { return false; }
-
-    virtual bool OnRemove(Player* /*player*/, Item* /*item*/) { return false; }
-    virtual bool OnCastItemCombatSpell(Player* /*player*/, Unit* /*victim*/, SpellInfo const* /*spellInfo*/, Item* /*item*/) { return false; }
 
     // Called when the item is obtained by the player.
     virtual bool OnPickup(Player* /*player*/, Item* /*item*/, ItemPickupSourceType /*sourceType*/, uint32 /*sourceId*/) { return false; }
@@ -413,13 +415,30 @@ public:
     virtual void OnDamage(Unit* /*attacker*/, Unit* /*victim*/, uint32& /*damage*/) { }
 
     // Called when DoT's Tick Damage is being Dealt
-    virtual void ModifyPeriodicDamageAurasTick(Unit* /*target*/, Unit* /*attacker*/, int32& /*damage*/) { }
+    // #793: SpellInfo added, same signature as AC's UnitScript::ModifyPeriodicDamageAurasTick (also called for periodic heal ticks, like AC)
+    virtual void ModifyPeriodicDamageAurasTick(Unit* /*target*/, Unit* /*attacker*/, int32& /*damage*/, SpellInfo const* /*spellInfo*/) { }
 
     // Called when Melee Damage is being Dealt
     virtual void ModifyMeleeDamage(Unit* /*target*/, Unit* /*attacker*/, uint32& /*damage*/) { }
 
     // Called when Spell Damage is being Dealt
-    virtual void ModifySpellDamageTaken(Unit* /*target*/, Unit* /*attacker*/, int32& /*damage*/) { }
+    // #793: SpellInfo added, same signature as AC's UnitScript::ModifySpellDamageTaken
+    virtual void ModifySpellDamageTaken(Unit* /*target*/, Unit* /*attacker*/, int32& /*damage*/, SpellInfo const* /*spellInfo*/) { }
+
+    // #793: the AC UnitScript hooks below, mirrored at AC's call sites (Unit::HealBySpell, periodic heal tick,
+    // Unit::_ApplyAura + the stack/refresh path of Unit::_TryStackingOrRefreshingExistingAura, Unit::_UnapplyAura).
+    // Called when Heal is Received (AC passes the healer first from Unit::HealBySpell; this core does the same)
+    virtual void ModifyHealReceived(Unit* /*target*/, Unit* /*healer*/, uint32& /*heal*/, SpellInfo const* /*spellInfo*/) { }
+
+    // Called when an aura is applied (or its stack refreshed) on a unit
+    virtual void OnAuraApply(Unit* /*unit*/, Aura* /*aura*/) { }
+
+    // Called when an aura application is removed from a unit
+    virtual void OnAuraRemove(Unit* /*unit*/, AuraApplication* /*aurApp*/, AuraRemoveMode /*mode*/) { }
+
+    // #793: AC's AllSpellScript::OnSpellCast (Spell::_cast, after the spell was executed), hosted here on UnitScript instead of a
+    // new script type. Named OnUnitSpellCast so it does not hide/overload PlayerScript::OnSpellCast(Player*, Spell*, bool).
+    virtual void OnUnitSpellCast(Spell* /*spell*/, Unit* /*caster*/, SpellInfo const* /*spellInfo*/, bool /*skipCheck*/) { }
 };
 
 class CreatureScript : public ScriptObject
@@ -431,17 +450,34 @@ protected:
 public:
 
     // Called when a dummy spell effect is triggered on the creature.
+    virtual bool OnDummyEffect(Unit* /*caster*/, uint32 /*spellId*/, SpellEffIndex /*effIndex*/, Creature* /*target*/) { return false; }
+
+    // Called when a player opens a gossip dialog with the creature.
+    virtual bool OnGossipHello(Player* /*player*/, Creature* /*creature*/) { return false; }
+
     // Called when a player selects a gossip item in the creature's gossip menu.
+    virtual bool OnGossipSelect(Player* /*player*/, Creature* /*creature*/, uint32 /*sender*/, uint32 /*action*/) { return false; }
+
     // Called when a player selects a gossip with a code in the creature's gossip menu.
+    virtual bool OnGossipSelectCode(Player* /*player*/, Creature* /*creature*/, uint32 /*sender*/, uint32 /*action*/, const char* /*code*/) { return false; }
+
+    // Called when a player accepts a quest from the creature.
+    virtual bool OnQuestAccept(Player* /*player*/, Creature* /*creature*/, Quest const* /*quest*/) { return false; }
 
     // Called when a player selects a quest in the creature's quest menu.
+    virtual bool OnQuestSelect(Player* /*player*/, Creature* /*creature*/, Quest const* /*quest*/) { return false; }
 
     // Called when a player completes a quest with the creature.
+    virtual bool OnQuestComplete(Player* /*player*/, Creature* /*creature*/, Quest const* /*quest*/) { return false; }
+
+    // Called when a player selects a quest reward.
+    virtual bool OnQuestReward(Player* /*player*/, Creature* /*creature*/, Quest const* /*quest*/, uint32 /*opt*/) { return false; }
 
     // Called when the dialog status between a player and the creature is requested.
+    virtual Optional<QuestGiverStatus> GetDialogStatus(Player* /*player*/, Creature* /*creature*/) { return {}; }
 
     // Called when a CreatureAI object is needed for the creature.
-    virtual CreatureAI* GetAI(Creature* /*creature*/) const = 0;
+    virtual CreatureAI* GetAI(Creature* /*creature*/) const { return NULL; }
 };
 
 class GameObjectScript : public ScriptObject, public UpdatableScript<GameObject>
@@ -453,23 +489,43 @@ protected:
 public:
 
     // Called when a dummy spell effect is triggered on the gameobject.
+    virtual bool OnDummyEffect(Unit* /*caster*/, uint32 /*spellId*/, SpellEffIndex /*effIndex*/, GameObject* /*target*/) { return false; }
+
+    // Called when a player opens a gossip dialog with the gameobject.
+    virtual bool OnGossipHello(Player* /*player*/, GameObject* /*go*/) { return false; }
+
     // Called when a player clicks a gameobject, before OnGossipHello.
+    virtual bool OnReportUse(Player* /*player*/, GameObject* /*go*/) { return false; }
 
     // Called when a player selects a gossip item in the gameobject's gossip menu.
+    virtual bool OnGossipSelect(Player* /*player*/, GameObject* /*go*/, uint32 /*sender*/, uint32 /*action*/) { return false; }
+
     // Called when a player selects a gossip with a code in the gameobject's gossip menu.
+    virtual bool OnGossipSelectCode(Player* /*player*/, GameObject* /*go*/, uint32 /*sender*/, uint32 /*action*/, const char* /*code*/) { return false; }
+
+    // Called when a player accepts a quest from the gameobject.
+    virtual bool OnQuestAccept(Player* /*player*/, GameObject* /*go*/, Quest const* /*quest*/) { return false; }
+
+    // Called when a player selects a quest reward.
+    virtual bool OnQuestReward(Player* /*player*/, GameObject* /*go*/, Quest const* /*quest*/, uint32 /*opt*/) { return false; }
 
     // Called when the dialog status between a player and the gameobject is requested.
+    virtual Optional<QuestGiverStatus> GetDialogStatus(Player* /*player*/, GameObject* /*go*/) { return {}; }
 
     // Called when the game object is destroyed (destructible buildings only).
+    virtual void OnDestroyed(GameObject* /*go*/, Player* /*player*/) { }
 
     // Called when the game object is damaged (destructible buildings only).
+    virtual void OnDamaged(GameObject* /*go*/, Player* /*player*/) { }
 
     // Called when the game object loot state is changed.
+    virtual void OnLootStateChanged(GameObject* /*go*/, uint32 /*state*/, Unit* /*unit*/) { }
 
     // Called when the game object state is changed.
+    virtual void OnGameObjectStateChanged(GameObject* /*go*/, uint32 /*state*/) { }
 
     // Called when a GameObjectAI object is needed for the gameobject.
-    virtual GameObjectAI* GetAI(GameObject* /*go*/) const = 0;
+    virtual GameObjectAI* GetAI(GameObject* /*go*/) const { return NULL; }
 };
 
 class AreaTriggerScript : public ScriptObject
@@ -520,7 +576,7 @@ protected:
 public:
 
     // Should return a fully valid OutdoorPvP object for the type ID.
-    virtual OutdoorPvP* GetOutdoorPvP(Map* map) const = 0;
+    virtual OutdoorPvP* GetOutdoorPvP() const = 0;
 };
 
 class CommandScript : public ScriptObject
@@ -687,18 +743,11 @@ public:
     // Called when a player's money is modified (before the modification is done)
     virtual void OnMoneyChanged(Player* /*player*/, int64& /*amount*/) { }
 
-    virtual void OnMoneyLimit(Player* /*player*/, int32 /*amount*/) { }
-    virtual void OnFailedDelete(ObjectGuid /*guid*/, uint32 /*accountId*/) { }
-    virtual void OnQuestObjectiveProgress(Player* /*player*/, Quest const* /*quest*/, uint32 /*objectiveIndex*/, uint16 /*progress*/) { }
-    virtual void OnQuestStatusChange(Player* /*player*/, uint32 /*questId*/) { }
-    virtual void OnPlayerRepop(Player* /*player*/) { }
-    virtual void OnMovieComplete(Player* /*player*/, uint32 /*movieId*/) { }
-
     // Called when a player gains XP (before anything is given)
     virtual void OnGiveXP(Player* /*player*/, uint32& /*amount*/, Unit* /*victim*/) { }
 
     // Called when a player's reputation changes (before it is actually changed)
-    virtual void OnReputationChange(Player* /*player*/, uint32 /*factionId*/, int32& /*standing*/, bool /*incremental*/) { }
+    virtual void OnReputationChange(Player* /*player*/, uint32 /*factionId*/, float& /*standing*/, bool /*incremental*/) { }
 
     // Called when a player accepts a new quest
     virtual void OnQuestAdded(Player* /*player*/, const Quest* /*quest*/) { }
@@ -742,6 +791,10 @@ public:
 
     // Called in Spell::Cast.
     virtual void OnSpellCast(Player* /*player*/, Spell* /*spell*/, bool /*skipCheck*/) { }
+
+    // Called when a player has been loaded from the database, before the client is told where the player is and before the
+    // player enters the map: the place to correct the player's position (Relocate) without any teleport.
+    virtual void OnLoadFromDB(Player* /*player*/) { }
 
     // Called when a player logs in.
     virtual void OnLogin(Player* /*player*/) { }
@@ -1041,21 +1094,41 @@ public: /* InstanceMapScript */
 
 public: /* ItemScript */
 
+    bool OnDummyEffect(Unit* caster, uint32 spellId, SpellEffIndex effIndex, Item* target);
     bool OnQuestAccept(Player* player, Item* item, Quest const* quest);
     bool OnItemUse(Player* player, Item* item, SpellCastTargets const& targets);
     bool OnItemExpire(Player* player, ItemTemplate const* proto);
-    bool OnItemRemove(Player* player, Item* item);
-    bool OnCastItemCombatSpell(Player* player, Unit* victim, SpellInfo const* spellInfo, Item* item);
     bool OnItemPickup(Player* player, Item* item, ItemPickupSourceType sourceType, uint32 sourceId);
     void OnGossipSelect(Player* player, Item* item, uint32 sender, uint32 action);
     void OnGossipSelectCode(Player* player, Item* item, uint32 sender, uint32 action, const char* code);
 
 public: /* CreatureScript */
 
+    bool OnDummyEffect(Unit* caster, uint32 spellId, SpellEffIndex effIndex, Creature* target);
+    bool OnGossipHello(Player* player, Creature* creature);
+    bool OnGossipSelect(Player* player, Creature* creature, uint32 sender, uint32 action);
+    bool OnGossipSelectCode(Player* player, Creature* creature, uint32 sender, uint32 action, const char* code);
+    bool OnQuestAccept(Player* player, Creature* creature, Quest const* quest);
+    bool OnQuestSelect(Player* player, Creature* creature, Quest const* quest);
+    bool OnQuestComplete(Player* player, Creature* creature, Quest const* quest);
+    bool OnQuestReward(Player* player, Creature* creature, Quest const* quest, uint32 opt);
+    Optional<QuestGiverStatus> GetDialogStatus(Player* player, Creature* creature);
     CreatureAI* GetCreatureAI(Creature* creature);
 
 public: /* GameObjectScript */
 
+    bool OnDummyEffect(Unit* caster, uint32 spellId, SpellEffIndex effIndex, GameObject* target);
+    bool OnGossipHello(Player* player, GameObject* go);
+    bool OnReportUse(Player* player, GameObject* go);
+    bool OnGossipSelect(Player* player, GameObject* go, uint32 sender, uint32 action);
+    bool OnGossipSelectCode(Player* player, GameObject* go, uint32 sender, uint32 action, const char* code);
+    bool OnQuestAccept(Player* player, GameObject* go, Quest const* quest);
+    bool OnQuestReward(Player* player, GameObject* go, Quest const* quest, uint32 opt);
+    Optional<QuestGiverStatus> GetDialogStatus(Player* player, GameObject* go);
+    void OnGameObjectDestroyed(GameObject* go, Player* player);
+    void OnGameObjectDamaged(GameObject* go, Player* player);
+    void OnGameObjectLootStateChanged(GameObject* go, uint32 state, Unit* unit);
+    void OnGameObjectStateChanged(GameObject* go, uint32 state);
     void OnGameObjectUpdate(GameObject* go, uint32 diff);
     GameObjectAI* GetGameObjectAI(GameObject* go);
 
@@ -1075,7 +1148,7 @@ public: /* BattlegroundScript */
 
 public: /* OutdoorPvPScript */
 
-    OutdoorPvP* CreateOutdoorPvP(uint32 scriptId, Map* map);
+    OutdoorPvP* CreateOutdoorPvP(OutdoorPvPData const* data);
 
 public: /* CommandScript */
 
@@ -1133,14 +1206,8 @@ public: /* PlayerScript */
     void OnPlayerFreeTalentPointsChanged(Player* player, uint32 newPoints);
     void OnPlayerTalentsReset(Player* player, bool noCost);
     void OnPlayerMoneyChanged(Player* player, int64& amount);
-    void OnPlayerMoneyLimit(Player* player, int32 amount);
-    void OnPlayerFailedDelete(ObjectGuid guid, uint32 accountId);
-    void OnQuestObjectiveProgress(Player* player, Quest const* quest, uint32 objectiveIndex, uint16 progress);
-    void OnQuestStatusChange(Player* player, uint32 questId);
-    void OnPlayerRepop(Player* player);
-    void OnMovieComplete(Player* player, uint32 movieId);
     void OnGivePlayerXP(Player* player, uint32& amount, Unit* victim);
-    void OnPlayerReputationChange(Player* player, uint32 factionID, int32& standing, bool incremental);
+    void OnPlayerReputationChange(Player* player, uint32 factionID, float& standing, bool incremental);
     void OnPlayerQuestAdded(Player* player, const Quest* quest);
     void OnPlayerQuestAbandoned(Player* player, const Quest* quest);
     void OnPlayerQuestCompleted(Player* player, const Quest* quest);
@@ -1157,6 +1224,7 @@ public: /* PlayerScript */
     void OnPlayerEmote(Player* player, uint32 emote);
     void OnPlayerTextEmote(Player* player, uint32 textEmote, uint32 emoteNum, ObjectGuid guid);
     void OnPlayerSpellCast(Player* player, Spell* spell, bool skipCheck);
+    void OnPlayerLoadFromDB(Player* player);
     void OnPlayerLogin(Player* player);
     void OnPlayerLogout(Player* player);
     void OnPlayerCreate(Player* player);
@@ -1213,9 +1281,13 @@ public: /* UnitScript */
 
     void OnHeal(Unit* healer, Unit* reciever, uint32& gain);
     void OnDamage(Unit* attacker, Unit* victim, uint32& damage);
-    void ModifyPeriodicDamageAurasTick(Unit* target, Unit* attacker, int32& damage);
+    void ModifyPeriodicDamageAurasTick(Unit* target, Unit* attacker, int32& damage, SpellInfo const* spellInfo);
     void ModifyMeleeDamage(Unit* target, Unit* attacker, uint32& damage);
-    void ModifySpellDamageTaken(Unit* target, Unit* attacker, int32& damage);
+    void ModifySpellDamageTaken(Unit* target, Unit* attacker, int32& damage, SpellInfo const* spellInfo);
+    void ModifyHealReceived(Unit* target, Unit* healer, uint32& heal, SpellInfo const* spellInfo);
+    void OnAuraApply(Unit* unit, Aura* aura);
+    void OnAuraRemove(Unit* unit, AuraApplication* aurApp, AuraRemoveMode mode);
+    void OnUnitSpellCast(Spell* spell, Unit* caster, SpellInfo const* spellInfo, bool skipCheck);
 
 public: /* Scheduled scripts */
 
@@ -1243,6 +1315,9 @@ public: /* PlayerbotScript */
     void OnPlayerbotUpdateSessions(Player* player);
     void OnPlayerbotLogout(Player* player);
     void OnPlayerbotLogoutBots();
+
+public:
+    static bool CanHavePetAI(Creature* creature);
 
 private:
 
@@ -1324,39 +1399,47 @@ struct creature_script : public CreatureScript
     CreatureAI* GetAI(Creature* creature) const override { return new T(creature); }
 };
 
+// For derives from PetAI to prevent crashes on spawn without player owner
+template <class T>
+struct pet_script : public CreatureScript
+{
+    pet_script(char const* name) : CreatureScript(name) { }
+    CreatureAI* GetAI(Creature* creature) const override { return ScriptMgr::CanHavePetAI(creature) ? new T(creature) : nullptr; }
+};
+
 template <class AI>
 class GenericCreatureScript : public CreatureScript
 {
-    public:
-        GenericCreatureScript(char const* name) : CreatureScript(name) { }
-        CreatureAI* GetAI(Creature* me) const override { return new AI(me); }
+public:
+    GenericCreatureScript(char const* name) : CreatureScript(name) { }
+    CreatureAI* GetAI(Creature* me) const override { return new AI(me); }
 };
 #define RegisterCreatureAI(ai_name) new GenericCreatureScript<ai_name>(#ai_name)
 
 template <class AI, AI* (*AIFactory)(Creature*)>
 class FactoryCreatureScript : public CreatureScript
 {
-    public:
-        FactoryCreatureScript(char const* name) : CreatureScript(name) { }
-        CreatureAI* GetAI(Creature* me) const override { return AIFactory(me); }
+public:
+    FactoryCreatureScript(char const* name) : CreatureScript(name) { }
+    CreatureAI* GetAI(Creature* me) const override { return AIFactory(me); }
 };
 #define RegisterCreatureAIWithFactory(ai_name, factory_fn) new FactoryCreatureScript<ai_name, &factory_fn>(#ai_name)
 
 template <class AI>
 class GenericGameObjectScript : public GameObjectScript
 {
-    public:
-        GenericGameObjectScript(char const* name) : GameObjectScript(name) { }
-        GameObjectAI* GetAI(GameObject* go) const override { return new AI(go); }
+public:
+    GenericGameObjectScript(char const* name) : GameObjectScript(name) { }
+    GameObjectAI* GetAI(GameObject* go) const override { return new AI(go); }
 };
 #define RegisterGameObjectAI(ai_name) new GenericGameObjectScript<ai_name>(#ai_name)
 
 template <class AI, AI* (*AIFactory)(GameObject*)>
 class FactoryGameObjectScript : public GameObjectScript
 {
-    public:
-        FactoryGameObjectScript(char const* name) : GameObjectScript(name) { }
-        GameObjectAI* GetAI(GameObject* me) const override { return AIFactory(me); }
+public:
+    FactoryGameObjectScript(char const* name) : GameObjectScript(name) { }
+    GameObjectAI* GetAI(GameObject* me) const override { return AIFactory(me); }
 };
 #define RegisterGameObjectAIWithFactory(ai_name, factory_fn) new FactoryGameObjectScript<ai_name, &factory_fn>(#ai_name)
 
@@ -1397,7 +1480,7 @@ public:
         {
             if (it->second == script)
             {
-                TC_LOG_ERROR("scripts", "Script '{}' has same memory pointer as '{}'.",
+                TC_LOG_ERROR("scripts", "Script '%s' has same memory pointer as '%s'.",
                     script->GetName().c_str(), it->second->GetName().c_str());
 
                 return;
@@ -1438,7 +1521,7 @@ public:
             else
             {
                 // If the script is already assigned -> delete it!
-                TC_LOG_ERROR("scripts", "Script '{}' already assigned with the same script name, so the script can't work.",
+                TC_LOG_ERROR("scripts", "Script '%s' already assigned with the same script name, so the script can't work.",
                     script->GetName().c_str());
 
                 ASSERT(false); // Error that should be fixed ASAP.

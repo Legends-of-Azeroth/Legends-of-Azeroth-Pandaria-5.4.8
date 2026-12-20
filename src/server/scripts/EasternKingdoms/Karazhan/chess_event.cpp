@@ -178,9 +178,34 @@ class npc_echo_of_medivh : public CreatureScript
     public:
         npc_echo_of_medivh() : CreatureScript("npc_echo_of_medivh") { }
 
-        
+        bool OnGossipHello(Player* player, Creature* creature) override
+        {
+            if (InstanceScript* instance = creature->GetInstanceScript())
+            {
+                if (instance->GetData(TYPE_CHESS) == SPECIAL)
+                    player->ADD_GOSSIP_ITEM_DB(player->GetDefaultGossipMenuForSource(creature), 0, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 1);
 
-    
+                player->SEND_GOSSIP_MENU(player->GetGossipTextId(creature), creature->GetGUID());
+                return true;
+            }
+
+            return false;
+        }
+
+        bool OnGossipSelect(Player* player, Creature* creature, uint32 /*sender*/, uint32 action) override
+        {
+            if (action == GOSSIP_ACTION_INFO_DEF + 1)
+            {
+                // reset the board
+                if (InstanceScript* instance = creature->GetInstanceScript())
+                    if (instance->GetData(TYPE_CHESS) == SPECIAL)
+                        instance->SetData(TYPE_CHESS, DONE);
+
+                player->CLOSE_GOSSIP_MENU();
+            }
+
+            return true;
+        }
 
         struct npc_echo_of_medivhAI : public ScriptedAI
         {
@@ -271,39 +296,7 @@ class npc_echo_of_medivh : public CreatureScript
             uint32 cheatTimer;
             uint32 cheatEffectTimer;
             uint32 movementTimer;
-                    bool OnGossipHello(Player* player) override
-            {
-
-                if (InstanceScript* instance = me->GetInstanceScript())
-                {
-                    if (instance->GetData(TYPE_CHESS) == SPECIAL)
-                        player->ADD_GOSSIP_ITEM_DB(player->GetDefaultGossipMenuForSource(me), 0, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 1);
-
-                    player->SEND_GOSSIP_MENU(player->GetGossipTextId(me), me->GetGUID());
-                    return true;
-                }
-
-                return false;
-        
-            }
-        
-            bool OnGossipSelect(Player* player, uint32 sender, uint32 action) override
-            {
-
-                        if (action == GOSSIP_ACTION_INFO_DEF + 1)
-                        {
-                            // reset the board
-                            if (InstanceScript* instance = me->GetInstanceScript())
-                                if (instance->GetData(TYPE_CHESS) == SPECIAL)
-                                    instance->SetData(TYPE_CHESS, DONE);
-
-                            player->CLOSE_GOSSIP_MENU();
-                        }
-
-                        return true;
-        
-            }
-};
+        };
 
         CreatureAI* GetAI(Creature* creature) const override
         {
@@ -316,11 +309,95 @@ class npc_chess_piece : public CreatureScript
     public:
         npc_chess_piece() : CreatureScript("npc_chess_piece") { }
 
-        
+        bool OnGossipHello(Player* player, Creature* creature) override
+        {
+            if (!player->HasAura(SPELL_RECENTLY_IN_GAME) && !player->HasAura(SPELL_CONTROL_PIECE) && !creature->HasAura(SPELL_CONTROL_PIECE))
+                if (InstanceScript* instance = creature->GetInstanceScript())
+                    if (instance->GetData(TYPE_CHESS) != DONE && instance->GetData(TYPE_CHESS) != FAIL && player->GetTeam() == creature->AI()->GetData(1) || dynamic_cast<karazhan_accessor*>(instance)->IsFriendlyGameReady())
+                        player->ADD_GOSSIP_ITEM_DB(player->GetDefaultGossipMenuForSource(creature), 0, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 1);
 
-    
+            player->SEND_GOSSIP_MENU(player->GetGossipTextId(creature), creature->GetGUID());
+            return true;
+        }
 
+        bool OnGossipSelect(Player* player, Creature* creature, uint32 /*sender*/, uint32 action) override
+        {
+            if (action == GOSSIP_ACTION_INFO_DEF + 1)
+            {
+                // start event when used on the king
+                if (InstanceScript* instance = creature->GetInstanceScript())
+                {
+                    if (instance->GetData(TYPE_CHESS) == NOT_STARTED)
+                        instance->SetData(TYPE_CHESS, IN_PROGRESS);
+                    else if (instance->GetData(TYPE_CHESS) == DONE)
+                        instance->SetData(TYPE_CHESS, SPECIAL);
 
+                    // teleport at the entrance and control the chess piece
+                    player->CastSpell(player, SPELL_IN_GAME, true);
+                    player->CastSpell(creature, SPELL_CONTROL_PIECE, true);
+                }
+
+                player->CLOSE_GOSSIP_MENU();
+            }
+
+            return true;
+        }
+
+        bool OnDummyEffect(Unit* caster, uint32 spellId, SpellEffIndex effIndex, Creature* target) override
+        {
+            // movement perform spell
+            if (spellId == SPELL_MOVE_TO_SQUARE && effIndex == EFFECT_0)
+            {
+                if (caster->GetTypeId() == TYPEID_UNIT && !caster->HasAura(SPELL_DISABLE_SQUARE) && !caster->HasAura(SPELL_IS_SQUARE_OCCUPIED))
+                {
+                    caster->CastSpell(caster, SPELL_DISABLE_SQUARE, true);
+                    caster->CastSpell(caster, SPELL_IS_SQUARE_OCCUPIED, true);
+
+                    target->CastSpell(target, SPELL_MOVE_COOLDOWN);
+                    target->AddCreatureSpellCooldown(SPELL_MOVE_COOLDOWN);
+                    target->AI()->SetGUID(caster->GetGUID(), 1);
+                }
+
+                return true;
+            }
+            // generic melee tick
+            else if (spellId == SPELL_ACTION_MELEE && effIndex == EFFECT_0)
+            {
+                if (!target->GetMotionMaster()->GetMotionSlot(MOTION_SLOT_ACTIVE))
+                    target->SetFacingTo(target->GetOrientation());
+
+                target->CastSpell(target, target->AI()->GetData(0), true);
+                return true;
+            }
+            // square facing
+            else if (spellId == SPELL_FACE_SQUARE && effIndex == EFFECT_0)
+            {
+                if (caster->GetTypeId() != TYPEID_UNIT)
+                    return true;
+
+                if (Creature* square = ObjectAccessor::GetCreature(*target, target->AI()->GetGUID()))
+                {
+                    if (caster->GetExactDist2d(square) > 8.0f)
+                        return true;
+
+                    if (caster->GetEntry() != (square->GetEntry() == NPC_SQUARE_WHITE ? NPC_SQUARE_BLACK : NPC_SQUARE_WHITE) &&
+                        caster->GetEntry() != (square->GetEntry() == NPC_SQUARE_WHITE ? NPC_SQUARE_OUTSIDE_BLACK : NPC_SQUARE_OUTSIDE_WHITE))
+                        return true;
+
+                    target->SetFacingTo(square->GetAngle(caster));
+                    target->AI()->DoAction(0);
+                }
+                return true;
+            }
+            // Is Square OCCUPIED (DND)
+            else if (spellId == SPELL_IS_SQUARE_OCCUPIED_CHECK)
+            {
+                //caster->CastSpell(caster, SPELL_DISABLE_SQUARE, true);
+                return true;
+            }
+
+            return false;
+        }
 
         struct npc_chess_pieceAI : public ScriptedAI
         {
@@ -538,7 +615,7 @@ class npc_chess_piece : public CreatureScript
                     me->SetFacingTo(currentOrientation);
             }
 
-            void SpellHit(WorldObject* caster, SpellInfo const* spell) override
+            void SpellHit(Unit* caster, SpellInfo const* spell) override
             {
                 // do a soft reset when the piece is controlled
                 if (caster->GetTypeId() == TYPEID_PLAYER && spell->Id == SPELL_CONTROL_PIECE)
@@ -678,7 +755,7 @@ class npc_chess_piece : public CreatureScript
                         if (!GetTargetByType(TARGET_TYPE_ADJACENT, 8.0f, 0))
                         {
                             // the npc doesn't have a 100% chance to move; also there should be some GCD check in core for this part
-                            if (roll_chance(moveChance))
+                            if (roll_chance_i(moveChance))
                             {
                                 ResetMoveChance();
 
@@ -835,171 +912,11 @@ class npc_chess_piece : public CreatureScript
             {
                 moveChance = 15;
             }
-                    bool OnGossipHello(Player* player) override
-            {
-
-                if (!player->HasAura(SPELL_RECENTLY_IN_GAME) && !player->HasAura(SPELL_CONTROL_PIECE) && !me->HasAura(SPELL_CONTROL_PIECE))
-                    if (InstanceScript* instance = me->GetInstanceScript())
-                        if (instance->GetData(TYPE_CHESS) != DONE && instance->GetData(TYPE_CHESS) != FAIL && player->GetTeam() == me->AI()->GetData(1) || dynamic_cast<karazhan_accessor*>(instance)->IsFriendlyGameReady())
-                            player->ADD_GOSSIP_ITEM_DB(player->GetDefaultGossipMenuForSource(me), 0, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 1);
-
-                player->SEND_GOSSIP_MENU(player->GetGossipTextId(me), me->GetGUID());
-                return true;
-        
-            }
-        
-            bool OnGossipSelect(Player* player, uint32 sender, uint32 action) override
-            {
-
-                        if (action == GOSSIP_ACTION_INFO_DEF + 1)
-                        {
-                            // start event when used on the king
-                            if (InstanceScript* instance = me->GetInstanceScript())
-                            {
-                                if (instance->GetData(TYPE_CHESS) == NOT_STARTED)
-                                    instance->SetData(TYPE_CHESS, IN_PROGRESS);
-                                else if (instance->GetData(TYPE_CHESS) == DONE)
-                                    instance->SetData(TYPE_CHESS, SPECIAL);
-
-                                // teleport at the entrance and control the chess piece
-                                player->CastSpell(player, SPELL_IN_GAME, true);
-                                player->CastSpell(me, SPELL_CONTROL_PIECE, true);
-                            }
-
-                            player->CLOSE_GOSSIP_MENU();
-                        }
-
-                        return true;
-        
-            }
-
-};
+        };
 
         CreatureAI* GetAI(Creature* creature) const override
         {
             return new npc_chess_pieceAI(creature);
-        }
-};
-
-class spell_chess_move_to_square : public SpellScriptLoader
-{
-    public:
-        spell_chess_move_to_square() : SpellScriptLoader("spell_chess_move_to_square") { }
-
-        class spell_chess_move_to_square_SpellScript : public SpellScript
-        {
-            PrepareSpellScript(spell_chess_move_to_square_SpellScript);
-
-            void HandleDummy(SpellEffIndex /*effIndex*/)
-            {
-                Unit* caster = GetCaster();
-                Unit* target = GetHitUnit();
-                if (!caster || !target || caster->GetTypeId() != TYPEID_UNIT)
-                    return;
-
-                if (caster->HasAura(SPELL_DISABLE_SQUARE) || caster->HasAura(SPELL_IS_SQUARE_OCCUPIED))
-                    return;
-
-                caster->CastSpell(caster, SPELL_DISABLE_SQUARE, true);
-                caster->CastSpell(caster, SPELL_IS_SQUARE_OCCUPIED, true);
-
-                if (Creature* creature = target->ToCreature())
-                {
-                    target->CastSpell(target, SPELL_MOVE_COOLDOWN);
-                    creature->AddCreatureSpellCooldown(SPELL_MOVE_COOLDOWN);
-                    creature->AI()->SetGUID(caster->GetGUID(), 1);
-                }
-            }
-
-            void Register() override
-            {
-                OnEffectHitTarget += SpellEffectFn(spell_chess_move_to_square_SpellScript::HandleDummy, EFFECT_0, SPELL_EFFECT_DUMMY);
-            }
-        };
-
-        SpellScript* GetSpellScript() const override
-        {
-            return new spell_chess_move_to_square_SpellScript();
-        }
-};
-
-class spell_chess_action_melee : public SpellScriptLoader
-{
-    public:
-        spell_chess_action_melee() : SpellScriptLoader("spell_chess_action_melee") { }
-
-        class spell_chess_action_melee_SpellScript : public SpellScript
-        {
-            PrepareSpellScript(spell_chess_action_melee_SpellScript);
-
-            void HandleDummy(SpellEffIndex /*effIndex*/)
-            {
-                Unit* target = GetHitUnit();
-                if (!target)
-                    return;
-
-                if (!target->GetMotionMaster()->GetMotionSlot(MOTION_SLOT_ACTIVE))
-                    target->SetFacingTo(target->GetOrientation());
-
-                if (Creature* creature = target->ToCreature())
-                    target->CastSpell(target, creature->AI()->GetData(0), true);
-            }
-
-            void Register() override
-            {
-                OnEffectHitTarget += SpellEffectFn(spell_chess_action_melee_SpellScript::HandleDummy, EFFECT_0, SPELL_EFFECT_DUMMY);
-            }
-        };
-
-        SpellScript* GetSpellScript() const override
-        {
-            return new spell_chess_action_melee_SpellScript();
-        }
-};
-
-class spell_chess_face_square : public SpellScriptLoader
-{
-    public:
-        spell_chess_face_square() : SpellScriptLoader("spell_chess_face_square") { }
-
-        class spell_chess_face_square_SpellScript : public SpellScript
-        {
-            PrepareSpellScript(spell_chess_face_square_SpellScript);
-
-            void HandleDummy(SpellEffIndex /*effIndex*/)
-            {
-                Unit* caster = GetCaster();
-                Unit* target = GetHitUnit();
-                if (!caster || !target || caster->GetTypeId() != TYPEID_UNIT)
-                    return;
-
-                Creature* creature = target->ToCreature();
-                if (!creature)
-                    return;
-
-                if (Creature* square = ObjectAccessor::GetCreature(*creature, creature->AI()->GetGUID()))
-                {
-                    if (caster->GetExactDist2d(square) > 8.0f)
-                        return;
-
-                    if (caster->GetEntry() != (square->GetEntry() == NPC_SQUARE_WHITE ? NPC_SQUARE_BLACK : NPC_SQUARE_WHITE) &&
-                        caster->GetEntry() != (square->GetEntry() == NPC_SQUARE_WHITE ? NPC_SQUARE_OUTSIDE_BLACK : NPC_SQUARE_OUTSIDE_WHITE))
-                        return;
-
-                    creature->SetFacingTo(square->GetAngle(caster));
-                    creature->AI()->DoAction(0);
-                }
-            }
-
-            void Register() override
-            {
-                OnEffectHitTarget += SpellEffectFn(spell_chess_face_square_SpellScript::HandleDummy, EFFECT_0, SPELL_EFFECT_DUMMY);
-            }
-        };
-
-        SpellScript* GetSpellScript() const override
-        {
-            return new spell_chess_face_square_SpellScript();
         }
 };
 
@@ -1052,8 +969,5 @@ void AddSC_chess_event()
 {
     new npc_echo_of_medivh();
     new npc_chess_piece();
-    new spell_chess_move_to_square();
-    new spell_chess_action_melee();
-    new spell_chess_face_square();
     new spell_game_in_session();
 }

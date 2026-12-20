@@ -1,5 +1,5 @@
 /*
-* This file is part of the Legends of Azeroth Pandaria Project. See THANKS file for Copyright information
+* This file is part of the Pandaria 5.4.8 Project. See THANKS file for Copyright information
 *
 * This program is free software; you can redistribute it and/or modify it
 * under the terms of the GNU General Public License as published by the
@@ -34,7 +34,6 @@ EndContentData */
 
 #include "ScriptMgr.h"
 #include "ScriptedCreature.h"
-#include "GameObjectAI.h"
 #include "ScriptedGossip.h"
 #include "GridNotifiers.h"
 #include "GridNotifiersImpl.h"
@@ -165,13 +164,9 @@ public:
             }
         }
 
-        void SpellHit(WorldObject* caster, const SpellInfo* spell) override
+        void SpellHit(Unit* caster, const SpellInfo* spell) override
         {
-                Unit* unitCaster = caster ? caster->ToUnit() : nullptr;
-                if (!unitCaster)
-                    return;
-
-            if (spell->Id == SPELL_T_PHASE_MODULATOR && unitCaster->GetTypeId() == TYPEID_PLAYER)
+            if (spell->Id == SPELL_T_PHASE_MODULATOR && caster->GetTypeId() == TYPEID_PLAYER)
             {
                 const uint32 entry_list[4] = {ENTRY_PROTO, ENTRY_ADOLE, ENTRY_MATUR, ENTRY_NIHIL};
                 int cid = rand()%(4-1);
@@ -195,7 +190,7 @@ public:
                         me->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE);
                         IsNihil = true;
                     }else
-                        AttackStart(unitCaster);
+                        AttackStart(caster);
                 }
             }
         }
@@ -323,43 +318,26 @@ class npc_overseer_nuaar : public CreatureScript
 public:
     npc_overseer_nuaar() : CreatureScript("npc_overseer_nuaar") { }
 
-
-
-    
-        struct npc_overseer_nuaarAI : public ScriptedAI
+    bool OnGossipSelect(Player* player, Creature* creature, uint32 /*sender*/, uint32 action) override
+    {
+        player->PlayerTalkClass->ClearMenus();
+        if (action == GOSSIP_ACTION_INFO_DEF+1)
         {
-            npc_overseer_nuaarAI(Creature* creature) : ScriptedAI(creature) { }
-
-            bool OnGossipHello(Player* player) override
-            {
-
-            if (player->GetQuestStatus(10682) == QUEST_STATUS_INCOMPLETE)
-                player->ADD_GOSSIP_ITEM(GOSSIP_ICON_CHAT, GOSSIP_HELLO_ON, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF+1);
-
-            player->SEND_GOSSIP_MENU(10532, me->GetGUID());
-
-            return true;
-    
-            }
-        
-            bool OnGossipSelect(Player* player, uint32 sender, uint32 action) override
-            {
-
-                    player->PlayerTalkClass->ClearMenus();
-                    if (action == GOSSIP_ACTION_INFO_DEF+1)
-                    {
-                        player->SEND_GOSSIP_MENU(10533, me->GetGUID());
-                        player->AreaExploredOrEventHappens(10682);
-                    }
-                    return true;
-    
-            }
-};
-
-        CreatureAI* GetAI(Creature* creature) const override
-        {
-            return new npc_overseer_nuaarAI(creature);
+            player->SEND_GOSSIP_MENU(10533, creature->GetGUID());
+            player->AreaExploredOrEventHappens(10682);
         }
+        return true;
+    }
+
+    bool OnGossipHello(Player* player, Creature* creature) override
+    {
+        if (player->GetQuestStatus(10682) == QUEST_STATUS_INCOMPLETE)
+            player->ADD_GOSSIP_ITEM(GOSSIP_ICON_CHAT, GOSSIP_HELLO_ON, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF+1);
+
+        player->SEND_GOSSIP_MENU(10532, creature->GetGUID());
+
+        return true;
+    }
 };
 
 /*######
@@ -374,49 +352,32 @@ class npc_saikkal_the_elder : public CreatureScript
 public:
     npc_saikkal_the_elder() : CreatureScript("npc_saikkal_the_elder") { }
 
-
-
-    
-        struct npc_saikkal_the_elderAI : public ScriptedAI
+    bool OnGossipSelect(Player* player, Creature* creature, uint32 /*sender*/, uint32 action) override
+    {
+        player->PlayerTalkClass->ClearMenus();
+        switch (action)
         {
-            npc_saikkal_the_elderAI(Creature* creature) : ScriptedAI(creature) { }
-
-            bool OnGossipHello(Player* player) override
-            {
-
-            if (player->GetQuestStatus(10980) == QUEST_STATUS_INCOMPLETE)
-                player->ADD_GOSSIP_ITEM(GOSSIP_ICON_CHAT, GOSSIP_HELLO_STE, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF+1);
-
-            player->SEND_GOSSIP_MENU(10794, me->GetGUID());
-
-            return true;
-    
-            }
-        
-            bool OnGossipSelect(Player* player, uint32 sender, uint32 action) override
-            {
-
-                    player->PlayerTalkClass->ClearMenus();
-                    switch (action)
-                    {
-                        case GOSSIP_ACTION_INFO_DEF+1:
-                            player->ADD_GOSSIP_ITEM(GOSSIP_ICON_CHAT, GOSSIP_SELECT_STE, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF+2);
-                            player->SEND_GOSSIP_MENU(10795, me->GetGUID());
-                            break;
-                        case GOSSIP_ACTION_INFO_DEF+2:
-                            player->TalkedToCreature(me->GetEntry(), me->GetGUID());
-                            player->SEND_GOSSIP_MENU(10796, me->GetGUID());
-                            break;
-                    }
-                    return true;
-    
-            }
-};
-
-        CreatureAI* GetAI(Creature* creature) const override
-        {
-            return new npc_saikkal_the_elderAI(creature);
+            case GOSSIP_ACTION_INFO_DEF+1:
+                player->ADD_GOSSIP_ITEM(GOSSIP_ICON_CHAT, GOSSIP_SELECT_STE, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF+2);
+                player->SEND_GOSSIP_MENU(10795, creature->GetGUID());
+                break;
+            case GOSSIP_ACTION_INFO_DEF+2:
+                player->TalkedToCreature(creature->GetEntry(), creature->GetGUID());
+                player->SEND_GOSSIP_MENU(10796, creature->GetGUID());
+                break;
         }
+        return true;
+    }
+
+    bool OnGossipHello(Player* player, Creature* creature) override
+    {
+        if (player->GetQuestStatus(10980) == QUEST_STATUS_INCOMPLETE)
+            player->ADD_GOSSIP_ITEM(GOSSIP_ICON_CHAT, GOSSIP_HELLO_STE, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF+1);
+
+        player->SEND_GOSSIP_MENU(10794, creature->GetGUID());
+
+        return true;
+    }
 };
 
 /*######
@@ -428,56 +389,43 @@ class go_legion_obelisk : public GameObjectScript
 public:
     go_legion_obelisk() : GameObjectScript("go_legion_obelisk") { }
 
-    
-        struct go_legion_obeliskAI : public GameObjectAI
+    bool OnGossipHello(Player* player, GameObject* go) override
+    {
+        if (player->GetQuestStatus(10821) == QUEST_STATUS_INCOMPLETE)
         {
-            go_legion_obeliskAI(GameObject* go) : GameObjectAI(go) { }
-
-            bool OnGossipHello(Player* player, bool isUse) override
+            switch (go->GetEntry())
             {
-
-            if (player->GetQuestStatus(10821) == QUEST_STATUS_INCOMPLETE)
-            {
-                switch (me->GetEntry())
-                {
-                    case LEGION_OBELISK_ONE:
-                          obelisk_one = true;
-                         break;
-                    case LEGION_OBELISK_TWO:
-                          obelisk_two = true;
-                         break;
-                    case LEGION_OBELISK_THREE:
-                          obelisk_three = true;
-                         break;
-                    case LEGION_OBELISK_FOUR:
-                          obelisk_four = true;
-                         break;
-                    case LEGION_OBELISK_FIVE:
-                          obelisk_five = true;
-                         break;
-                }
-
-                if (obelisk_one == true && obelisk_two == true && obelisk_three == true && obelisk_four == true && obelisk_five == true)
-                {
-                    me->SummonCreature(19963, 2943.40f, 4778.20f, 284.49f, 0.94f, TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT, 120000ms);
-                    //reset global var
-                    obelisk_one = false;
-                    obelisk_two = false;
-                    obelisk_three = false;
-                    obelisk_four = false;
-                    obelisk_five = false;
-                }
+                case LEGION_OBELISK_ONE:
+                      obelisk_one = true;
+                     break;
+                case LEGION_OBELISK_TWO:
+                      obelisk_two = true;
+                     break;
+                case LEGION_OBELISK_THREE:
+                      obelisk_three = true;
+                     break;
+                case LEGION_OBELISK_FOUR:
+                      obelisk_four = true;
+                     break;
+                case LEGION_OBELISK_FIVE:
+                      obelisk_five = true;
+                     break;
             }
 
-            return true;
-    
+            if (obelisk_one == true && obelisk_two == true && obelisk_three == true && obelisk_four == true && obelisk_five == true)
+            {
+                go->SummonCreature(19963, 2943.40f, 4778.20f, 284.49f, 0.94f, TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT, 120000ms);
+                //reset global var
+                obelisk_one = false;
+                obelisk_two = false;
+                obelisk_three = false;
+                obelisk_four = false;
+                obelisk_five = false;
             }
-        };
-
-        GameObjectAI* GetAI(GameObject* go) const override
-        {
-            return new go_legion_obeliskAI(go);
         }
+
+        return true;
+    }
 };
 
 /*######
@@ -606,26 +554,13 @@ class go_thunderspike : public GameObjectScript
     public:
         go_thunderspike() : GameObjectScript("go_thunderspike") { }
 
-        
-        struct go_thunderspikeAI : public GameObjectAI
+        bool OnGossipHello(Player* player, GameObject* go) override
         {
-            go_thunderspikeAI(GameObject* go) : GameObjectAI(go) { }
+            if (player->GetQuestStatus(QUEST_THUNDERSPIKE) == QUEST_STATUS_INCOMPLETE && !go->FindNearestCreature(NPC_GOR_GRIMGUT, 25.0f, true))
+                if (Creature* gorGrimgut = go->SummonCreature(NPC_GOR_GRIMGUT, -2413.4f, 6914.48f, 25.01f, 3.67f, TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT, 300000ms))
+                    gorGrimgut->AI()->AttackStart(player);
 
-            bool OnGossipHello(Player* player, bool isUse) override
-            {
-
-                if (player->GetQuestStatus(QUEST_THUNDERSPIKE) == QUEST_STATUS_INCOMPLETE && !me->FindNearestCreature(NPC_GOR_GRIMGUT, 25.0f, true))
-                    if (Creature* gorGrimgut = me->SummonCreature(NPC_GOR_GRIMGUT, -2413.4f, 6914.48f, 25.01f, 3.67f, TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT, 300000ms))
-                        gorGrimgut->AI()->AttackStart(player);
-
-                return true;
-        
-            }
-        };
-
-        GameObjectAI* GetAI(GameObject* go) const override
-        {
-            return new go_thunderspikeAI(go);
+            return true;
         }
 };
 
@@ -1114,19 +1049,15 @@ class npc_simon_bunny : public CreatureScript
                 }
             }
 
-            void SpellHitTarget(WorldObject* target, const SpellInfo* spell) override
+            void SpellHitTarget(Unit* target, const SpellInfo* spell) override
             {
-                Unit* unitTarget = target ? target->ToUnit() : nullptr;
-                if (!unitTarget)
-                    return;
-
-                // Cast SPELL_BAD_PRESS_DAMAGE with scaled basepoints when the visual hits the unitTarget.
-                // Need Fix: When SPELL_BAD_PRESS_TRIGGER hits unitTarget it triggers spell SPELL_BAD_PRESS_DAMAGE by itself
+                // Cast SPELL_BAD_PRESS_DAMAGE with scaled basepoints when the visual hits the target.
+                // Need Fix: When SPELL_BAD_PRESS_TRIGGER hits target it triggers spell SPELL_BAD_PRESS_DAMAGE by itself
                 // so player gets damage equal to calculated damage  dbc basepoints for SPELL_BAD_PRESS_DAMAGE (~50)
                 if (spell->Id == SPELL_BAD_PRESS_TRIGGER)
                 {
-                    int32 bp = (int32)((float)(fails)*0.33f*unitTarget->GetMaxHealth());
-                    unitTarget->CastCustomSpell(unitTarget, SPELL_BAD_PRESS_DAMAGE, &bp, NULL, NULL, true);
+                    int32 bp = (int32)((float)(fails)*0.33f*target->GetMaxHealth());
+                    target->CastCustomSpell(target, SPELL_BAD_PRESS_DAMAGE, &bp, NULL, NULL, true);
                 }
             }
 
@@ -1161,27 +1092,14 @@ class go_simon_cluster : public GameObjectScript
     public:
         go_simon_cluster() : GameObjectScript("go_simon_cluster") { }
 
-        
-        struct go_simon_clusterAI : public GameObjectAI
+        bool OnGossipHello(Player* player, GameObject* go) override
         {
-            go_simon_clusterAI(GameObject* go) : GameObjectAI(go) { }
+            if (Creature* bunny = go->FindNearestCreature(NPC_SIMON_BUNNY, 12.0f, true))
+                bunny->AI()->SetData(go->GetEntry(), 0);
 
-            bool OnGossipHello(Player* player, bool isUse) override
-            {
-
-                if (Creature* bunny = me->FindNearestCreature(NPC_SIMON_BUNNY, 12.0f, true))
-                    bunny->AI()->SetData(me->GetEntry(), 0);
-
-                player->CastSpell(player, me->GetGOInfo()->goober.spellId, true);
-                me->AddUse();
-                return true;
-        
-            }
-        };
-
-        GameObjectAI* GetAI(GameObject* go) const override
-        {
-            return new go_simon_clusterAI(go);
+            player->CastSpell(player, go->GetGOInfo()->goober.spellId, true);
+            go->AddUse();
+            return true;
         }
 };
 
@@ -1200,44 +1118,27 @@ class go_apexis_relic : public GameObjectScript
     public:
         go_apexis_relic() : GameObjectScript("go_apexis_relic") { }
 
-        
-
-    
-        struct go_apexis_relicAI : public GameObjectAI
+        bool OnGossipHello(Player* player, GameObject* go) override
         {
-            go_apexis_relicAI(GameObject* go) : GameObjectAI(go) { }
+            player->PrepareGossipMenu(go, go->GetGOInfo()->questgiver.gossipID);
+            player->SendPreparedGossip(go);
+            return true;
+        }
 
-            bool OnGossipHello(Player* player, bool isUse) override
-            {
-
-                player->PrepareGossipMenu(me, me->GetGOInfo()->questgiver.gossipID);
-                player->SendPreparedGossip(me);
-                return true;
-        
-            }
-        
-            bool OnGossipSelect(Player* player, uint32 sender, uint32 action) override
-            {
-
-                        player->CLOSE_GOSSIP_MENU();
-
-                        bool large = (me->GetEntry() == GO_APEXIS_MONUMENT);
-                        if (player->HasItemCount(ITEM_APEXIS_SHARD, large ? 35 : 1))
-                        {
-                            player->CastSpell(player, large ? SPELL_TAKE_REAGENTS_GROUP : SPELL_TAKE_REAGENTS_SOLO, false);
-
-                            if (Creature* bunny = player->SummonCreature(NPC_SIMON_BUNNY, me->GetPositionX(), me->GetPositionY(), me->GetPositionZ()))
-                                bunny->AI()->SetGUID(player->GetGUID(), large);
-                        }
-
-                        return true;
-        
-            }
-};
-
-        GameObjectAI* GetAI(GameObject* go) const override
+        bool OnGossipSelect(Player* player, GameObject* go, uint32 /*sender*/, uint32 /*action*/) override
         {
-            return new go_apexis_relicAI(go);
+            player->CLOSE_GOSSIP_MENU();
+
+            bool large = (go->GetEntry() == GO_APEXIS_MONUMENT);
+            if (player->HasItemCount(ITEM_APEXIS_SHARD, large ? 35 : 1))
+            {
+                player->CastSpell(player, large ? SPELL_TAKE_REAGENTS_GROUP : SPELL_TAKE_REAGENTS_SOLO, false);
+
+                if (Creature* bunny = player->SummonCreature(NPC_SIMON_BUNNY, go->GetPositionX(), go->GetPositionY(), go->GetPositionZ()))
+                    bunny->AI()->SetGUID(player->GetGUID(), large);
+            }
+
+            return true;
         }
 };
 

@@ -1,5 +1,5 @@
 /*
-* This file is part of the Legends of Azeroth Pandaria Project. See THANKS file for Copyright information
+* This file is part of the Pandaria 5.4.8 Project. See THANKS file for Copyright information
 *
 * This program is free software; you can redistribute it and/or modify it
 * under the terms of the GNU General Public License as published by the
@@ -23,7 +23,6 @@ SDCategory: Black Temple
 EndScriptData */
 
 #include "ScriptPCH.h"
-#include "GameObjectAI.h"
 #include "black_temple.h"
 
 enum Yells
@@ -108,7 +107,7 @@ class boss_najentus : public CreatureScript
                 Talk(SAY_DEATH);
             }
 
-            void SpellHit(WorldObject* /*caster*/, const SpellInfo* spell) override
+            void SpellHit(Unit* /*caster*/, const SpellInfo* spell) override
             {
                 if (spell->Id == SPELL_HURL_SPINE && me->HasAura(SPELL_TIDAL_SHIELD))
                 {
@@ -226,27 +225,16 @@ class go_najentus_spine : public GameObjectScript
     public:
         go_najentus_spine() : GameObjectScript("go_najentus_spine") { }
 
-        struct go_najentus_spineAI : public GameObjectAI
+        bool OnGossipHello(Player* player, GameObject* go) override
         {
-            go_najentus_spineAI(GameObject* go) : GameObjectAI(go) { }
-
-        bool OnGossipHello(Player* player, bool /*isUse*/) override
-        {
-            if (InstanceScript* instance = me->GetInstanceScript())
-                if (Creature* Najentus = Unit::GetCreature(*me, instance->GetGuidData(DATA_HIGH_WARLORD_NAJENTUS)))
+            if (InstanceScript* instance = go->GetInstanceScript())
+                if (Creature* Najentus = Unit::GetCreature(*go, instance->GetGuidData(DATA_HIGH_WARLORD_NAJENTUS)))
                     if (CAST_AI(boss_najentus::boss_najentusAI, Najentus->AI())->RemoveImpalingSpine())
                     {
                         player->CastSpell(player, SPELL_CREATE_NAJENTUS_SPINE, true);
-                        me->Delete();
+                        go->Delete();
                     }
             return true;
-        }
-
-        };
-
-        GameObjectAI* GetAI(GameObject* go) const override
-        {
-            return new go_najentus_spineAI(go);
         }
 };
 

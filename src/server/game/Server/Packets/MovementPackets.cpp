@@ -26,7 +26,7 @@ bool WorldPackets::Movement::ReadMovementInfo(WorldPacket& data, MovementInfo& m
     MovementStatusElements const* sequence = GetMovementStatusElementsSequence(data.GetOpcode());
     if (!sequence)
     {
-        TC_LOG_ERROR("network", "ReadMovementInfo: No movement sequence found for opcode {}", GetOpcodeNameForLogging(static_cast<OpcodeClient>(data.GetOpcode())).c_str());
+        TC_LOG_ERROR("network", "ReadMovementInfo: No movement sequence found for opcode %s", GetOpcodeNameForLogging(static_cast<OpcodeClient>(data.GetOpcode())).c_str());
         return false;
     }
 
@@ -299,7 +299,7 @@ void WorldPackets::Movement::MoveTeleportAck::Read()
     _worldPacket.ReadByteSeq(MoverGUID[3]);
 }
 
-void WorldPackets::Movement::SetActiveMover::Read()
+void WorldPackets::Movement::MoveSetActiveMover::Read()
 {
     _worldPacket.ReadBit();
 
@@ -324,7 +324,7 @@ void WorldPackets::Movement::SetActiveMover::Read()
 
 void WorldPackets::Movement::MoveKnockBackAck::Read()
 {
-    WorldPackets::Movement::ReadMovementInfo(_worldPacket, Ack);
+    WorldPackets::Movement::ReadMovementInfo(_worldPacket, Status);
 }
 
 void WorldPackets::Movement::MoveHoverAck::Read()
@@ -341,31 +341,31 @@ void WorldPackets::Movement::MoveSetCollisionHeightAck::Read()
 {
     static MovementStatusElements const heightElements[] = { MSEExtraFloat, MSEExtra2Bits };
     ::Movement::ExtraMovementStatusElement extras(heightElements);
-    WorldPackets::Movement::ReadMovementInfo(_worldPacket, Data, &extras);
+    WorldPackets::Movement::ReadMovementInfo(_worldPacket, Status, &extras);
     Height = extras.Data.floatData;
     Reason = extras.Data.extra2BitsData;
 }
 
-void WorldPackets::Movement::MoveApplyMovementForceAck::Read()
+void WorldPackets::Movement::MovementForceAck::Read()
 {
     if (_worldPacket.GetOpcode() == CMSG_MOVE_APPLY_MOVEMENT_FORCE_ACK)
     {
         static MovementStatusElements const unkElements[] = { MSEExtraFloat, MSEExtraInt32, MSEExtraFloat };
         ::Movement::ExtraMovementStatusElement extras(unkElements);
-        WorldPackets::Movement::ReadMovementInfo(_worldPacket, Ack, &extras);
+        WorldPackets::Movement::ReadMovementInfo(_worldPacket, Status, &extras);
         Speed = extras.Data.floatData;
         UnkInt = extras.Data.extraInt32Data;
         DirectionX = extras.Data.floatData2;
     }
     else
-        WorldPackets::Movement::ReadMovementInfo(_worldPacket, Ack);
+        WorldPackets::Movement::ReadMovementInfo(_worldPacket, Status);
 }
 
-void WorldPackets::Movement::MovementSpeedAck::Read()
+void WorldPackets::Movement::MoveSpeedChangeAck::Read()
 {
     static MovementStatusElements const speedElement = MSEExtraFloat;
     ::Movement::ExtraMovementStatusElement extras(&speedElement);
-    WorldPackets::Movement::ReadMovementInfo(_worldPacket, Ack, &extras);
+    WorldPackets::Movement::ReadMovementInfo(_worldPacket, Status, &extras);
     Speed = extras.Data.floatData;
 }
 
@@ -393,33 +393,5 @@ void WorldPackets::Movement::SummonResponse::Read()
     _worldPacket.ReadByteSeq(SummonerGUID[4]);
     _worldPacket.ReadByteSeq(SummonerGUID[2]);
     _worldPacket.ReadByteSeq(SummonerGUID[7]);
-}
-
-void WorldPackets::Movement::MoveTimeSkipped::Read()
-{
-    _worldPacket >> Time;
-
-    MoverGUID[5] = _worldPacket.ReadBit();
-    MoverGUID[0] = _worldPacket.ReadBit();
-    MoverGUID[7] = _worldPacket.ReadBit();
-    MoverGUID[4] = _worldPacket.ReadBit();
-    MoverGUID[1] = _worldPacket.ReadBit();
-    MoverGUID[2] = _worldPacket.ReadBit();
-    MoverGUID[6] = _worldPacket.ReadBit();
-    MoverGUID[3] = _worldPacket.ReadBit();
-
-    _worldPacket.ReadByteSeq(MoverGUID[7]);
-    _worldPacket.ReadByteSeq(MoverGUID[2]);
-    _worldPacket.ReadByteSeq(MoverGUID[0]);
-    _worldPacket.ReadByteSeq(MoverGUID[6]);
-    _worldPacket.ReadByteSeq(MoverGUID[1]);
-    _worldPacket.ReadByteSeq(MoverGUID[5]);
-    _worldPacket.ReadByteSeq(MoverGUID[3]);
-    _worldPacket.ReadByteSeq(MoverGUID[4]);
-}
-
-void WorldPackets::Movement::MoveSetCanFlyAck::Read()
-{
-    WorldPackets::Movement::ReadMovementInfo(_worldPacket, Status);
 }
 

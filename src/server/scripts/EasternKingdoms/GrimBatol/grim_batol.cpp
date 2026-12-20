@@ -1847,7 +1847,7 @@ class npc_battered_red_drake : public CreatureScript
             void OnSpellClick(Unit* clicker, bool& /*result*/) override
             {
                 if (InstanceScript* instance = me->GetInstanceScript())
-                    if (instance->GetData(DATA_FORGEMASTER_THRONGUS) != DONE)
+                    if (instance->GetBossState(DATA_FORGEMASTER_THRONGUS) != DONE)
                         return;
 
                 if (me->GetEntry() == 42571)

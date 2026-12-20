@@ -17,6 +17,7 @@
 
 #include "ScriptMgr.h"
 #include "ScriptedCreature.h"
+#include "CreatureTextMgr.h"
 #include "MoveSplineInit.h"
 #include "GameObjectAI.h"
 #include "temple_of_the_jade_serpent.h"
@@ -329,6 +330,26 @@ class boss_yu_lon_tjs : public CreatureScript
 
                 if (instance)
                     instance->SendEncounterUnit(ENCOUNTER_FRAME_ENGAGE, me);
+            }
+
+            // #1013: Yu'lon is Liu's phase-3 summon at 30% hp (InitializeAI). Evading on his own healed him to 100% while Liu stayed
+            // up, so his fake death (Cleansing Breath, Liu becomes selectable) never came. An evade before that is a wipe of the
+            // encounter: reset it through Liu, whose EnterEvadeMode despawns her summons (him included) and fails the boss state.
+            void EnterEvadeMode(EvadeReason why = EVADE_REASON_OTHER) override
+            {
+                if (leaveEvent)
+                    return;
+
+                if (Creature* liu = instance ? Unit::GetCreature(*me, instance->GetGuidData(DATA_LIU)) : nullptr)
+                {
+                    if (liu->IsAlive() && liu->IsAIEnabled)
+                    {
+                        liu->AI()->EnterEvadeMode(why);
+                        return;
+                    }
+                }
+
+                ScriptedAI::EnterEvadeMode(why);
             }
 
             void DamageTaken(Unit* attacker, uint32& damage) override
@@ -757,7 +778,9 @@ class npc_lie_flameheart_trash_base_ai : public CreatureScript
                 if (!talked)
                 {
                     talked = true;
-                    Talk(TALK_MOVE_AWAY);
+                    // #1010: Serpent Warrior 62171 (the only user) has no creature_text here or in the reference 5.4.8 world DB
+                    if (sCreatureTextMgr->TextExist(me->GetEntry(), TALK_MOVE_AWAY))
+                        Talk(TALK_MOVE_AWAY);
                     me->SetReactState(REACT_PASSIVE);
                     Movement::MoveSplineInit init(me);
                     for (uint8 i = 0; i < 2; ++i)
@@ -809,7 +832,9 @@ class spell_liu_flameheart_cleansing_breath : public SpellScriptLoader
                 if (!target)
                     return;
 
-                if (target->IsAIEnabled)
+                // only the targets that have a death line (group 9); others (Serpent Warrior 62171, Liu 56732) logged
+                // "Could not find Text/TextGroup ... Ignoring" for every breath
+                if (target->IsAIEnabled && sCreatureTextMgr->TextExist(target->GetEntry(), TALK_DEATH))
                     target->AI()->Talk(TALK_DEATH);
 
                 if (Player* originalCaster = target->GetLootRecipient())
@@ -838,16 +863,30 @@ class spell_yu_lon_tjs_jade_fire : public SpellScriptLoader
         {
             PrepareSpellScript(spell_yu_lon_tjs_jade_fire_SpellScript);
 
+            // #689: Wowhead MoP 107045 "Fires a missile towards a random target", Wowpedia "Liu Flameheart" (Jade Fire:
+            // "Yu'lon breathes a ball of flames at a random player, creating a pool of Jade Fire at their location"), both
+            // read 2026-10-12. The DBC dummy hits every enemy in 50000 yd (radius 28), so keep one random player.
+            void FilterTargets(std::list<WorldObject*>& targets)
+            {
+                targets.remove_if([](WorldObject* target) { return target->GetTypeId() != TYPEID_PLAYER; });
+                if (targets.size() > 1)
+                    Trinity::Containers::RandomResizeList(targets, 1);
+            }
+
             void HandleScript(SpellEffIndex effIndex)
             {
                 if (!GetCaster() || !GetHitUnit())
                     return;
 
-                GetCaster()->CastSpell(GetHitUnit(), SPELL_JADE_FIRE_MISSLE, false);
+                // #689: cast from inside 107045's own effect (0.5 s cast, still the current generic spell), so a
+                // non-triggered cast failed SPELL_FAILED_SPELL_IN_PROGRESS (Spell.cpp:3463-3466) and the missile
+                // 107098 -> Jade Fire Summon 107103 -> pool 56893 (107108 -> 107110) never came: the breath was cosmetic.
+                GetCaster()->CastSpell(GetHitUnit(), SPELL_JADE_FIRE_MISSLE, true);
             }
 
             void Register() override
             {
+                OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_yu_lon_tjs_jade_fire_SpellScript::FilterTargets, EFFECT_0, TARGET_UNIT_SRC_AREA_ENEMY);
                 OnEffectHitTarget += SpellEffectFn(spell_yu_lon_tjs_jade_fire_SpellScript::HandleScript, EFFECT_0, SPELL_EFFECT_DUMMY);
             }
         };

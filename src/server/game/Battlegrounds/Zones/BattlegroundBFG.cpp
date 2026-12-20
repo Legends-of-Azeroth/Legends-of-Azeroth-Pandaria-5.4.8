@@ -354,7 +354,7 @@ void BattlegroundBFG::SendNodeUpdate(uint8 node)
 void BattlegroundBFG::NodeOccupied(uint8 node, Team team)
 {
     if (!AddSpiritGuide(node, BG_BFG_SpiritGuidePos[node][0], BG_BFG_SpiritGuidePos[node][1], BG_BFG_SpiritGuidePos[node][2], BG_BFG_SpiritGuidePos[node][3], team))
-        TC_LOG_ERROR("bg.battleground", "Failed to spawn spirit guide! point: {}, team: {}, ", node, team);
+        TC_LOG_ERROR("bg.battleground", "Failed to spawn spirit guide! point: %u, team: %u, ", node, team);
 
     uint8 capturedNodes = 0;
     for (uint8 i = 0; i < BG_BFG_DYNAMIC_NODES_COUNT; ++i)
@@ -366,7 +366,8 @@ void BattlegroundBFG::NodeOccupied(uint8 node, Team team)
     if (node >= BG_BFG_DYNAMIC_NODES_COUNT) // only dynamic nodes, no start points
         return;
 
-    Creature* trigger = GetBGCreature(node + 5); // 0-5 spirit guides
+    // probe the map directly: the trigger slot is empty until the node is first taken (AC BattlegroundAB.cpp NodeOccupied)
+    Creature* trigger = GetBgMap()->GetCreature(BgCreatures[node + 5]); // 0-4 spirit guides
 
     if (!trigger)
         trigger = AddCreature(WORLD_TRIGGER, node + 5, team, BG_BFG_NodePositions[node][0], BG_BFG_NodePositions[node][1], BG_BFG_NodePositions[node][2], BG_BFG_NodePositions[node][3]);

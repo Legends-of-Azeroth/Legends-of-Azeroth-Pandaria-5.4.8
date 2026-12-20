@@ -120,13 +120,13 @@ void ScriptMgr::Initialize()
 #ifdef SCRIPTS
     for (std::string const& scriptName : UnusedScriptNames)
     {
-        TC_LOG_ERROR("sql.sql", "ScriptName '{}' exists in database, but no core script found!", scriptName.c_str());
+        TC_LOG_ERROR("sql.sql", "ScriptName '%s' exists in database, but no core script found!", scriptName.c_str());
     }
 #endif
 
     UnloadUnusedScripts();
 
-    TC_LOG_INFO("server.loading", ">> Loaded {} C++ scripts in {} ms", GetScriptCount(), GetMSTimeDiffToNow(oldMSTime));
+    TC_LOG_INFO("server.loading", ">> Loaded %u C++ scripts in %u ms", GetScriptCount(), GetMSTimeDiffToNow(oldMSTime));
     /* Eluna [Lua Engine] */
 //#ifdef ELUNA
 //    StartEluna(false);
@@ -607,6 +607,19 @@ InstanceScript* ScriptMgr::CreateInstanceData(InstanceMap* map)
     return tmpscript->GetInstanceScript(map);
 }
 
+bool ScriptMgr::OnDummyEffect(Unit* caster, uint32 spellId, SpellEffIndex effIndex, Item* target)
+{
+    ASSERT(caster);
+    ASSERT(target);
+#ifdef ELUNA
+    if (sHookMgr->OnDummyEffect(caster, spellId, effIndex, target))
+        return true;
+#endif
+
+    GET_SCRIPT_RET(ItemScript, target->GetScriptId(), tmpscript, false);
+    return tmpscript->OnDummyEffect(caster, spellId, effIndex, target);
+}
+
 bool ScriptMgr::OnQuestAccept(Player* player, Item* item, Quest const* quest)
 {
     ASSERT(player);
@@ -661,6 +674,19 @@ bool ScriptMgr::OnItemExpire(Player* player, ItemTemplate const* proto)
 //
 //}
 
+bool ScriptMgr::OnDummyEffect(Unit* caster, uint32 spellId, SpellEffIndex effIndex, Creature* target)
+{
+    ASSERT(caster);
+    ASSERT(target);
+#ifdef ELUNA
+    if (sHookMgr->OnDummyEffect(caster, spellId, effIndex, target))
+        return true;
+#endif
+
+    GET_SCRIPT_RET(CreatureScript, target->GetScriptId(), tmpscript, false);
+    return tmpscript->OnDummyEffect(caster, spellId, effIndex, target);
+}
+
 bool ScriptMgr::OnItemPickup(Player* player, Item* item, ItemPickupSourceType sourceType, uint32 sourceId)
 {
     ASSERT(player);
@@ -711,6 +737,135 @@ void ScriptMgr::OnGossipSelectCode(Player* player, uint32 menu_id, uint32 sender
     FOREACH_SCRIPT(PlayerScript)->OnGossipSelectCode(player, menu_id, sender, action, code);
 }
 
+bool ScriptMgr::OnGossipHello(Player* player, Creature* creature)
+{
+    ASSERT(player);
+    ASSERT(creature);
+#ifdef ELUNA
+    if (sHookMgr->OnGossipHello(player, creature))
+        return true;
+#endif
+
+    GET_SCRIPT_RET(CreatureScript, creature->GetScriptId(), tmpscript, false);
+    player->PlayerTalkClass->ClearMenus();
+    return tmpscript->OnGossipHello(player, creature);
+}
+
+bool ScriptMgr::OnGossipSelect(Player* player, Creature* creature, uint32 sender, uint32 action)
+{
+    ASSERT(player);
+    ASSERT(creature);
+#ifdef ELUNA
+    if (sHookMgr->OnGossipSelect(player, creature, sender, action))
+        return true;
+#endif
+
+    GET_SCRIPT_RET(CreatureScript, creature->GetScriptId(), tmpscript, false);
+    return tmpscript->OnGossipSelect(player, creature, sender, action);
+}
+
+bool ScriptMgr::OnGossipSelectCode(Player* player, Creature* creature, uint32 sender, uint32 action, const char* code)
+{
+    ASSERT(player);
+    ASSERT(creature);
+    ASSERT(code);
+#ifdef ELUNA
+    if (sHookMgr->OnGossipSelectCode(player, creature, sender, action, code))
+        return true;
+#endif
+
+    GET_SCRIPT_RET(CreatureScript, creature->GetScriptId(), tmpscript, false);
+    return tmpscript->OnGossipSelectCode(player, creature, sender, action, code);
+}
+
+bool ScriptMgr::OnQuestAccept(Player* player, Creature* creature, Quest const* quest)
+{
+    ASSERT(player);
+    ASSERT(creature);
+    ASSERT(quest);
+#ifdef ELUNA
+    if (sHookMgr->OnQuestAccept(player, creature, quest))
+    {
+        player->PlayerTalkClass->ClearMenus();
+        return true;
+    }
+#endif
+
+    GET_SCRIPT_RET(CreatureScript, creature->GetScriptId(), tmpscript, false);
+    player->PlayerTalkClass->ClearMenus();
+    return tmpscript->OnQuestAccept(player, creature, quest);
+}
+
+bool ScriptMgr::OnQuestSelect(Player* player, Creature* creature, Quest const* quest)
+{
+    ASSERT(player);
+    ASSERT(creature);
+    ASSERT(quest);
+#ifdef ELUNA
+    if (sHookMgr->OnQuestSelect(player, creature, quest))
+    {
+        player->PlayerTalkClass->ClearMenus();
+        return true;
+    }
+#endif
+
+    GET_SCRIPT_RET(CreatureScript, creature->GetScriptId(), tmpscript, false);
+    player->PlayerTalkClass->ClearMenus();
+    return tmpscript->OnQuestSelect(player, creature, quest);
+}
+
+bool ScriptMgr::OnQuestComplete(Player* player, Creature* creature, Quest const* quest)
+{
+    ASSERT(player);
+    ASSERT(creature);
+    ASSERT(quest);
+#ifdef ELUNA
+    if (sHookMgr->OnQuestComplete(player, creature, quest))
+    {
+        player->PlayerTalkClass->ClearMenus();
+        return true;
+    }
+#endif
+
+    GET_SCRIPT_RET(CreatureScript, creature->GetScriptId(), tmpscript, false);
+    player->PlayerTalkClass->ClearMenus();
+    return tmpscript->OnQuestComplete(player, creature, quest);
+}
+
+bool ScriptMgr::OnQuestReward(Player* player, Creature* creature, Quest const* quest, uint32 opt)
+{
+    ASSERT(player);
+    ASSERT(creature);
+    ASSERT(quest);
+#ifdef ELUNA
+    if (sHookMgr->OnQuestReward(player, creature, quest))
+    {
+        player->PlayerTalkClass->ClearMenus();
+        return true;
+    }
+#endif
+
+    GET_SCRIPT_RET(CreatureScript, creature->GetScriptId(), tmpscript, false);
+    player->PlayerTalkClass->ClearMenus();
+    return tmpscript->OnQuestReward(player, creature, quest, opt);
+}
+
+Optional<QuestGiverStatus> ScriptMgr::GetDialogStatus(Player* player, Creature* creature)
+{
+    ASSERT(player);
+    ASSERT(creature);
+#ifdef ELUNA
+    if (Optional<QuestGiverStatus> status = sHookMgr->GetDialogStatus(player, creature))
+    {
+        player->PlayerTalkClass->ClearMenus();
+        return *status;
+    }
+#endif
+
+    GET_SCRIPT_RET(CreatureScript, creature->GetScriptId(), tmpscript, std::nullopt);
+    player->PlayerTalkClass->ClearMenus();
+    return tmpscript->GetDialogStatus(player, creature);
+}
 
 CreatureAI* ScriptMgr::GetCreatureAI(Creature* creature)
 {
@@ -743,12 +898,167 @@ GameObjectAI* ScriptMgr::GetGameObjectAI(GameObject* gameobject)
     return tmpscript->GetAI(gameobject);
 }
 
+bool ScriptMgr::OnGossipHello(Player* player, GameObject* go)
+{
+    ASSERT(player);
+    ASSERT(go);
+#ifdef ELUNA
+    if (sHookMgr->OnGossipHello(player, go))
+        return true;
+#endif
+
+    GET_SCRIPT_RET(GameObjectScript, go->GetScriptId(), tmpscript, false);
+    player->PlayerTalkClass->ClearMenus();
+    return tmpscript->OnGossipHello(player, go);
+}
+
+bool ScriptMgr::OnReportUse(Player* player, GameObject* go)
+{
+    ASSERT(player);
+    ASSERT(go);
+    //#ifdef ELUNA
+    //    if (sHookMgr->OnReportUse(player, go))
+    //        return true;
+    //#endif
+    GET_SCRIPT_RET(GameObjectScript, go->GetScriptId(), tmpscript, false);
+    player->PlayerTalkClass->ClearMenus();
+    return tmpscript->OnReportUse(player, go);
+}
+
+bool ScriptMgr::OnGossipSelect(Player* player, GameObject* go, uint32 sender, uint32 action)
+{
+    ASSERT(player);
+    ASSERT(go);
+#ifdef ELUNA
+    if (sHookMgr->OnGossipSelect(player, go, sender, action))
+        return true;
+#endif
+
+    GET_SCRIPT_RET(GameObjectScript, go->GetScriptId(), tmpscript, false);
+    return tmpscript->OnGossipSelect(player, go, sender, action);
+}
+
+bool ScriptMgr::OnGossipSelectCode(Player* player, GameObject* go, uint32 sender, uint32 action, const char* code)
+{
+    ASSERT(player);
+    ASSERT(go);
+    ASSERT(code);
+#ifdef ELUNA
+    if (sHookMgr->OnGossipSelectCode(player, go, sender, action, code))
+        return true;
+#endif
+
+    GET_SCRIPT_RET(GameObjectScript, go->GetScriptId(), tmpscript, false);
+    return tmpscript->OnGossipSelectCode(player, go, sender, action, code);
+}
+
+bool ScriptMgr::OnQuestAccept(Player* player, GameObject* go, Quest const* quest)
+{
+    ASSERT(player);
+    ASSERT(go);
+    ASSERT(quest);
+#ifdef ELUNA
+    if (sHookMgr->OnQuestAccept(player, go, quest))
+        return true;
+#endif
+
+    GET_SCRIPT_RET(GameObjectScript, go->GetScriptId(), tmpscript, false);
+    player->PlayerTalkClass->ClearMenus();
+    return tmpscript->OnQuestAccept(player, go, quest);
+}
+
+bool ScriptMgr::OnQuestReward(Player* player, GameObject* go, Quest const* quest, uint32 opt)
+{
+    ASSERT(player);
+    ASSERT(go);
+    ASSERT(quest);
+#ifdef ELUNA
+    if (sHookMgr->OnQuestReward(player, go, quest))
+        return true;
+#endif
+
+    GET_SCRIPT_RET(GameObjectScript, go->GetScriptId(), tmpscript, false);
+    player->PlayerTalkClass->ClearMenus();
+    return tmpscript->OnQuestReward(player, go, quest, opt);
+}
+
+Optional<QuestGiverStatus> ScriptMgr::GetDialogStatus(Player* player, GameObject* go)
+{
+    ASSERT(player);
+    ASSERT(go);
+#ifdef ELUNA
+    if (Optional<QuestGiverStatus> status = sHookMgr->GetDialogStatus(player, go))
+    {
+        player->PlayerTalkClass->ClearMenus();
+        return *status;
+    }
+#endif
+
+    GET_SCRIPT_RET(GameObjectScript, go->GetScriptId(), tmpscript, std::nullopt);
+    player->PlayerTalkClass->ClearMenus();
+    return tmpscript->GetDialogStatus(player, go);
+}
+
+void ScriptMgr::OnGameObjectDestroyed(GameObject* go, Player* player)
+{
+    ASSERT(go);
+#ifdef ELUNA
+    sHookMgr->OnDestroyed(go, player);
+#endif
+
+    GET_SCRIPT(GameObjectScript, go->GetScriptId(), tmpscript);
+    tmpscript->OnDestroyed(go, player);
+}
+
+void ScriptMgr::OnGameObjectDamaged(GameObject* go, Player* player)
+{
+    ASSERT(go);
+#ifdef ELUNA
+    sHookMgr->OnDamaged(go, player);
+#endif
+
+    GET_SCRIPT(GameObjectScript, go->GetScriptId(), tmpscript);
+    tmpscript->OnDamaged(go, player);
+}
+
+void ScriptMgr::OnGameObjectLootStateChanged(GameObject* go, uint32 state, Unit* unit)
+{
+    ASSERT(go);
+#ifdef ELUNA
+    sHookMgr->OnGameObjectStateChanged(go, state);
+#endif
+
+    GET_SCRIPT(GameObjectScript, go->GetScriptId(), tmpscript);
+    tmpscript->OnLootStateChanged(go, state, unit);
+}
+
+void ScriptMgr::OnGameObjectStateChanged(GameObject* go, uint32 state)
+{
+    ASSERT(go);
+
+    GET_SCRIPT(GameObjectScript, go->GetScriptId(), tmpscript);
+    tmpscript->OnGameObjectStateChanged(go, state);
+}
+
 void ScriptMgr::OnGameObjectUpdate(GameObject* go, uint32 diff)
 {
     ASSERT(go);
 
     GET_SCRIPT(GameObjectScript, go->GetScriptId(), tmpscript);
     tmpscript->OnUpdate(go, diff);
+}
+
+bool ScriptMgr::OnDummyEffect(Unit* caster, uint32 spellId, SpellEffIndex effIndex, GameObject* target)
+{
+    ASSERT(caster);
+    ASSERT(target);
+
+#ifdef ELUNA
+    if (sHookMgr->OnDummyEffect(caster, spellId, effIndex, target))
+        return true;
+#endif
+    GET_SCRIPT_RET(GameObjectScript, target->GetScriptId(), tmpscript, false);
+    return tmpscript->OnDummyEffect(caster, spellId, effIndex, target);
 }
 
 bool ScriptMgr::OnAreaTrigger(Player* player, AreaTriggerEntry const* trigger, bool entered)
@@ -783,10 +1093,12 @@ Battleground* ScriptMgr::CreateBattleground(BattlegroundTypeId /*typeId*/)
     return NULL;
 }
 
-OutdoorPvP* ScriptMgr::CreateOutdoorPvP(uint32 scriptId, Map* map)
+OutdoorPvP* ScriptMgr::CreateOutdoorPvP(OutdoorPvPData const* data)
 {
-    GET_SCRIPT_RET(OutdoorPvPScript, scriptId, tmpscript, NULL);
-    return tmpscript->GetOutdoorPvP(map);
+    ASSERT(data);
+
+    GET_SCRIPT_RET(OutdoorPvPScript, data->ScriptId, tmpscript, NULL);
+    return tmpscript->GetOutdoorPvP();
 }
 
 std::vector<ChatCommand> ScriptMgr::GetChatCommands()
@@ -1114,60 +1426,12 @@ void ScriptMgr::OnPlayerTalentsReset(Player* player, bool noCost)
     FOREACH_SCRIPT(PlayerScript)->OnTalentsReset(player, noCost);
 }
 
-bool ScriptMgr::OnItemRemove(Player* player, Item* item)
-{
-    ASSERT(player);
-    ASSERT(item);
-    GET_SCRIPT_RET(ItemScript, item->GetScriptId(), tmpscript, false);
-    return tmpscript->OnRemove(player, item);
-}
-
-bool ScriptMgr::OnCastItemCombatSpell(Player* player, Unit* victim, SpellInfo const* spellInfo, Item* item)
-{
-    ASSERT(player);
-    ASSERT(victim);
-    ASSERT(spellInfo);
-    ASSERT(item);
-    GET_SCRIPT_RET(ItemScript, item->GetScriptId(), tmpscript, false);
-    return tmpscript->OnCastItemCombatSpell(player, victim, spellInfo, item);
-}
-
 void ScriptMgr::OnPlayerMoneyChanged(Player* player, int64& amount)
 {
 #ifdef ELUNA
     sHookMgr->OnMoneyChanged(player, amount);
 #endif
     FOREACH_SCRIPT(PlayerScript)->OnMoneyChanged(player, amount);
-}
-
-void ScriptMgr::OnPlayerMoneyLimit(Player* player, int32 amount)
-{
-    FOREACH_SCRIPT(PlayerScript)->OnMoneyLimit(player, amount);
-}
-
-void ScriptMgr::OnPlayerFailedDelete(ObjectGuid guid, uint32 accountId)
-{
-    FOREACH_SCRIPT(PlayerScript)->OnFailedDelete(guid, accountId);
-}
-
-void ScriptMgr::OnQuestObjectiveProgress(Player* player, Quest const* quest, uint32 objectiveIndex, uint16 progress)
-{
-    FOREACH_SCRIPT(PlayerScript)->OnQuestObjectiveProgress(player, quest, objectiveIndex, progress);
-}
-
-void ScriptMgr::OnQuestStatusChange(Player* player, uint32 questId)
-{
-    FOREACH_SCRIPT(PlayerScript)->OnQuestStatusChange(player, questId);
-}
-
-void ScriptMgr::OnPlayerRepop(Player* player)
-{
-    FOREACH_SCRIPT(PlayerScript)->OnPlayerRepop(player);
-}
-
-void ScriptMgr::OnMovieComplete(Player* player, uint32 movieId)
-{
-    FOREACH_SCRIPT(PlayerScript)->OnMovieComplete(player, movieId);
 }
 
 void ScriptMgr::OnGivePlayerXP(Player* player, uint32& amount, Unit* victim)
@@ -1178,7 +1442,7 @@ void ScriptMgr::OnGivePlayerXP(Player* player, uint32& amount, Unit* victim)
     FOREACH_SCRIPT(PlayerScript)->OnGiveXP(player, amount, victim);
 }
 
-void ScriptMgr::OnPlayerReputationChange(Player* player, uint32 factionID, int32& standing, bool incremental)
+void ScriptMgr::OnPlayerReputationChange(Player* player, uint32 factionID, float& standing, bool incremental)
 {
     //#ifdef ELUNA
     //    sHookMgr->OnReputationChange(player, factionID, standing, incremental);
@@ -1297,6 +1561,11 @@ void ScriptMgr::OnPlayerSpellCast(Player* player, Spell* spell, bool skipCheck)
     sHookMgr->OnSpellCast(player, spell, skipCheck);
 #endif
     FOREACH_SCRIPT(PlayerScript)->OnSpellCast(player, spell, skipCheck);
+}
+
+void ScriptMgr::OnPlayerLoadFromDB(Player* player)
+{
+    FOREACH_SCRIPT(PlayerScript)->OnLoadFromDB(player);
 }
 
 void ScriptMgr::OnPlayerLogin(Player* player)
@@ -1585,9 +1854,9 @@ void ScriptMgr::OnDamage(Unit* attacker, Unit* victim, uint32& damage)
     FOREACH_SCRIPT(UnitScript)->OnDamage(attacker, victim, damage);
 }
 
-void ScriptMgr::ModifyPeriodicDamageAurasTick(Unit* target, Unit* attacker, int32& damage)
+void ScriptMgr::ModifyPeriodicDamageAurasTick(Unit* target, Unit* attacker, int32& damage, SpellInfo const* spellInfo)
 {
-    FOREACH_SCRIPT(UnitScript)->ModifyPeriodicDamageAurasTick(target, attacker, damage);
+    FOREACH_SCRIPT(UnitScript)->ModifyPeriodicDamageAurasTick(target, attacker, damage, spellInfo);
 }
 
 void ScriptMgr::ModifyMeleeDamage(Unit* target, Unit* attacker, uint32& damage)
@@ -1595,9 +1864,30 @@ void ScriptMgr::ModifyMeleeDamage(Unit* target, Unit* attacker, uint32& damage)
     FOREACH_SCRIPT(UnitScript)->ModifyMeleeDamage(target, attacker, damage);
 }
 
-void ScriptMgr::ModifySpellDamageTaken(Unit* target, Unit* attacker, int32& damage)
+void ScriptMgr::ModifySpellDamageTaken(Unit* target, Unit* attacker, int32& damage, SpellInfo const* spellInfo)
 {
-    FOREACH_SCRIPT(UnitScript)->ModifySpellDamageTaken(target, attacker, damage);
+    FOREACH_SCRIPT(UnitScript)->ModifySpellDamageTaken(target, attacker, damage, spellInfo);
+}
+
+// #793: mirrors of AC's UnitScript / AllSpellScript hooks (see ScriptMgr.h)
+void ScriptMgr::ModifyHealReceived(Unit* target, Unit* healer, uint32& heal, SpellInfo const* spellInfo)
+{
+    FOREACH_SCRIPT(UnitScript)->ModifyHealReceived(target, healer, heal, spellInfo);
+}
+
+void ScriptMgr::OnAuraApply(Unit* unit, Aura* aura)
+{
+    FOREACH_SCRIPT(UnitScript)->OnAuraApply(unit, aura);
+}
+
+void ScriptMgr::OnAuraRemove(Unit* unit, AuraApplication* aurApp, AuraRemoveMode mode)
+{
+    FOREACH_SCRIPT(UnitScript)->OnAuraRemove(unit, aurApp, mode);
+}
+
+void ScriptMgr::OnUnitSpellCast(Spell* spell, Unit* caster, SpellInfo const* spellInfo, bool skipCheck)
+{
+    FOREACH_SCRIPT(UnitScript)->OnUnitSpellCast(spell, caster, spellInfo, skipCheck);
 }
 
 // Scene
@@ -1655,6 +1945,11 @@ void ScriptMgr::OnQuestObjectiveChange(Player* player, Quest const* quest, Quest
     tmpscript->OnQuestObjectiveChange(player, quest, objective, oldAmount, newAmount);
 }
 
+bool ScriptMgr::CanHavePetAI(Creature* creature)
+{
+    return creature->GetCharmInfo() != nullptr;
+}
+
 SpellScriptLoader::SpellScriptLoader(const char* name)
     : ScriptObject(name)
 {
@@ -1690,7 +1985,7 @@ WorldMapScript::WorldMapScript(const char* name, uint32 mapId)
     : ScriptObject(name), MapScript<Map>(mapId)
 {
     if (GetEntry() && !GetEntry()->IsWorldMap())
-        TC_LOG_ERROR("scripts", "WorldMapScript for map {} is invalid.", mapId);
+        TC_LOG_ERROR("scripts", "WorldMapScript for map %u is invalid.", mapId);
 
     ScriptRegistry<WorldMapScript>::Instance()->AddScript(this);
 }
@@ -1699,7 +1994,7 @@ InstanceMapScript::InstanceMapScript(const char* name, uint32 mapId)
     : ScriptObject(name), MapScript<InstanceMap>(mapId)
 {
     if (GetEntry() && !GetEntry()->IsDungeon() && !GetEntry()->IsScenario())
-        TC_LOG_ERROR("scripts", "InstanceMapScript for map {} is invalid.", mapId);
+        TC_LOG_ERROR("scripts", "InstanceMapScript for map %u is invalid.", mapId);
 
     ScriptRegistry<InstanceMapScript>::Instance()->AddScript(this);
 }
@@ -1708,7 +2003,7 @@ BattlegroundMapScript::BattlegroundMapScript(const char* name, uint32 mapId)
     : ScriptObject(name), MapScript<BattlegroundMap>(mapId)
 {
     if (GetEntry() && !GetEntry()->IsBattleground())
-        TC_LOG_ERROR("scripts", "BattlegroundMapScript for map {} is invalid.", mapId);
+        TC_LOG_ERROR("scripts", "BattlegroundMapScript for map %u is invalid.", mapId);
 
     ScriptRegistry<BattlegroundMapScript>::Instance()->AddScript(this);
 }

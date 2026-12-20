@@ -1,5 +1,5 @@
 /*
-* This file is part of the Legends of Azeroth Pandaria Project. See THANKS file for Copyright information
+* This file is part of the Pandaria 5.4.8 Project. See THANKS file for Copyright information
 *
 * This program is free software; you can redistribute it and/or modify it
 * under the terms of the GNU General Public License as published by the
@@ -34,7 +34,6 @@ EndContentData */
 
 #include "ScriptMgr.h"
 #include "ScriptedCreature.h"
-#include "GameObjectAI.h"
 #include "ScriptedGossip.h"
 #include "ScriptedEscortAI.h"
 #include "Group.h"
@@ -213,12 +212,12 @@ public:
         return new npc_skywingAI(creature);
     }
 
-    struct npc_skywingAI : public EscortAI
+    struct npc_skywingAI : public npc_escortAI
     {
     public:
-        npc_skywingAI(Creature* creature) : EscortAI(creature) { }
+        npc_skywingAI(Creature* creature) : npc_escortAI(creature) { }
 
-        void WaypointReached(uint32 waypointId, uint32 pathId) override
+        void WaypointReached(uint32 waypointId) override
         {
             Player* player = GetPlayerForEscort();
             if (!player)
@@ -243,14 +242,14 @@ public:
             Player* player = who->ToPlayer();
             if (player && player->GetQuestStatus(10898) == QUEST_STATUS_INCOMPLETE)
                 if (me->IsWithinDistInMap(who, 10.0f))
-                    Start(false, who->GetGUID());
+                    Start(false, false, who->GetGUID());
         }
 
         void Reset() override { }
 
         void UpdateAI(uint32 diff) override
         {
-            EscortAI::UpdateAI(diff);
+            npc_escortAI::UpdateAI(diff);
         }
     };
 };
@@ -370,9 +369,32 @@ class npc_floon : public CreatureScript
 public:
     npc_floon() : CreatureScript("npc_floon") { }
 
+    bool OnGossipSelect(Player* player, Creature* creature, uint32 /*sender*/, uint32 action) override
+    {
+        player->PlayerTalkClass->ClearMenus();
+        if (action == GOSSIP_ACTION_INFO_DEF)
+        {
+            player->ADD_GOSSIP_ITEM(GOSSIP_ICON_CHAT, GOSSIP_FLOON2, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF+1);
+            player->SEND_GOSSIP_MENU(9443, creature->GetGUID());
+        }
+        if (action == GOSSIP_ACTION_INFO_DEF+1)
+        {
+            player->CLOSE_GOSSIP_MENU();
+            creature->SetFaction(FACTION_HOSTILE_FL);
+            creature->AI()->Talk(SAY_FLOON_ATTACK, player);
+            creature->AI()->AttackStart(player);
+        }
+        return true;
+    }
 
+    bool OnGossipHello(Player* player, Creature* creature) override
+    {
+        if (player->GetQuestStatus(QUEST_CRACK_SKULLS) == QUEST_STATUS_INCOMPLETE)
+            player->ADD_GOSSIP_ITEM(GOSSIP_ICON_CHAT, GOSSIP_FLOON1, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF);
 
-    
+        player->SEND_GOSSIP_MENU(9442, creature->GetGUID());
+        return true;
+    }
 
     CreatureAI* GetAI(Creature* creature) const override
     {
@@ -427,37 +449,7 @@ public:
 
             DoMeleeAttackIfReady();
         }
-                bool OnGossipHello(Player* player) override
-            {
-
-            if (player->GetQuestStatus(QUEST_CRACK_SKULLS) == QUEST_STATUS_INCOMPLETE)
-                player->ADD_GOSSIP_ITEM(GOSSIP_ICON_CHAT, GOSSIP_FLOON1, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF);
-
-            player->SEND_GOSSIP_MENU(9442, me->GetGUID());
-            return true;
-    
-            }
-        
-            bool OnGossipSelect(Player* player, uint32 sender, uint32 action) override
-            {
-
-                    player->PlayerTalkClass->ClearMenus();
-                    if (action == GOSSIP_ACTION_INFO_DEF)
-                    {
-                        player->ADD_GOSSIP_ITEM(GOSSIP_ICON_CHAT, GOSSIP_FLOON2, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF+1);
-                        player->SEND_GOSSIP_MENU(9443, me->GetGUID());
-                    }
-                    if (action == GOSSIP_ACTION_INFO_DEF+1)
-                    {
-                        player->CLOSE_GOSSIP_MENU();
-                        me->SetFaction(FACTION_HOSTILE_FL);
-                        me->AI()->Talk(SAY_FLOON_ATTACK, player);
-                        me->AI()->AttackStart(player);
-                    }
-                    return true;
-    
-            }
-};
+    };
 };
 
 /*######
@@ -481,11 +473,11 @@ class npc_isla_starmane : public CreatureScript
 public:
     npc_isla_starmane() : CreatureScript("npc_isla_starmane") { }
 
-    struct npc_isla_starmaneAI : public EscortAI
+    struct npc_isla_starmaneAI : public npc_escortAI
     {
-        npc_isla_starmaneAI(Creature* creature) : EscortAI(creature) { }
+        npc_isla_starmaneAI(Creature* creature) : npc_escortAI(creature) { }
 
-        void WaypointReached(uint32 waypointId, uint32 pathId) override
+        void WaypointReached(uint32 waypointId) override
         {
             Player* player = GetPlayerForEscort();
             if (!player)
@@ -539,20 +531,17 @@ public:
                     player->FailQuest(QUEST_EFTW_H);
             }
         }
-                void OnQuestAccept(Player* player, Quest const* quest) override
-            {
+    };
 
-            if (quest->GetQuestId() == QUEST_EFTW_H || quest->GetQuestId() == QUEST_EFTW_A)
-            {
-                this->Start(true, player->GetGUID());
-                me->SetFaction(113);
-            }
-            return;
-    
-            }
-        };
-
-    
+    bool OnQuestAccept(Player* player, Creature* creature, Quest const* quest) override
+    {
+        if (quest->GetQuestId() == QUEST_EFTW_H || quest->GetQuestId() == QUEST_EFTW_A)
+        {
+            CAST_AI(npc_escortAI, (creature->AI()))->Start(true, false, player->GetGUID());
+            creature->SetFaction(113);
+        }
+        return true;
+    }
 
     CreatureAI* GetAI(Creature* creature) const override
     {
@@ -573,11 +562,31 @@ class go_skull_pile : public GameObjectScript
 public:
     go_skull_pile() : GameObjectScript("go_skull_pile") { }
 
+    bool OnGossipSelect(Player* player, GameObject* go, uint32 sender, uint32 action) override
+    {
+        player->PlayerTalkClass->ClearMenus();
+        switch (sender)
+        {
+            case GOSSIP_SENDER_MAIN:    SendActionMenu(player, go, action); break;
+        }
+        return true;
+    }
 
+    bool OnGossipHello(Player* player, GameObject* go) override
+    {
+        if ((player->GetQuestStatus(11885) == QUEST_STATUS_INCOMPLETE) || player->GetQuestRewardStatus(11885))
+        {
+            player->ADD_GOSSIP_ITEM(GOSSIP_ICON_CHAT, GOSSIP_S_DARKSCREECHER_AKKARAI, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 1);
+            player->ADD_GOSSIP_ITEM(GOSSIP_ICON_CHAT, GOSSIP_S_KARROG, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 2);
+            player->ADD_GOSSIP_ITEM(GOSSIP_ICON_CHAT, GOSSIP_S_GEZZARAK_THE_HUNTRESS, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 3);
+            player->ADD_GOSSIP_ITEM(GOSSIP_ICON_CHAT, GOSSIP_S_VAKKIZ_THE_WINDRAGER, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 4);
+        }
 
-    
+        player->SEND_GOSSIP_MENU(go->GetGOInfo()->questgiver.gossipID, go->GetGUID());
+        return true;
+    }
 
-    static void SendActionMenu(Player* player, GameObject* /*go*/, uint32 action)
+    void SendActionMenu(Player* player, GameObject* /*go*/, uint32 action)
     {
         switch (action)
         {
@@ -595,43 +604,6 @@ public:
                 break;
         }
     }
-        struct go_skull_pileAI : public GameObjectAI
-        {
-            go_skull_pileAI(GameObject* go) : GameObjectAI(go) { }
-
-            bool OnGossipHello(Player* player, bool isUse) override
-            {
-
-            if ((player->GetQuestStatus(11885) == QUEST_STATUS_INCOMPLETE) || player->GetQuestRewardStatus(11885))
-            {
-                player->ADD_GOSSIP_ITEM(GOSSIP_ICON_CHAT, GOSSIP_S_DARKSCREECHER_AKKARAI, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 1);
-                player->ADD_GOSSIP_ITEM(GOSSIP_ICON_CHAT, GOSSIP_S_KARROG, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 2);
-                player->ADD_GOSSIP_ITEM(GOSSIP_ICON_CHAT, GOSSIP_S_GEZZARAK_THE_HUNTRESS, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 3);
-                player->ADD_GOSSIP_ITEM(GOSSIP_ICON_CHAT, GOSSIP_S_VAKKIZ_THE_WINDRAGER, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 4);
-            }
-
-            player->SEND_GOSSIP_MENU(me->GetGOInfo()->questgiver.gossipID, me->GetGUID());
-            return true;
-    
-            }
-        
-            bool OnGossipSelect(Player* player, uint32 sender, uint32 action) override
-            {
-
-                    player->PlayerTalkClass->ClearMenus();
-                    switch (sender)
-                    {
-                        case GOSSIP_SENDER_MAIN:    SendActionMenu(player, me, action); break;
-                    }
-                    return true;
-    
-            }
-};
-
-        GameObjectAI* GetAI(GameObject* go) const override
-        {
-            return new go_skull_pileAI(go);
-        }
 };
 
 /*######
@@ -648,44 +620,27 @@ class npc_slim : public CreatureScript
 public:
     npc_slim() : CreatureScript("npc_slim") { }
 
+    bool OnGossipSelect(Player* player, Creature* creature, uint32 /*sender*/, uint32 action) override
+    {
+        player->PlayerTalkClass->ClearMenus();
+        if (action == GOSSIP_ACTION_TRADE)
+            player->GetSession()->SendListInventory(creature->GetGUID());
 
+        return true;
+    }
 
-    
-        struct npc_slimAI : public ScriptedAI
+    bool OnGossipHello(Player* player, Creature* creature) override
+    {
+        if (creature->IsVendor() && player->GetReputationRank(FACTION_CONSORTIUM) >= REP_FRIENDLY)
         {
-            npc_slimAI(Creature* creature) : ScriptedAI(creature) { }
-
-            bool OnGossipHello(Player* player) override
-            {
-
-            if (me->IsVendor() && player->GetReputationRank(FACTION_CONSORTIUM) >= REP_FRIENDLY)
-            {
-                player->ADD_GOSSIP_ITEM(GOSSIP_ICON_VENDOR, GOSSIP_TEXT_BROWSE_GOODS, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_TRADE);
-                player->SEND_GOSSIP_MENU(9896, me->GetGUID());
-            }
-            else
-                player->SEND_GOSSIP_MENU(9895, me->GetGUID());
-
-            return true;
-    
-            }
-        
-            bool OnGossipSelect(Player* player, uint32 sender, uint32 action) override
-            {
-
-                    player->PlayerTalkClass->ClearMenus();
-                    if (action == GOSSIP_ACTION_TRADE)
-                        player->GetSession()->SendListInventory(me->GetGUID());
-
-                    return true;
-    
-            }
-};
-
-        CreatureAI* GetAI(Creature* creature) const override
-        {
-            return new npc_slimAI(creature);
+            player->ADD_GOSSIP_ITEM(GOSSIP_ICON_VENDOR, GOSSIP_TEXT_BROWSE_GOODS, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_TRADE);
+            player->SEND_GOSSIP_MENU(9896, creature->GetGUID());
         }
+        else
+            player->SEND_GOSSIP_MENU(9895, creature->GetGUID());
+
+        return true;
+    }
 };
 
 /*########
@@ -703,18 +658,31 @@ class npc_akuno : public CreatureScript
 public:
     npc_akuno() : CreatureScript("npc_akuno") { }
 
-    
+    bool OnQuestAccept(Player* player, Creature* creature, Quest const* quest) override
+    {
+        if (quest->GetQuestId() == QUEST_ESCAPING_THE_TOMB)
+        {
+            if (npc_akunoAI* pEscortAI = CAST_AI(npc_akuno::npc_akunoAI, creature->AI()))
+                pEscortAI->Start(false, false, player->GetGUID());
+
+            if (player->GetTeamId() == TEAM_ALLIANCE)
+                creature->SetFaction(FACTION_ESCORT_A_NEUTRAL_PASSIVE);
+            else
+                creature->SetFaction(FACTION_ESCORT_H_NEUTRAL_PASSIVE);
+        }
+        return true;
+    }
 
     CreatureAI* GetAI(Creature* creature) const override
     {
         return new npc_akunoAI(creature);
     }
 
-    struct npc_akunoAI : public EscortAI
+    struct npc_akunoAI : public npc_escortAI
     {
-        npc_akunoAI(Creature* creature) : EscortAI(creature) { }
+        npc_akunoAI(Creature* creature) : npc_escortAI(creature) { }
 
-        void WaypointReached(uint32 waypointId, uint32 pathId) override
+        void WaypointReached(uint32 waypointId) override
         {
             Player* player = GetPlayerForEscort();
             if (!player)
@@ -737,23 +705,7 @@ public:
         {
             summon->AI()->AttackStart(me);
         }
-                void OnQuestAccept(Player* player, Quest const* quest) override
-            {
-
-            if (quest->GetQuestId() == QUEST_ESCAPING_THE_TOMB)
-            {
-                if (npc_akunoAI* pEscortAI = this)
-                    pEscortAI->Start(false, player->GetGUID());
-
-                if (player->GetTeamId() == TEAM_ALLIANCE)
-                    me->SetFaction(FACTION_ESCORT_A_NEUTRAL_PASSIVE);
-                else
-                    me->SetFaction(FACTION_ESCORT_H_NEUTRAL_PASSIVE);
-            }
-            return;
-    
-            }
-        };
+    };
 };
 
 void AddSC_terokkar_forest()

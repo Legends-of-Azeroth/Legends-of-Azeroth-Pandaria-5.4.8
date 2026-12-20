@@ -31,7 +31,7 @@ class PointMovementGenerator : public MovementGeneratorMedium< T, PointMovementG
         void DoFinalize(T*, bool, bool);
         bool DoReset(T*);
         bool DoUpdate(T*, uint32);
-        void DoDeactivate(T*) { }
+        void DoDeactivate(T*);
 
         void MovementInform(T*);
 

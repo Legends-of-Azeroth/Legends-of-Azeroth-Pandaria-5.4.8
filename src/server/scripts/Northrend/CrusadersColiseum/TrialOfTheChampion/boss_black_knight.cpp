@@ -1,5 +1,5 @@
 /*
-* This file is part of the Legends of Azeroth Pandaria Project. See THANKS file for Copyright information
+* This file is part of the Pandaria 5.4.8 Project. See THANKS file for Copyright information
 *
 * This program is free software; you can redistribute it and/or modify it
 * under the terms of the GNU General Public License as published by the
@@ -435,7 +435,7 @@ class npc_risen_ghoul : public CreatureScript
                     _events.ScheduleEvent(EVENT_LEAP, urand(10000, 15000));
             }
 
-            void SpellHit(WorldObject* /*caster*/, SpellInfo const* spell) override
+            void SpellHit(Unit* /*caster*/, SpellInfo const* spell) override
             {
                 if (spell->Id == SPELL_GHOUL_EXPLODE)
                 {
@@ -444,7 +444,7 @@ class npc_risen_ghoul : public CreatureScript
                 }
             }
 
-            void SpellHitTarget(WorldObject* target, SpellInfo const* spell) override
+            void SpellHitTarget(Unit* target, SpellInfo const* spell) override
             {
                 if (spell->Id == SPELL_EXPLODE && target->GetTypeId() == TYPEID_PLAYER)
                     me->GetMap()->SetWorldState(WORLDSTATE_I_VE_HAD_WORSE, 1);
@@ -509,11 +509,11 @@ class npc_black_knight_skeletal_gryphon : public CreatureScript
     public:
         npc_black_knight_skeletal_gryphon() : CreatureScript("npc_black_knight_skeletal_gryphon") { }
 
-        struct npc_black_knight_skeletal_gryphonAI : public EscortAI
+        struct npc_black_knight_skeletal_gryphonAI : public npc_escortAI
         {
-            npc_black_knight_skeletal_gryphonAI(Creature* creature) : EscortAI(creature)
+            npc_black_knight_skeletal_gryphonAI(Creature* creature) : npc_escortAI(creature)
             {
-                SetRun(true); Start(false, ObjectGuid::Empty, NULL);
+                Start(false, true, ObjectGuid::Empty, NULL);
                 instance = creature->GetInstanceScript();
             }
 
@@ -524,9 +524,9 @@ class npc_black_knight_skeletal_gryphon : public CreatureScript
                 me->UpdateObjectVisibility();
             }
 
-            void WaypointReached(uint32 waypointId, uint32 pathId) override
+            void WaypointReached(uint32 uiPointId) override
             {
-                switch (waypointId)
+                switch (uiPointId)
                 {
                         case 1:
                             me->SetSpeed(MOVE_RUN , 2.0f);
@@ -576,7 +576,7 @@ class npc_black_knight_skeletal_gryphon : public CreatureScript
 
             void UpdateAI(uint32 diff) override
             {
-                EscortAI::UpdateAI(diff);
+                npc_escortAI::UpdateAI(diff);
 
                 if (!UpdateVictim())
                     return;
@@ -595,20 +595,20 @@ class npc_gr : public CreatureScript
     public:
         npc_gr() : CreatureScript("npc_gr") { }
 
-        struct npc_grAI : public EscortAI
+        struct npc_grAI : public npc_escortAI
         {
 
-            npc_grAI(Creature* creature) : EscortAI(creature)
+            npc_grAI(Creature* creature) : npc_escortAI(creature)
             {
-                SetRun(true); Start(false, ObjectGuid::Empty, NULL);
+                Start(false, true, ObjectGuid::Empty, NULL);
                 instance = creature->GetInstanceScript();
             }
 
             InstanceScript* instance;
 
-            void WaypointReached(uint32 waypointId, uint32 pathId) override
+            void WaypointReached(uint32 uiPointId) override
             {
-                switch (waypointId)
+                switch (uiPointId)
                 {
                         case 1:
                             if (instance)
@@ -648,7 +648,7 @@ class npc_gr : public CreatureScript
 
             void UpdateAI(uint32 diff) override
             {
-                EscortAI::UpdateAI(diff);
+                npc_escortAI::UpdateAI(diff);
 
                 if (!UpdateVictim())
                     return;
@@ -666,24 +666,23 @@ class npc_gr : public CreatureScript
     public:
         npc_black_knight_skeletal_gryphon() : CreatureScript("npc_black_knight_skeletal_gryphon") { }
 
-        struct npc_black_knight_skeletal_gryphonAI : public EscortAI
+        struct npc_black_knight_skeletal_gryphonAI : public npc_escortAI
         {
-            npc_black_knight_skeletal_gryphonAI(Creature* creature) : EscortAI(creature)
+            npc_black_knight_skeletal_gryphonAI(Creature* creature) : npc_escortAI(creature)
             {
-                SetRun(true); Start(false, 0, NULL);
+                Start(false, true, 0, NULL);
                 me->SetFlying(true);
                 me->SetReactState(REACT_PASSIVE);
                 me->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_ATTACKABLE_1);
             }
 
-            void MovementInform(uint32 type, uint32 waypointId) override {
-                EscortAI::MovementInform(type, waypointId); }
+            void WaypointReached(uint32 waypointId) override { }
 
             void AttackStart(Unit* who) override { }
 
             void UpdateAI(uint32 diff) override
             {
-                EscortAI::UpdateAI(diff);
+                npc_escortAI::UpdateAI(diff);
 
                 if (!UpdateVictim())
                     return;

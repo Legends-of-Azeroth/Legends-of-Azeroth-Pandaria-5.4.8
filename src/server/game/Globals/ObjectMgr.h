@@ -873,6 +873,9 @@ struct CreatureDifficultyInfo
     uint8 LevelMax;
     float DamageMod;
     float HealthMod;
+    bool HasGold;                                           // mingold/maxgold set: they replace creature_template's
+    uint32 MinGold;
+    uint32 MaxGold;
 };
 
 typedef std::unordered_map<uint32, ResearchProjectRequirements> ResearchProjectRequirementContainer;
@@ -1137,6 +1140,9 @@ class ObjectMgr
         GraveYardData const* FindGraveYardData(uint32 id, uint32 zone);
 
         AreaTriggerStruct const* GetAreaTrigger(uint32 trigger) const;
+        // Read-only view over every areatrigger teleport, keyed by AreaTrigger.dbc id. Used by the
+        // playerbots travel-node generator to turn portals/instance doors into graph links.
+        AreaTriggerContainer const& GetAllAreaTriggers() const { return _areaTriggerStore; }
 
         AccessRequirement const* GetAccessRequirement(uint32 mapid, Difficulty difficulty) const;
 
@@ -1413,7 +1419,6 @@ class ObjectMgr
             return itr != _fishingBaseForAreaStore.end() ? itr->second : 0;
         }
 
-
         void ReturnOrDeleteOldMails(bool serverUp);
 
         CreatureBaseStats const* GetCreatureBaseStats(uint8 level, uint8 unitClass);
@@ -1492,6 +1497,10 @@ class ObjectMgr
             if (itr == _creatureDataStore.end()) return NULL;
             return &itr->second;
         }
+        // Read-only view over every loaded creature spawn. Used by the playerbots travel-node
+        // generator, which has to walk all spawns once at startup; matches the accessor upstream
+        // TrinityCore exposes for the same purpose.
+        CreatureDataContainer const& GetAllCreatureData() const { return _creatureDataStore; }
         CreatureData& NewOrExistCreatureData(uint32 guid) { return _creatureDataStore[guid]; }
         void DeleteCreatureData(uint32 guid);
         ObjectGuid GetLinkedRespawnGuid(ObjectGuid guid) const
@@ -1567,6 +1576,8 @@ class ObjectMgr
             return &itr->second;
         }
 
+        // #257 (lane Q): the playerbots QuestGuidpMapValue walks every GO spawn, as AC (AC ObjectMgr.h GetAllGOData).
+        GameObjectDataContainer const& GetAllGOData() const { return _gameObjectDataStore; }
         GameObjectData const* GetGOData(uint32 guid) const
         {
             GameObjectDataContainer::const_iterator itr = _gameObjectDataStore.find(guid);
@@ -1815,7 +1826,7 @@ class ObjectMgr
         template<HighGuid high>
         inline ObjectGuidGeneratorBase& GetGuidSequenceGenerator()
         {
-            std::lock_guard<std::mutex> guard(_guidGeneratorsLock);
+            std::lock_guard<std::mutex> guard(_guidGeneratorsLock);  // LoA upstream #439
             auto itr = _guidGenerators.find(high);
             if (itr == _guidGenerators.end())
                 itr = _guidGenerators.insert(std::make_pair(high, std::unique_ptr<ObjectGuidGenerator<high>>(new ObjectGuidGenerator<high>()))).first;

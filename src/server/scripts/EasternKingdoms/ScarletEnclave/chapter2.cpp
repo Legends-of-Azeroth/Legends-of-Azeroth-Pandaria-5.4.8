@@ -1,5 +1,5 @@
 /*
-* This file is part of the Legends of Azeroth Pandaria Project. See THANKS file for Copyright information
+* This file is part of the Pandaria 5.4.8 Project. See THANKS file for Copyright information
 *
 * This program is free software; you can redistribute it and/or modify it
 * under the terms of the GNU General Public License as published by the
@@ -66,7 +66,7 @@ public:
             me->RestoreFaction();
         }
 
-        void SpellHit(WorldObject* caster, const SpellInfo* spell) override
+        void SpellHit(Unit* caster, const SpellInfo* spell) override
         {
             if (spell->Id == SPELL_PERSUASIVE_STRIKE && caster->GetTypeId() == TYPEID_PLAYER && me->IsAlive() && !speechCounter)
             {
@@ -191,11 +191,21 @@ class npc_koltira_deathweaver : public CreatureScript
 public:
     npc_koltira_deathweaver() : CreatureScript("npc_koltira_deathweaver") { }
 
-    
-
-    struct npc_koltira_deathweaverAI : public EscortAI
+    bool OnQuestAccept(Player* player, Creature* creature, const Quest* quest) override
     {
-        npc_koltira_deathweaverAI(Creature* creature) : EscortAI(creature)
+        if (quest->GetQuestId() == QUEST_BREAKOUT)
+        {
+            creature->SetStandState(UNIT_STAND_STATE_STAND);
+
+            if (npc_escortAI* escortAI = CAST_AI(npc_koltira_deathweaver::npc_koltira_deathweaverAI, creature->AI()))
+                escortAI->Start(false, false, player->GetGUID());
+        }
+        return true;
+    }
+
+    struct npc_koltira_deathweaverAI : public npc_escortAI
+    {
+        npc_koltira_deathweaverAI(Creature* creature) : npc_escortAI(creature)
         {
             me->SetReactState(REACT_DEFENSIVE);
         }
@@ -214,7 +224,7 @@ public:
             }
         }
 
-        void WaypointReached(uint32 waypointId, uint32 pathId) override
+        void WaypointReached(uint32 waypointId) override
         {
             switch (waypointId)
             {
@@ -267,7 +277,7 @@ public:
 
         void UpdateAI(uint32 uiDiff) override
         {
-            EscortAI::UpdateAI(uiDiff);
+            npc_escortAI::UpdateAI(uiDiff);
 
             if (HasEscortState(STATE_ESCORT_PAUSED))
             {
@@ -335,20 +345,7 @@ public:
         uint32 waveTimer;
         ObjectGuid valrothGUID;
 
-                void OnQuestAccept(Player* player, Quest const* quest) override
-            {
-
-            if (quest->GetQuestId() == QUEST_BREAKOUT)
-            {
-                me->SetStandState(UNIT_STAND_STATE_STAND);
-
-                if (EscortAI* escortAI = this)
-                    escortAI->Start(false, player->GetGUID());
-            }
-            return;
-    
-            }
-        };
+    };
 
     CreatureAI* GetAI(Creature* creature) const override
     {

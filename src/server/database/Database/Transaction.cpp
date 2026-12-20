@@ -106,15 +106,15 @@ bool TransactionTask::Execute(MySQLConnection* conn, std::shared_ptr<Transaction
             // an error that repeating cannot fix (a duplicate key for instance): give up
             if (!IsRetryableError(retryError))
             {
-                TC_LOG_ERROR("sql.sql", "Deadlocked SQL Transaction failed with error {} on retry, giving up. Thread Id: {}", retryError, threadId.c_str());
+                TC_LOG_ERROR("sql.sql", "Deadlocked SQL Transaction failed with error %d on retry, giving up. Thread Id: %s", retryError, threadId.c_str());
                 trans->Cleanup();
                 return false;
             }
 
-            TC_LOG_WARN("sql.sql", "Deadlocked SQL Transaction, retrying. Loop timer: {} ms, Thread Id: {}", loopDuration, threadId.c_str());
+            TC_LOG_WARN("sql.sql", "Deadlocked SQL Transaction, retrying. Loop timer: %u ms, Thread Id: %s", loopDuration, threadId.c_str());
         }
 
-        TC_LOG_ERROR("sql.sql", "Fatal deadlocked SQL Transaction, it will not be retried anymore. Thread Id: {}", threadId.c_str());
+        TC_LOG_ERROR("sql.sql", "Fatal deadlocked SQL Transaction, it will not be retried anymore. Thread Id: %s", threadId.c_str());
     }
 
     // Clean up now.

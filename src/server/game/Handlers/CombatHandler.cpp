@@ -27,11 +27,29 @@
 #include "Player.h"
 #include "Opcodes.h"
 
-void WorldSession::HandleAttackSwingOpcode(WorldPackets::Combat::AttackSwing& packet)
+void WorldSession::HandleAttackSwingOpcode(WorldPacket& recvData)
 {
-    ObjectGuid guid = packet.TargetGUID;
+    ObjectGuid guid;
 
-    TC_LOG_DEBUG("network", "WORLD: Recvd CMSG_ATTACKSWING Message guidlow:{} guidhigh:{}", guid.GetCounter(), uint32(guid.GetHigh()));
+    guid[6] = recvData.ReadBit();
+    guid[5] = recvData.ReadBit();
+    guid[7] = recvData.ReadBit();
+    guid[0] = recvData.ReadBit();
+    guid[3] = recvData.ReadBit();
+    guid[1] = recvData.ReadBit();
+    guid[4] = recvData.ReadBit();
+    guid[2] = recvData.ReadBit();
+
+    recvData.ReadByteSeq(guid[6]);
+    recvData.ReadByteSeq(guid[7]);
+    recvData.ReadByteSeq(guid[1]);
+    recvData.ReadByteSeq(guid[3]);
+    recvData.ReadByteSeq(guid[2]);
+    recvData.ReadByteSeq(guid[0]);
+    recvData.ReadByteSeq(guid[4]);
+    recvData.ReadByteSeq(guid[5]);
+
+    TC_LOG_DEBUG("network", "WORLD: Recvd CMSG_ATTACKSWING Message guidlow:%u guidhigh:%u", guid.GetCounter(), uint32(guid.GetHigh()));
 
     Unit* pEnemy = ObjectAccessor::GetUnit(*_player, guid);
 
@@ -69,23 +87,26 @@ void WorldSession::HandleAttackSwingOpcode(WorldPackets::Combat::AttackSwing& pa
     _player->Attack(pEnemy, true);
 }
 
-void WorldSession::HandleAttackStopOpcode(WorldPackets::Combat::AttackStop& /*packet*/)
+void WorldSession::HandleAttackStopOpcode(WorldPacket & /*recvData*/)
 {
     GetPlayer()->AttackStop();
 }
 
-void WorldSession::HandleSetSheathedOpcode(WorldPackets::Combat::SetSheathed& packet)
+void WorldSession::HandleSetSheathedOpcode(WorldPacket& recvData)
 {
-    uint32 sheathed = packet.Sheathed;
-    bool hasData = packet.HasData;
+    uint32 sheathed;
+    bool hasData = false;
 
-    //TC_LOG_DEBUG("network", "WORLD: Recvd CMSG_SETSHEATHED Message guidlow:{} value1:{}", GetPlayer()->GetGUID().GetCounter(), sheathed);
+    recvData >> sheathed;
+    hasData = recvData.ReadBit();
+
+    //TC_LOG_DEBUG("network", "WORLD: Recvd CMSG_SETSHEATHED Message guidlow:%u value1:%u", GetPlayer()->GetGUID().GetCounter(), sheathed);
 
     if (hasData)
     {
         if (sheathed >= MAX_SHEATH_STATE)
         {
-            TC_LOG_ERROR("network", "Unknown sheath state {} ??", sheathed);
+            TC_LOG_ERROR("network", "Unknown sheath state %u ??", sheathed);
             return;
         }
 
@@ -140,7 +161,9 @@ void WorldSession::SendAttackStop(Unit const* enemy)
     SendPacket(&data);
 }
 
-void WorldSession::HandleSetAdvancedCombatLogging(WorldPackets::Combat::SetAdvancedCombatLogging& /*packet*/)
+void WorldSession::HandleSetAdvancedCombatLogging(WorldPacket& recvData)
 {
     TC_LOG_DEBUG("network", "WORLD: Recvd CMSG_SET_ADVANCED_COMBAT_LOGGING");
+
+    recvData.read_skip<bool>();
 }

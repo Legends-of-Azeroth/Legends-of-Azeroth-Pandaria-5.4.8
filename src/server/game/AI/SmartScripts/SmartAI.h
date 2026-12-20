@@ -1,5 +1,5 @@
 /*
-* This file is part of the Legends of Azeroth Pandaria Project. See THANKS file for Copyright information
+* This file is part of the Pandaria 5.4.8 Project. See THANKS file for Copyright information
 *
 * This program is free software; you can redistribute it and/or modify it
 * under the terms of the GNU General Public License as published by the
@@ -62,6 +62,7 @@ class TC_GAME_API SmartAI : public CreatureAI
         void SetAutoAttack(bool on) { mCanAutoAttack = on; }
         void SetCombatMove(bool on);
         bool CanCombatMove() { return mCanCombatMove; }
+        bool IsCombatMovementAllowed() const override { return mCanCombatMove; }
         void SetFollow(Unit* target, float dist = 0.0f, float angle = 0.0f, uint32 credit = 0, uint32 end = 0, uint32 creditType = 0);
         void StopFollow(bool complete);
         void SetUnfollow();
@@ -101,14 +102,12 @@ class TC_GAME_API SmartAI : public CreatureAI
         void MoveInLineOfSight(Unit* who) override;
 
         // Called when hit by a spell
-        void SpellHit(WorldObject* unit, const SpellInfo* spellInfo) override;
+        void SpellHit(Unit* unit, const SpellInfo* spellInfo) override;
 
         // Called when spell hits a target
-        void SpellHitTarget(WorldObject* target, const SpellInfo* spellInfo) override;
+        void SpellHitTarget(Unit* target, const SpellInfo* spellInfo) override;
 
         // Called at any Damage from any attacker (before damage apply)
-        void OnAuraApplied(AuraApplication const* aurApp) override;
-        void OnAuraRemoved(AuraApplication const* aurApp) override;
         void DamageTaken(Unit* doneBy, uint32& damage) override;
 
         // Called when the creature receives heal
@@ -157,8 +156,7 @@ class TC_GAME_API SmartAI : public CreatureAI
         uint32 GetData(uint32 id = 0) const override;
 
         // Used in scripts to share variables
-        void SetData(uint32 id, uint32 value) override { SetData(id, value, nullptr); }
-        void SetData(uint32 id, uint32 value, Unit* invoker);
+        void SetData(uint32 id, uint32 value) override;
 
         // Used in scripts to share variables
         void SetGUID(ObjectGuid guid, int32 id = 0) override;
@@ -187,6 +185,7 @@ class TC_GAME_API SmartAI : public CreatureAI
         bool OnGossipSelectCode(Player* player, uint32 menuId, uint32 gossipListId, char const* code) override;  
         void OnQuestAccept(Player* player, Quest const* quest) override;  
         void OnQuestReward(Player* player, Quest const* quest, uint32 opt) override;   
+        bool sOnDummyEffect(Unit* caster, uint32 spellId, SpellEffIndex effIndex) override;
         void sOnGameEvent(bool start, uint16 eventId) override;
 
         uint32 mEscortQuestID;
@@ -283,19 +282,15 @@ class TC_GAME_API SmartGameObjectAI : public GameObjectAI
         bool OnReportUse(Player* player) override;
         bool OnGossipSelect(Player* player, uint32 sender, uint32 action) override;
         bool OnGossipSelectCode(Player* /*player*/, uint32 /*sender*/, uint32 /*action*/, const char* /*code*/) override;
-        void OnQuestAccept(Player* player, Quest const* quest) override;
-        void OnQuestReward(Player* player, Quest const* quest, uint32 opt) override;
+        bool OnQuestAccept(Player* player, Quest const* quest) override;
+        bool OnQuestReward(Player* player, Quest const* quest, uint32 opt) override;
         Optional<QuestGiverStatus> GetDialogStatus(Player* /*player*/) override;
-        void Destroyed(WorldObject* attacker, uint32 eventId) override;
-        void SetData(uint32 id, uint32 value) override { SetData(id, value, nullptr); }
-        void SetData(uint32 id, uint32 value, Unit* invoker);
+        void Destroyed(Player* player, uint32 eventId) override;
+        void SetData(uint32 id, uint32 value) override;
         void SetScript9(SmartScriptHolder& e, uint32 entry, Unit* invoker);
         void OnGameEvent(bool start, uint16 eventId) override;
-        void OnLootStateChanged(uint32 state, Unit* unit) override;
+        void OnStateChanged(uint32 state, Unit* unit) override;
         void EventInform(uint32 eventId) override;
-        void SpellHit(WorldObject* caster, SpellInfo const* spellInfo) override;
-        void JustSummoned(Creature* summon) override;
-        void SummonedCreatureDespawn(Creature* summon) override;
 
         void SetGossipReturn(bool val) { _gossipReturn = val; }
 

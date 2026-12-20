@@ -18,6 +18,7 @@
 #ifndef TRINITY_SMARTSCRIPT_H
 #define TRINITY_SMARTSCRIPT_H
 
+#include <set>
 #include "Common.h"
 #include "Creature.h"
 #include "CreatureAI.h"
@@ -113,7 +114,7 @@ class SmartScript
                 smart = false;
 
             if (!smart)
-                TC_LOG_ERROR("sql.sql", "SmartScript: Action target Creature (GUID: {} Entry: {}) is not using SmartAI, action skipped to prevent crash.", c ? c->GetDBTableGUIDLow() : (me ? me->GetDBTableGUIDLow() : 0), c ? c->GetEntry() : (me ? me->GetEntry() : 0));
+                TC_LOG_ERROR("sql.sql", "SmartScript: Action target Creature (GUID: %u Entry: %u) is not using SmartAI, action skipped to prevent crash.", c ? c->GetDBTableGUIDLow() : (me ? me->GetDBTableGUIDLow() : 0), c ? c->GetEntry() : (me ? me->GetEntry() : 0));
 
             return smart;
         }
@@ -127,7 +128,7 @@ class SmartScript
             if (!go || go->GetAIName() != "SmartGameObjectAI")
                 smart = false;
             if (!smart)
-                TC_LOG_ERROR("sql.sql", "SmartScript: Action target GameObject (GUID: {} Entry: {}) is not using SmartGameObjectAI, action skipped to prevent crash.", g ? g->GetDBTableGUIDLow() : (go ? go->GetDBTableGUIDLow() : 0), g ? g->GetEntry() : (go ? go->GetEntry() : 0));
+                TC_LOG_ERROR("sql.sql", "SmartScript: Action target GameObject (GUID: %u Entry: %u) is not using SmartGameObjectAI, action skipped to prevent crash.", g ? g->GetDBTableGUIDLow() : (go ? go->GetDBTableGUIDLow() : 0), g ? g->GetEntry() : (go ? go->GetEntry() : 0));
 
             return smart;
         }
@@ -240,6 +241,8 @@ class SmartScript
         void DecPhase(int32 p = 1) { mEventPhase  -= (mEventPhase < (uint32)p ? (uint32)p - mEventPhase : (uint32)p); }
         bool IsInPhase(uint32 p) const { return (1 << (mEventPhase - 1)) & p; }
         void SetPhase(uint32 p = 0) { mEventPhase = p; }
+        bool AllowPhaseReset() const { return mAllowPhaseReset; }
+        void SetPhaseReset(bool allow) { mAllowPhaseReset = allow; }
 
         SmartAIEventList mEvents;
         SmartAIEventList mInstallEvents;
@@ -251,15 +254,17 @@ class SmartScript
         AreaTriggerEntry const* trigger;
         SmartScriptType mScriptType;
         uint32 mEventPhase;
+        bool mAllowPhaseReset;
 
         uint32 mPathId;
-        SmartAIEventList mStoredEvents;
+        std::list<SmartScriptHolder> mStoredEvents;   // a list: an action may add a timed event while OnUpdate walks it
         std::list<uint32>mRemIDs;
 
         uint32 mTextTimer;
         uint32 mLastTextID;
         uint32 mTalkerEntry;
         bool mUseTextTimer;
+        std::set<uint32> mSpellHitInProgress;    // ids of SMART_EVENT_SPELLHIT events whose action is running
 
         SMARTAI_TEMPLATE mTemplate;
         void InstallEvents();
@@ -268,7 +273,7 @@ class SmartScript
         {
             if (!mStoredEvents.empty())
             {
-                for (SmartAIEventList::iterator i = mStoredEvents.begin(); i != mStoredEvents.end(); ++i)
+                for (auto i = mStoredEvents.begin(); i != mStoredEvents.end(); ++i)
                 {
                     if (i->event_id == id)
                     {

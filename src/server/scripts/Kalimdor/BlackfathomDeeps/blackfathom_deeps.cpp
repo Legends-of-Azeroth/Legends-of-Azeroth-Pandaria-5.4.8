@@ -1,5 +1,5 @@
 /*
-* This file is part of the Legends of Azeroth Pandaria Project. See THANKS file for Copyright information
+* This file is part of the Pandaria 5.4.8 Project. See THANKS file for Copyright information
 *
 * This program is free software; you can redistribute it and/or modify it
 * under the terms of the GNU General Public License as published by the
@@ -17,7 +17,6 @@
 
 #include "ScriptMgr.h"
 #include "ScriptedCreature.h"
-#include "GameObjectAI.h"
 #include "ScriptedGossip.h"
 #include "blackfathom_deeps.h"
 #include "ScriptedEscortAI.h"
@@ -39,24 +38,11 @@ class go_blackfathom_altar : public GameObjectScript
     public:
         go_blackfathom_altar() : GameObjectScript("go_blackfathom_altar") { }
 
-        
-        struct go_blackfathom_altarAI : public GameObjectAI
+        bool OnGossipHello(Player* player, GameObject* /*go*/) override
         {
-            go_blackfathom_altarAI(GameObject* go) : GameObjectAI(go) { }
-
-            bool OnGossipHello(Player* player, bool isUse) override
-            {
-
-                if (!player->HasAura(SPELL_BLESSING_OF_BLACKFATHOM))
-                    player->AddAura(SPELL_BLESSING_OF_BLACKFATHOM, player);
-                return true;
-        
-            }
-        };
-
-        GameObjectAI* GetAI(GameObject* go) const override
-        {
-            return new go_blackfathom_altarAI(go);
+            if (!player->HasAura(SPELL_BLESSING_OF_BLACKFATHOM))
+                player->AddAura(SPELL_BLESSING_OF_BLACKFATHOM, player);
+            return true;
         }
 };
 
@@ -65,31 +51,18 @@ class go_blackfathom_fire : public GameObjectScript
     public:
         go_blackfathom_fire() : GameObjectScript("go_blackfathom_fire") { }
 
-        
-        struct go_blackfathom_fireAI : public GameObjectAI
+        bool OnGossipHello(Player* /*player*/, GameObject* go) override
         {
-            go_blackfathom_fireAI(GameObject* go) : GameObjectAI(go) { }
+            InstanceScript* instance = go->GetInstanceScript();
 
-            bool OnGossipHello(Player* player, bool isUse) override
+            if (instance)
             {
-
-                InstanceScript* instance = me->GetInstanceScript();
-
-                if (instance)
-                {
-                    me->SetGoState(GO_STATE_ACTIVE);
-                    me->SetFlag(GAMEOBJECT_FIELD_FLAGS, GO_FLAG_NOT_SELECTABLE);
-                    instance->SetData(DATA_FIRE, instance->GetData(DATA_FIRE) + 1);
-                    return true;
-                }
-                return false;
-        
+                go->SetGoState(GO_STATE_ACTIVE);
+                go->SetFlag(GAMEOBJECT_FIELD_FLAGS, GO_FLAG_NOT_SELECTABLE);
+                instance->SetData(DATA_FIRE, instance->GetData(DATA_FIRE) + 1);
+                return true;
             }
-        };
-
-        GameObjectAI* GetAI(GameObject* go) const override
-        {
-            return new go_blackfathom_fireAI(go);
+            return false;
         }
 };
 
@@ -227,16 +200,16 @@ class npc_morridune : public CreatureScript
     public:
         npc_morridune() : CreatureScript("npc_morridune") { }
 
-        struct npc_morriduneAI : public EscortAI
+        struct npc_morriduneAI : public npc_escortAI
         {
-            npc_morriduneAI(Creature* creature) : EscortAI(creature)
+            npc_morriduneAI(Creature* creature) : npc_escortAI(creature)
             {
                 Talk(SAY_MORRIDUNE_1);
                 me->RemoveFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP);
-                Start(false, ObjectGuid::Empty);
+                Start(false, false, ObjectGuid::Empty);
             }
 
-            void WaypointReached(uint32 waypointId, uint32 pathId) override
+            void WaypointReached(uint32 waypointId) override
             {
                 switch (waypointId)
                 {

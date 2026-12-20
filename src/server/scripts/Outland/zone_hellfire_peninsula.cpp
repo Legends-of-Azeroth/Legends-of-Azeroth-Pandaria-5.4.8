@@ -1,5 +1,5 @@
 /*
-* This file is part of the Legends of Azeroth Pandaria Project. See THANKS file for Copyright information
+* This file is part of the Pandaria 5.4.8 Project. See THANKS file for Copyright information
 *
 * This program is free software; you can redistribute it and/or modify it
 * under the terms of the GNU General Public License as published by the
@@ -142,12 +142,12 @@ public:
 // public:
 //     npc_ancestral_wolf() : CreatureScript("npc_ancestral_wolf") { }
 
-//     struct npc_ancestral_wolfAI : public EscortAI
+//     struct npc_ancestral_wolfAI : public npc_escortAI
 //     {
-//         npc_ancestral_wolfAI(Creature* creature) : EscortAI(creature)
+//         npc_ancestral_wolfAI(Creature* creature) : npc_escortAI(creature)
 //         {
 //             if (creature->GetOwner() && creature->GetOwner()->GetTypeId() == TYPEID_PLAYER)
-//                 Start(false, creature->GetOwner()->GetGUID());
+//                 Start(false, false, creature->GetOwner()->GetGUID());
 //             else
 //                 TC_LOG_ERROR("scripts", "TRINITY: npc_ancestral_wolf can not obtain owner or owner is not a player.");
 
@@ -163,7 +163,7 @@ public:
 //         // Override Evade Mode event, recast buff that was removed by standard handler
 //         void EnterEvadeMode(EvadeReason why = EVADE_REASON_OTHER) override
 //         {
-//             EscortAI::EnterEvadeMode();
+//             npc_escortAI::EnterEvadeMode();
 //             DoCast(me, SPELL_ANCESTRAL_WOLF_BUFF, true);
 //         }
 
@@ -173,7 +173,7 @@ public:
 //                 if (Creature* temp = who->ToCreature())
 //                     ryga = temp;
 
-//             EscortAI::MoveInLineOfSight(who);
+//             npc_escortAI::MoveInLineOfSight(who);
 //         }
 
 //         void WaypointReached(uint32 waypointId) override
@@ -264,9 +264,9 @@ class npc_wounded_blood_elf : public CreatureScript
 public:
     npc_wounded_blood_elf() : CreatureScript("npc_wounded_blood_elf") { }
 
-    struct npc_wounded_blood_elfAI : public EscortAI
+    struct npc_wounded_blood_elfAI : public npc_escortAI
     {
-        npc_wounded_blood_elfAI(Creature* creature) : EscortAI(creature) { }
+        npc_wounded_blood_elfAI(Creature* creature) : npc_escortAI(creature) { }
 
         void Reset() override { }
 
@@ -281,7 +281,7 @@ public:
             summoned->AI()->AttackStart(me);
         }
 
-        void WaypointReached(uint32 waypointId, uint32 pathId) override
+        void WaypointReached(uint32 waypointId) override
         {
             Player* player = GetPlayerForEscort();
             if (!player)
@@ -314,24 +314,21 @@ public:
                     break;
             }
         }
-                void OnQuestAccept(Player* player, Quest const* quest) override
-            {
+    };
 
-            if (quest->GetQuestId() == QUEST_ROAD_TO_FALCON_WATCH)
-            {
-                if (EscortAI* pEscortAI = this)
-                    pEscortAI->Start(true, player->GetGUID());
+    bool OnQuestAccept(Player* player, Creature* creature, Quest const* quest) override
+    {
+        if (quest->GetQuestId() == QUEST_ROAD_TO_FALCON_WATCH)
+        {
+            if (npc_escortAI* pEscortAI = CAST_AI(npc_wounded_blood_elf::npc_wounded_blood_elfAI, creature->AI()))
+                pEscortAI->Start(true, false, player->GetGUID());
 
-                // Change faction so mobs attack
-                me->SetFaction(FACTION_FALCON_WATCH_QUEST);
-            }
+            // Change faction so mobs attack
+            creature->SetFaction(FACTION_FALCON_WATCH_QUEST);
+        }
 
-            return;
-    
-            }
-        };
-
-    
+        return true;
+    }
 
     CreatureAI* GetAI(Creature* creature) const override
     {

@@ -143,7 +143,7 @@ WorldSession::WorldSession(uint32 id, std::string const& accountName, std::share
     {
         m_Address = sock->GetRemoteIpAddress().to_string();
         ResetTimeOutTime(false);
-        LoginDatabase.PExecute("UPDATE account SET online = 1 WHERE id = {};", GetAccountId());     // One-time query
+        LoginDatabase.PExecute("UPDATE account SET online = 1 WHERE id = %u;", GetAccountId());     // One-time query
     }
 
     // At current time it will never be removed from container, so pointer must be valid all of the session life time.
@@ -175,7 +175,7 @@ WorldSession::~WorldSession()
     while (_recvQueue.next(packet))
         delete packet;
 
-    LoginDatabase.PExecute("UPDATE account SET online = 0 WHERE id = {};", GetAccountId());     // One-time query
+    LoginDatabase.PExecute("UPDATE account SET online = 0 WHERE id = %u;", GetAccountId());     // One-time query
 }
 
 bool WorldSession::HasPermission(uint32 permissionId)
@@ -259,12 +259,12 @@ void WorldSession::SendPacket(WorldPacket const* packet, bool forced /*= false*/
 {
     if (packet->GetOpcode() == NULL_OPCODE)
     {
-        TC_LOG_ERROR("network.opcode", "Prevented sending of NULL_OPCODE to {}", GetPlayerInfo().c_str());
+        TC_LOG_ERROR("network.opcode", "Prevented sending of NULL_OPCODE to %s", GetPlayerInfo().c_str());
         return;
     }
     else if (packet->GetOpcode() == UNKNOWN_OPCODE)
     {
-        TC_LOG_ERROR("network.opcode", "Prevented sending of UNKNOWN_OPCODE to {}", GetPlayerInfo().c_str());
+        TC_LOG_ERROR("network.opcode", "Prevented sending of UNKNOWN_OPCODE to %s", GetPlayerInfo().c_str());
         return;
     }
     sScriptMgr->OnPlayerbotPacketSent(GetPlayer(), packet);
@@ -272,7 +272,7 @@ void WorldSession::SendPacket(WorldPacket const* packet, bool forced /*= false*/
     ServerOpcodeHandler const* handler = opcodeTable[static_cast<OpcodeServer>(packet->GetOpcode())];
     if (!handler)
     {
-        //TC_LOG_ERROR("network.opcode", "Prevented sending of opcode {} with non existing handler to {}",
+        //TC_LOG_ERROR("network.opcode", "Prevented sending of opcode %s with non existing handler to %s",
         //             GetOpcodeNameForLogging(static_cast<OpcodeClient>(packet->GetOpcode())).c_str(),
         //             GetPlayerInfo().c_str());
         return;
@@ -280,7 +280,7 @@ void WorldSession::SendPacket(WorldPacket const* packet, bool forced /*= false*/
 
     if (!m_Socket)
     {
-        //TC_LOG_ERROR("network.opcode", "Prevented sending of {} to non existent socket to {}", GetOpcodeNameForLogging(static_cast<OpcodeServer>(packet->GetOpcode())).c_str(), GetPlayerInfo().c_str());
+        //TC_LOG_ERROR("network.opcode", "Prevented sending of %s to non existent socket to %s", GetOpcodeNameForLogging(static_cast<OpcodeServer>(packet->GetOpcode())).c_str(), GetPlayerInfo().c_str());
         return;
     }
 
@@ -289,7 +289,7 @@ void WorldSession::SendPacket(WorldPacket const* packet, bool forced /*= false*/
         OpcodeHandler const* handler = opcodeTable[static_cast<OpcodeServer>(packet->GetOpcode())];
         if (!handler || handler->Status == STATUS_UNHANDLED)
         {
-            TC_LOG_ERROR("network.opcode", "Prevented sending disabled opcode {} to {}", GetOpcodeNameForLogging(static_cast<OpcodeServer>(packet->GetOpcode())).c_str(), GetPlayerInfo().c_str());
+            TC_LOG_ERROR("network.opcode", "Prevented sending disabled opcode %s to %s", GetOpcodeNameForLogging(static_cast<OpcodeServer>(packet->GetOpcode())).c_str(), GetPlayerInfo().c_str());
             return;
         }
     }
@@ -319,8 +319,8 @@ void WorldSession::SendPacket(WorldPacket const* packet, bool forced /*= false*/
     {
         uint64 minTime = uint64(cur_time - lastTime);
         uint64 fullTime = uint64(lastTime - firstTime);
-        TC_LOG_DEBUG("misc", "Send all time packets count: " "{}" " bytes: " "{}" " avr.count/sec: {} avr.bytes/sec: {} time: {}", sendPacketCount, sendPacketBytes, float(sendPacketCount)/fullTime, float(sendPacketBytes)/fullTime, uint32(fullTime));
-        TC_LOG_DEBUG("misc", "Send last min packets count: " "{}" " bytes: " "{}" " avr.count/sec: {} avr.bytes/sec: {}", sendLastPacketCount, sendLastPacketBytes, float(sendLastPacketCount)/minTime, float(sendLastPacketBytes)/minTime);
+        TC_LOG_DEBUG("misc", "Send all time packets count: " UI64FMTD " bytes: " UI64FMTD " avr.count/sec: %f avr.bytes/sec: %f time: %u", sendPacketCount, sendPacketBytes, float(sendPacketCount)/fullTime, float(sendPacketBytes)/fullTime, uint32(fullTime));
+        TC_LOG_DEBUG("misc", "Send last min packets count: " UI64FMTD " bytes: " UI64FMTD " avr.count/sec: %f avr.bytes/sec: %f", sendLastPacketCount, sendLastPacketBytes, float(sendLastPacketCount)/minTime, float(sendLastPacketBytes)/minTime);
 
         lastTime = cur_time;
         sendLastPacketCount = 1;
@@ -330,7 +330,7 @@ void WorldSession::SendPacket(WorldPacket const* packet, bool forced /*= false*/
 
     sScriptMgr->OnPacketSend(this, *packet);
 
-    TC_LOG_TRACE("network.opcode", "S->C: {} {}", GetPlayerInfo().c_str(), GetOpcodeNameForLogging(static_cast<OpcodeServer>(packet->GetOpcode())).c_str());
+    TC_LOG_TRACE("network.opcode", "S->C: %s %s", GetPlayerInfo().c_str(), GetOpcodeNameForLogging(static_cast<OpcodeServer>(packet->GetOpcode())).c_str());
     m_Socket->SendPacket(*packet);
 }
 
@@ -348,7 +348,7 @@ void WorldSession::QueuePacket(WorldPacket* new_packet)
 
 bool WorldSession::HandleSocketClosed()
 {
-    if (m_Socket && !m_Socket->IsOpen() && GetPlayer() && !PlayerLogout() && !_logoutTime && GetPlayer()->m_taxi.empty() && GetPlayer()->IsInWorld() && !World::IsStopped())
+    if (m_Socket && !m_Socket->IsOpen() && !IsKicked() && GetPlayer() && !PlayerLogout() && GetPlayer()->m_taxi.empty() && GetPlayer()->IsInWorld() && !World::IsStopped())
     {
         m_Socket = nullptr;
         GetPlayer()->TradeCancel(false);
@@ -360,7 +360,7 @@ bool WorldSession::HandleSocketClosed()
 /// Logging helper for unexpected opcodes
 void WorldSession::LogUnexpectedOpcode(WorldPacket* packet, const char* status, const char *reason)
 {
-    TC_LOG_ERROR("network.opcode", "Received unexpected opcode {} Status: {} Reason: {} from {}",
+    TC_LOG_ERROR("network.opcode", "Received unexpected opcode %s Status: %s Reason: %s from %s",
          GetOpcodeNameForLogging(static_cast<OpcodeClient>(packet->GetOpcode())).c_str(), status, reason, GetPlayerInfo().c_str());
 }
 
@@ -370,7 +370,7 @@ void WorldSession::LogUnprocessedTail(WorldPacket const* packet)
     if (!sLog->ShouldLog("network.opcode", LOG_LEVEL_TRACE) || packet->rpos() >= packet->wpos())
         return;
 
-    TC_LOG_TRACE("network.opcode", "Unprocessed tail data (read stop at {} from {}) Opcode {} from {}",
+    TC_LOG_TRACE("network.opcode", "Unprocessed tail data (read stop at %u from %u) Opcode %s from %s",
         uint32(packet->rpos()), uint32(packet->wpos()), GetOpcodeNameForLogging(static_cast<OpcodeClient>(packet->GetOpcode())).c_str(), GetPlayerInfo().c_str());
     packet->print_storage();
 }
@@ -389,8 +389,14 @@ bool WorldSession::Update(uint32 diff, PacketFilter& updater)
     UpdateTimeOutTime(diff);
     std::unordered_map<uint16, OpcodeInfo> pktHandle;
     // Services timers
-    GetBoost()->Update(diff);
-    sBattlePayMgr->Update(diff);
+    // #969: only from World::UpdateSessions (world thread, once per tick). Map::Update also calls
+    // this with a MapSessionFilter from the map threads, which ran these timers twice per tick
+    // and the shop purchase steps concurrently with the world thread.
+    if (updater.ProcessUnsafe())
+    {
+        GetBoost()->Update(diff);
+        sBattlePayMgr->Update(this, diff);
+    }
 
     ///- Before we process anything:
     /// If necessary, kick the player from the character select screen
@@ -426,7 +432,7 @@ bool WorldSession::Update(uint32 diff, PacketFilter& updater)
                         {
                             requeuePackets.push_back(packet);
                             deletePacket = false;
-                            TC_LOG_DEBUG("network", "Re-enqueueing packet with opcode {} with with status STATUS_LOGGEDIN. "
+                            TC_LOG_DEBUG("network", "Re-enqueueing packet with opcode %s with with status STATUS_LOGGEDIN. "
                                 "Player is currently not in world yet.", GetOpcodeNameForLogging(static_cast<OpcodeClient>(packet->GetOpcode())).c_str());
                         }
                     }
@@ -493,18 +499,18 @@ bool WorldSession::Update(uint32 diff, PacketFilter& updater)
                         processedPackets = MAX_PROCESSED_PACKETS_IN_SAME_WORLDSESSION_UPDATE;   // break out of packet processing loop
                     break;
                 case STATUS_NEVER:
-                    TC_LOG_ERROR("network.opcode", "Received not allowed opcode {} from {}", GetOpcodeNameForLogging(static_cast<OpcodeClient>(packet->GetOpcode())).c_str()
+                    TC_LOG_ERROR("network.opcode", "Received not allowed opcode %s from %s", GetOpcodeNameForLogging(static_cast<OpcodeClient>(packet->GetOpcode())).c_str()
                         , GetPlayerInfo().c_str());
                     break;
                 case STATUS_UNHANDLED:
-                    TC_LOG_ERROR("network.opcode", "Received not handled opcode {} from {}", GetOpcodeNameForLogging(static_cast<OpcodeClient>(packet->GetOpcode())).c_str()
+                    TC_LOG_ERROR("network.opcode", "Received not handled opcode %s from %s", GetOpcodeNameForLogging(static_cast<OpcodeClient>(packet->GetOpcode())).c_str()
                         , GetPlayerInfo().c_str());
                     break;
             }
         }
         catch (ByteBufferException const& e)
         {
-            TC_LOG_ERROR("network", "WorldSession::Update ByteBufferException occured while parsing a packet (opcode: {}) from client {}, accountid={}. Skipped packet.",
+            TC_LOG_ERROR("network", "WorldSession::Update ByteBufferException occured while parsing a packet (opcode: %u) from client %s, accountid=%i. Skipped packet.",
                 packet->GetOpcode(), GetRemoteAddress().c_str(), GetAccountId());
             packet->hexlike();
         }
@@ -529,7 +535,6 @@ bool WorldSession::Update(uint32 diff, PacketFilter& updater)
         _warden->Update();
 
     ProcessQueryCallbacks();
-    sScriptMgr->OnPlayerbotUpdateSessions(GetPlayer());
 
     uint32 sessionDiff = getMSTime();
     sessionDiff = getMSTime() - sessionDiff;
@@ -550,6 +555,10 @@ bool WorldSession::Update(uint32 diff, PacketFilter& updater)
     //logout procedure should happen only in World::UpdateSessions() method!!!
     if (updater.ProcessUnsafe())
     {
+        // AC WorldSession.cpp:614-616: the bot session update (far-teleport acks, bot logins / logouts) only runs on the
+        // world thread. Called for every session update, a real player's bots were processed from its map thread.
+        sScriptMgr->OnPlayerbotUpdateSessions(GetPlayer());
+
         ///- If necessary, log the player out
         if (ShouldLogOut(currentTime) && !m_playerLoading)
             LogoutPlayer(true);
@@ -590,18 +599,6 @@ void WorldSession::LogoutPlayer(bool save)
 
     if (_player)
     {
-        if (_logoutTime)
-        {
-            if (_player->CanFreeMove())
-            {
-                _player->SetRooted(false);
-                _player->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_STUNNED);
-                if (_player->GetStandState() == UNIT_STAND_STATE_SIT)
-                    _player->SetStandState(UNIT_STAND_STATE_STAND);
-            }
-            SetLogoutStartTime(0);
-        }
-
         //sScriptMgr->OnBeforePlayerLogout(_player);
 
         if (uint64 lguid = _player->GetLootGUID())
@@ -617,7 +614,15 @@ void WorldSession::LogoutPlayer(bool save)
             _player->BuildPlayerRepop();
             _player->RepopAtGraveyard();
         }
-        else if (!_player->getAttackers().empty() || _player->IsCharmed())
+        ///- Players kicked by a server shutdown are not running away from a fight, so don't kill them
+        else if (World::IsStopped())
+            _player->CombatStop();
+        // #721: playerbot sessions are exempt from the combat-logout kill below. AC's core has no such
+        // branch (AC WorldSession.cpp LogoutPlayer: death-timer repop, spirit of redemption, pending
+        // bind only), so an AC bot logged out in combat stays alive. Here every random-bot logout or
+        // shutdown with bots in combat killed them and saved them as ghosts (263 offline ghosts on
+        // MoP vs 43 on AC; 211 of them released at the 04:47 shutdown after the 1000-bot ramp).
+        else if (!IsBot() && (!_player->getAttackers().empty() || _player->IsCharmed()))
         {
             // build set of player who attack _player or who have pet attacking of _player
             std::set<Player*> attackers;
@@ -744,7 +749,7 @@ void WorldSession::LogoutPlayer(bool save)
         // calls to GetMap in this case may cause crashes
         _player->SetDestroyedObject(true);
         _player->CleanupsBeforeDelete();
-        TC_LOG_INFO("entities.player.character", "Account: {} (IP: {}) Logout Character:[{}] (GUID: {}) Level: {}",
+        TC_LOG_INFO("entities.player.character", "Account: %d (IP: %s) Logout Character:[%s] (GUID: %u) Level: %d",
             GetAccountId(), GetRemoteAddress().c_str(), _player->GetName().c_str(), _player->GetGUID().GetCounter(), _player->GetLevel());
         if (Map* _map = _player->FindMap())
             _map->RemovePlayerFromMap(_player, true);
@@ -795,10 +800,16 @@ void WorldSession::LogoutPlayer(bool save)
 }
 
 /// Kick a player out of the World
-void WorldSession::KickPlayer()
+void WorldSession::KickPlayer(bool setKicked)
 {
     if (m_Socket)
         m_Socket->CloseSocket();
+
+    // AC WorldSession::KickPlayer (#27): the session won't be left ingame for 60 seconds, and
+    // World::KickAll at shutdown also drops parked (offline) sessions in the final UpdateSessions,
+    // instead of leaving them for World::~World after the playerbot managers are gone.
+    if (setKicked)
+        SetKicked(true);
 }
 
 void WorldSession::KickPlayerOP(std::string const& reason)
@@ -808,6 +819,8 @@ void WorldSession::KickPlayerOP(std::string const& reason)
         m_Socket->CloseSocket();
         forceExit = true;
     }
+
+    SetKicked(true); // AC: the AntiDOS kick is a plain KickPlayer(reason), which sets kicked (#27)
 }
 
 void WorldSession::SendNotification(const char *format, ...)
@@ -867,30 +880,30 @@ void WorldSession::ResetTimeOutTime(bool onlyActive)
 void WorldSession::AddFlag(AccountFlags flag)
 {
     m_flags |= flag;
-    LoginDatabase.PExecute("UPDATE account SET flags = {} WHERE id = {}", m_flags, _accountId);
+    LoginDatabase.PExecute("UPDATE account SET flags = %u WHERE id = %u", m_flags, _accountId);
 }
 
 void WorldSession::RemoveFlag(AccountFlags flag)
 {
     m_flags &= ~flag;
-    LoginDatabase.PExecute("UPDATE account SET flags = {} WHERE id = {}", m_flags, _accountId);
+    LoginDatabase.PExecute("UPDATE account SET flags = %u WHERE id = %u", m_flags, _accountId);
 }
 
 void WorldSession::Handle_NULL(WorldPacket& null)
 {
-    TC_LOG_ERROR("network.opcode", "Received unhandled opcode {} from {}"
+    TC_LOG_ERROR("network.opcode", "Received unhandled opcode %s from %s"
     , GetOpcodeNameForLogging(static_cast<OpcodeClient>(null.GetOpcode())).c_str(), GetPlayerInfo().c_str());
 }
 
 void WorldSession::Handle_EarlyProccess(WorldPacket& recvPacket)
 {
-    TC_LOG_ERROR("network.opcode", "Received opcode {} that must be processed in WorldSocket::OnRead from {}"
+    TC_LOG_ERROR("network.opcode", "Received opcode %s that must be processed in WorldSocket::OnRead from %s"
     , GetOpcodeNameForLogging(static_cast<OpcodeClient>(recvPacket.GetOpcode())).c_str(), GetPlayerInfo().c_str());
 }
 
 void WorldSession::Handle_Deprecated(WorldPacket& recvPacket)
 {
-    TC_LOG_ERROR("network.opcode", "Received deprecated opcode {} from {}"
+    TC_LOG_ERROR("network.opcode", "Received deprecated opcode %s from %s"
     , GetOpcodeNameForLogging(static_cast<OpcodeClient>(recvPacket.GetOpcode())).c_str(), GetPlayerInfo().c_str());
 }
 
@@ -953,14 +966,14 @@ void WorldSession::LoadAccountData(PreparedQueryResult result, uint32 mask)
         uint32 type = fields[0].GetUInt8();
         if (type >= NUM_ACCOUNT_DATA_TYPES)
         {
-            TC_LOG_ERROR("misc", "Table `{}` have invalid account data type ({}), ignore.",
+            TC_LOG_ERROR("misc", "Table `%s` have invalid account data type (%u), ignore.",
                 mask == GLOBAL_CACHE_MASK ? "account_data" : "character_account_data", type);
             continue;
         }
 
         if ((mask & (1 << type)) == 0)
         {
-            TC_LOG_ERROR("misc", "Table `{}` have non appropriate for table  account data type ({}), ignore.",
+            TC_LOG_ERROR("misc", "Table `%s` have non appropriate for table  account data type (%u), ignore.",
                 mask == GLOBAL_CACHE_MASK ? "account_data" : "character_account_data", type);
             continue;
         }
@@ -1069,7 +1082,7 @@ void WorldSession::ReadAddonsInfo(WorldPacket &data)
 
     if (size > 0xFFFFF)
     {
-        TC_LOG_ERROR("misc", "WorldSession::ReadAddonsInfo addon info too big, size {}", size);
+        TC_LOG_ERROR("misc", "WorldSession::ReadAddonsInfo addon info too big, size %u", size);
         return;
     }
 
@@ -1099,7 +1112,7 @@ void WorldSession::ReadAddonsInfo(WorldPacket &data)
 
             addonInfo >> usingPubKey >> crc >> urlFile;
 
-            TC_LOG_INFO("misc", "ADDON: Name: {}, UsePubKey: 0x{}, CRC: 0x{}, UrlFile: {}", addonName.c_str(), usingPubKey, crc, urlFile);
+            TC_LOG_INFO("misc", "ADDON: Name: %s, UsePubKey: 0x%x, CRC: 0x%x, UrlFile: %i", addonName.c_str(), usingPubKey, crc, urlFile);
 
             AddonInfo addon(addonName, true, crc, 2, usingPubKey);
 
@@ -1107,15 +1120,15 @@ void WorldSession::ReadAddonsInfo(WorldPacket &data)
             if (savedAddon)
             {
                 if (addon.CRC != savedAddon->CRC)
-                    TC_LOG_INFO("misc", "ADDON: {} was known, but didn't match known CRC (0x{})!", addon.Name.c_str(), savedAddon->CRC);
+                    TC_LOG_INFO("misc", "ADDON: %s was known, but didn't match known CRC (0x%x)!", addon.Name.c_str(), savedAddon->CRC);
                 else
-                    TC_LOG_INFO("misc", "ADDON: {} was known, CRC is correct (0x{})", addon.Name.c_str(), savedAddon->CRC);
+                    TC_LOG_INFO("misc", "ADDON: %s was known, CRC is correct (0x%x)", addon.Name.c_str(), savedAddon->CRC);
             }
             else
             {
                 AddonMgr::SaveAddon(addon);
 
-                TC_LOG_INFO("misc", "ADDON: {} (0x{}) was not known, saving...", addon.Name.c_str(), addon.CRC);
+                TC_LOG_INFO("misc", "ADDON: %s (0x%x) was not known, saving...", addon.Name.c_str(), addon.CRC);
             }
 
             /// @todo Find out when to not use CRC/pubkey, and other possible states.
@@ -1124,7 +1137,7 @@ void WorldSession::ReadAddonsInfo(WorldPacket &data)
 
         uint32 currentTime;
         addonInfo >> currentTime;
-        TC_LOG_DEBUG("network", "ADDON: CurrentTime: {}", currentTime);
+        TC_LOG_DEBUG("network", "ADDON: CurrentTime: %u", currentTime);
     }
     else
         TC_LOG_ERROR("misc", "Addon packet uncompress error!");
@@ -1252,30 +1265,35 @@ bool WorldSession::IsAddonRegistered(const std::string& prefix) const
     return itr != _registeredAddonPrefixes.end();
 }
 
-void WorldSession::HandleUnregisterAddonPrefixesOpcode(WorldPackets::Misc::UnregisterAllAddonPrefixes& /*packet*/)
+void WorldSession::HandleUnregisterAddonPrefixesOpcode(WorldPacket& /*recvPacket*/) // empty packet
 {
     TC_LOG_DEBUG("network", "WORLD: Received CMSG_UNREGISTER_ALL_ADDON_PREFIXES");
 
     _registeredAddonPrefixes.clear();
 }
 
-void WorldSession::HandleAddonRegisteredPrefixesOpcode(WorldPackets::Misc::AddonRegisteredPrefixes& packet)
+void WorldSession::HandleAddonRegisteredPrefixesOpcode(WorldPacket& recvPacket)
 {
     TC_LOG_DEBUG("network", "WORLD: Received CMSG_ADDON_REGISTERED_PREFIXES");
 
     // This is always sent after CMSG_UNREGISTER_ALL_ADDON_PREFIXES
 
-    uint32 count = packet.Prefixes.size();
+    uint32 count = recvPacket.ReadBits(24);
 
     if (count > REGISTERED_ADDON_PREFIX_SOFTCAP)
     {
         // if we have hit the softcap (64) nothing should be filtered
         _filterAddonMessages = false;
+        recvPacket.rfinish();
         return;
     }
 
+    std::vector<uint8> lengths(count);
     for (uint32 i = 0; i < count; ++i)
-        _registeredAddonPrefixes.push_back(packet.Prefixes[i]);
+        lengths[i] = recvPacket.ReadBits(5);
+
+    for (uint32 i = 0; i < count; ++i)
+        _registeredAddonPrefixes.push_back(recvPacket.ReadString(lengths[i]));
 
     if (_registeredAddonPrefixes.size() > REGISTERED_ADDON_PREFIX_SOFTCAP) // shouldn't happen
     {
@@ -1431,7 +1449,7 @@ bool WorldSession::DosProtection::EvaluateOpcode(WorldPacket& p, time_t time) co
                 case BAN_IP: nameOrIp = Session->GetRemoteAddress(); break;
             }
             sWorld->BanAccount(bm, nameOrIp, duration, "DOS (Packet Flooding/Spoofing", "Server: AutoDOS");
-            TC_LOG_INFO("network", "AntiDOS: Player automatically banned for {} seconds.", duration);
+            TC_LOG_INFO("network", "AntiDOS: Player automatically banned for %u seconds.", duration);
 
             return false;
         }
@@ -1512,7 +1530,7 @@ uint32 WorldSession::DosProtection::GetMaxPacketCounterAllowed(uint16 opcode) co
     case CMSG_CALENDAR_GET_CALENDAR:
     case CMSG_GAMEOBJ_REPORT_USE:                  // not profiled
     case CMSG_GAMEOBJ_USE:                         // not profiled
-    case CMSG_DECLINE_PETITION:                     // not profiled
+    case CMSG_PETITION_DECLINE:                     // not profiled
     {
         maxPacketCounterAllowed = 50;
         break;
@@ -1531,13 +1549,13 @@ uint32 WorldSession::DosProtection::GetMaxPacketCounterAllowed(uint16 opcode) co
         break;
     }
 
-    case CMSG_SIGN_PETITION:                        //   9               4         2 sync 1 async db queries
+    case CMSG_PETITION_SIGN:                        //   9               4         2 sync 1 async db queries
     case CMSG_TURN_IN_PETITION:                     //   8               5.5       2 sync db query
     case CMSG_GROUP_CHANGE_SUB_GROUP:
     //case CMSG_GROUP_SWAP_SUB_GROUP:
-    case CMSG_QUERY_PETITION:                       //   4               3.5       1 sync db query
+    case CMSG_PETITION_QUERY:                       //   4               3.5       1 sync db query
     case CMSG_CHAR_CUSTOMIZE:                       //   5               5         1 sync db query
-    case CMSG_CHAR_RACE_OR_FACTION_CHANGE:          //   5               5         1 sync db query
+    case CMSG_CHAR_FACTION_OR_RACE_CHANGE:          //   5               5         1 sync db query
     case CMSG_CHAR_DELETE:                          //   4               4         1 sync db query
     case CMSG_DEL_FRIEND:                           //   7               5         1 async db query
     case CMSG_ADD_FRIEND:                           //   6               4         1 async db query
@@ -1595,7 +1613,7 @@ uint32 WorldSession::DosProtection::GetMaxPacketCounterAllowed(uint16 opcode) co
     case CMSG_GUILD_BANK_WITHDRAW_MONEY:            // not profiled
     case CMSG_GUILD_BANK_BUY_TAB:                   // not profiled
     case CMSG_GUILD_BANK_UPDATE_TAB:                // not profiled
-    case CMSG_GUILD_BANK_TEXT_QUERY:              // not profiled
+    case CMSG_GUILD_BANK_QUERY_TEXT:              // not profiled
     case CMSG_SAVE_GUILD_EMBLEM:                    // not profiled
     case CMSG_PETITION_RENAME:                // not profiled
     case CMSG_CONFIRM_RESPEC_WIPE:                  // not profiled
@@ -1623,7 +1641,7 @@ uint32 WorldSession::DosProtection::GetMaxPacketCounterAllowed(uint16 opcode) co
         break;
     }
 
-    case CMSG_HOTFIX_REQUEST:                       // not profiled
+    case CMSG_REQUEST_HOTFIX:                       // not profiled
     {
         maxPacketCounterAllowed = 1;
         break;

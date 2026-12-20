@@ -1,5 +1,5 @@
 /*
-* This file is part of the Legends of Azeroth Pandaria Project. See THANKS file for Copyright information
+* This file is part of the Pandaria 5.4.8 Project. See THANKS file for Copyright information
 *
 * This program is free software; you can redistribute it and/or modify it
 * under the terms of the GNU General Public License as published by the
@@ -273,20 +273,19 @@ class boss_volazj : public CreatureScript
                     DoCastAOE(SPELL_INSANITY_SWITCH, true);
             }
 
-            void SpellHitTarget(WorldObject* target, SpellInfo const* spell) override
+            void SpellHitTarget(Unit* target, SpellInfo const* spell) override
             {
-                Unit* unitTarget = target ? target->ToUnit() : nullptr;
-                if (!unitTarget)
-                    return;
-
                 switch (spell->Id)
                 {
                     case SPELL_INSANITY:
-                        // Not good unitTarget or too many players
-                        if (unitTarget->GetTypeId() != TYPEID_PLAYER || insanityHandled > 4)
+                        // Not good target or too many players
+                        if (target->GetTypeId() != TYPEID_PLAYER || insanityHandled > 4)
+                            return;
+                        // #569 (AC spell_herald_volzaj_insanity target filter): only players in combat with Volazj are phased.
+                        if (!me->IsInCombatWith(target))
                             return;
 
-                        // First unitTarget - start channel visual and set self as unnattackable
+                        // First target - start channel visual and set self as unnattackable
                         if (!insanityHandled)
                         {
                             Talk(SAY_INSANITY);
@@ -299,12 +298,15 @@ class boss_volazj : public CreatureScript
                         }
 
                         // phase mask
-                        unitTarget->CastSpell(unitTarget, InsanitySpells[insanityHandled], true);
+                        target->CastSpell(target, InsanitySpells[insanityHandled], true);
 
-                        // summon twisted party members for this unitTarget
+                        // summon twisted party members for this target
+                        // #569: AC clones only the insanity targets (players in combat with Volazj). Cloning every map player
+                        // also cloned an idle player (the headless test master) whose visage never engaged, so summons
+                        // never emptied and Volazj stayed NOT_SELECTABLE + stunned for good (w31b: 40% vs AC 0%).
                         for (auto&& ref : me->GetMap()->GetPlayers())
                             if (Player* player = ref.GetSource())
-                                if (player->IsAlive() && player != unitTarget)
+                                if (player->IsAlive() && player != target && me->IsInCombatWith(player))
                                     player->CastSpell(player, SummonTwistedVisageSpells[insanityHandled], true);
 
                         ++insanityHandled;
@@ -312,29 +314,29 @@ class boss_volazj : public CreatureScript
                     case SPELL_INSANITY_SWITCH:
                         for (auto&& pair : TwistedVisageToInsanity)
                         {
-                            if (unitTarget->HasAura(pair.second) && !summons.HasEntry(pair.first))
+                            if (target->HasAura(pair.second) && !summons.HasEntry(pair.first))
                             {
-                                unitTarget->RemoveAurasDueToSpell(pair.second);
+                                target->RemoveAurasDueToSpell(pair.second);
                                 if (Creature* visage = ObjectAccessor::GetCreature(*me, summons.front()))
                                 {
                                     auto itr = TwistedVisageToInsanity.find((VolazjCreatures)visage->GetEntry());
                                     ASSERT(itr != TwistedVisageToInsanity.end());
-                                    unitTarget->CastSpell(unitTarget, itr->second, true);
+                                    target->CastSpell(target, itr->second, true);
                                 }
                             }
                         }
                         break;
                     case SPELL_CLEAR_ALL_INSANITY:
                         for (auto&& spell : InsanitySpells)
-                            unitTarget->RemoveAurasDueToSpell(spell);
+                            target->RemoveAurasDueToSpell(spell);
                         break;
-                    case SPELL_VOLAZJ_WHISPER_AGGRO:    Talk(SAY_AGGRO_W,    unitTarget); break;
-                    case SPELL_VOLAZJ_WHISPER_INSANITY: Talk(SAY_INSANITY_W, unitTarget); break;
-                    case SPELL_VOLAZJ_WHISPER_SLAY_01:  Talk(SAY_SLAY_W_1,   unitTarget); break;
-                    case SPELL_VOLAZJ_WHISPER_SLAY_02:  Talk(SAY_SLAY_W_2,   unitTarget); break;
-                    case SPELL_VOLAZJ_WHISPER_SLAY_03:  Talk(SAY_SLAY_W_3,   unitTarget); break;
-                    case SPELL_VOLAZJ_WHISPER_DEATH_01: Talk(SAY_DEATH_W_1,  unitTarget); break;
-                    case SPELL_VOLAZJ_WHISPER_DEATH_02: Talk(SAY_DEATH_W_2,  unitTarget); break;
+                    case SPELL_VOLAZJ_WHISPER_AGGRO:    Talk(SAY_AGGRO_W,    target); break;
+                    case SPELL_VOLAZJ_WHISPER_INSANITY: Talk(SAY_INSANITY_W, target); break;
+                    case SPELL_VOLAZJ_WHISPER_SLAY_01:  Talk(SAY_SLAY_W_1,   target); break;
+                    case SPELL_VOLAZJ_WHISPER_SLAY_02:  Talk(SAY_SLAY_W_2,   target); break;
+                    case SPELL_VOLAZJ_WHISPER_SLAY_03:  Talk(SAY_SLAY_W_3,   target); break;
+                    case SPELL_VOLAZJ_WHISPER_DEATH_01: Talk(SAY_DEATH_W_1,  target); break;
+                    case SPELL_VOLAZJ_WHISPER_DEATH_02: Talk(SAY_DEATH_W_2,  target); break;
                 }
             }
 
@@ -405,6 +407,17 @@ class npc_twisted_visage : public CreatureScript
 
                 DoCast(summoner, SPELL_SUMMON_TWISTED_VISAGE_SPAWN, true);
 
+                // #569 (AC spell_herald_volzaj_insanity: summon->AddThreat(plrTarget) + SetInCombatWith both ways): engage the
+                // phased insanity target at once instead of waiting for it to walk into aggro range.
+                for (auto&& ref : me->GetMap()->GetPlayers())
+                    if (Player* player = ref.GetSource())
+                        if (player->IsAlive() && player != summoner && (player->GetPhaseMask() & me->GetPhaseMask() & ~uint32(1)))
+                        {
+                            me->GetThreatManager().AddThreat(player, 0.0f);
+                            AttackStart(player);
+                            break;
+                        }
+
                 if (Player* player = summoner->ToPlayer())
                 {
                     _class = player->GetClass();
@@ -412,7 +425,7 @@ class npc_twisted_visage : public CreatureScript
                     if (_class == CLASS_DRUID && player->HasAura(768) || player->HasAura(9634))
                         DoCast(me, SPELL_CAT_FORM);
 
-                    if (_class == CLASS_PALADIN && roll_chance(50))
+                    if (_class == CLASS_PALADIN && roll_chance_i(50))
                         DoCast(me, SPELL_SEAL_OF_COMMAND);
                 }
             }
@@ -442,16 +455,12 @@ class npc_twisted_visage : public CreatureScript
 
             void JustEngagedWith(Unit* who) override { }
 
-            void SpellHitTarget(WorldObject* target, SpellInfo const* spell) override
+            void SpellHitTarget(Unit* target, SpellInfo const* spell) override
             {
-                Unit* unitTarget = target ? target->ToUnit() : nullptr;
-                if (!unitTarget)
-                    return;
-
                 switch (spell->Id)
                 {
                     case SPELL_SUMMON_TWISTED_VISAGE_SPAWN:
-                        unitTarget->CastSpell(me, SPELL_SUMMON_TWISTED_VISAGE_SPAWN_EFFECT, true);
+                        target->CastSpell(me, SPELL_SUMMON_TWISTED_VISAGE_SPAWN_EFFECT, true);
                         break;
                 }
             }

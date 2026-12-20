@@ -1,5 +1,5 @@
 /*
-* This file is part of the Legends of Azeroth Pandaria Project. See THANKS file for Copyright information
+* This file is part of the Pandaria 5.4.8 Project. See THANKS file for Copyright information
 *
 * This program is free software; you can redistribute it and/or modify it
 * under the terms of the GNU General Public License as published by the
@@ -36,24 +36,62 @@ EndContentData */
 #include "Player.h"
 #include "WorldSession.h"
 #include "Vehicle.h"
+#include "SpellAuras.h"
+#include "SpellScript.h"
+#include "ObjectAccessor.h"
 
 enum TanarisData
 {
     SPELL_EMERGENCY_ROCKET_PACK             = 75730,
     SPELL_ENABLE_ABILITIES                  = 75990,
     SPELL_TEMP_INVISIBILITY                 = 3680,
+    SPELL_ROCKET_RESCUE_PACK_BLASTOFF       = 75710,
+    SPELL_SLOW_FALL                         = 130,
 
     NPC_STEAMWHEEDLE_BALLOON                = 40505,
+    NPC_STEAMWHEEDLE_SURVIVOR               = 38571,
+    NPC_STEAMWHEEDLE_SURVIVOR_CREDIT        = 38576,
 
     EVENT_RIDE_INVOKER                      = 1,
     EVENT_START_WAYPOINT                    = 2,
+    EVENT_BOARD_TIMEOUT                     = 3,
 
     ACTION_RIDE_INVOKER                     = 1,
     ACTION_ENABLE_ABILITIES                 = 2,
     ACTION_START_WP                         = 3,
 
+    POINT_BALLOON_TAKEOFF                   = 1,
+    POINT_BALLOON_PATROL                    = 2,
+
     QUEST_ENTRY_ROCKET_RESCUE_A             = 25050,
     QUEST_ENTRY_ROCKET_RESCUE_H             = 24910
+};
+
+// Rocket Rescue balloon flight: a short take-off leg from the Gadgetzan docks to the
+// Steamwheedle Port ruins, then a closed patrol loop over the ruins (its last point is the
+// last take-off point, so the loop restarts seamlessly).
+Position const SteamwheedleBalloonTakeoffPath[] =
+{
+    { -7090.10f, -3909.76f, 75.0f },
+    { -7050.32f, -4211.33f, 75.0f },
+    { -6875.14f, -4618.66f, 75.0f }
+};
+
+Position const SteamwheedleBalloonPatrolPath[] =
+{
+    { -6796.45f, -4735.78f, 75.0f },
+    { -6767.71f, -4796.64f, 75.0f },
+    { -6767.39f, -4889.12f, 75.0f },
+    { -6869.06f, -4908.59f, 75.0f },
+    { -6980.09f, -4898.15f, 75.0f },
+    { -7089.12f, -4832.38f, 75.0f },
+    { -7098.96f, -4682.06f, 75.0f },
+    { -7086.16f, -4553.28f, 75.0f },
+    { -7141.32f, -4441.87f, 75.0f },
+    { -7068.47f, -4360.89f, 75.0f },
+    { -6998.87f, -4385.42f, 75.0f },
+    { -6929.76f, -4617.46f, 75.0f },
+    { -6875.14f, -4618.66f, 75.0f }
 };
 
 /*######
@@ -185,11 +223,11 @@ enum CustodianOfTime
     WHISPER_CUSTODIAN_14    = 13
 };
 
-struct npc_custodian_of_time : public EscortAI
+struct npc_custodian_of_time : public npc_escortAI
 {
-    npc_custodian_of_time(Creature* creature) : EscortAI(creature) { }
+    npc_custodian_of_time(Creature* creature) : npc_escortAI(creature) { }
 
-    void WaypointReached(uint32 waypointId, uint32 pathId) override
+    void WaypointReached(uint32 waypointId) override
     {
         if (Player* player = GetPlayerForEscort())
         {
@@ -268,7 +306,7 @@ struct npc_custodian_of_time : public EscortAI
                 float Radius = 10.0f;
                 if (me->IsWithinDistInMap(who, Radius))
                 {
-                    Start(false, who->GetGUID());
+                    Start(false, false, who->GetGUID());
                 }
             }
         }
@@ -279,7 +317,7 @@ struct npc_custodian_of_time : public EscortAI
 
     void UpdateAI(uint32 diff) override
     {
-        EscortAI::UpdateAI(diff);
+        npc_escortAI::UpdateAI(diff);
     }
 };
 
@@ -292,59 +330,39 @@ class npc_steward_of_time : public CreatureScript
 public:
     npc_steward_of_time() : CreatureScript("npc_steward_of_time") { }
 
-    
+    bool OnQuestAccept(Player* player, Creature* /*creature*/, Quest const* quest) override
+    {
+        if (quest->GetQuestId() == 10279)                      //Quest: To The Master's Lair
+            player->CastSpell(player, 34891, true);               //(Flight through Caverns)
 
+        return false;
+    }
 
+    bool OnGossipSelect(Player* player, Creature* /*creature*/, uint32 /*sender*/, uint32 action) override
+    {
+        player->PlayerTalkClass->ClearMenus();
+        if (action == GOSSIP_ACTION_INFO_DEF + 1)
+            player->CastSpell(player, 34891, true);               //(Flight through Caverns)
 
-    
+        return true;
+    }
 
-        struct npc_steward_of_timeAI : public ScriptedAI
+    bool OnGossipHello(Player* player, Creature* creature) override
+    {
+        if (creature->IsQuestGiver())
+            player->PrepareQuestMenu(creature->GetGUID());
+
+        if (player->GetQuestStatus(10279) == QUEST_STATUS_INCOMPLETE || player->GetQuestRewardStatus(10279))
         {
-            npc_steward_of_timeAI(Creature* creature) : ScriptedAI(creature) { }
-
-            void OnQuestAccept(Player* player, Quest const* quest) override
-            {
-
-            if (quest->GetQuestId() == 10279)                      //Quest: To The Master's Lair
-                player->CastSpell(player, 34891, true);               //(Flight through Caverns)
-
-            return;
-    
-            }
-                    bool OnGossipHello(Player* player) override
-            {
-
-            if (me->IsQuestGiver())
-                player->PrepareQuestMenu(me->GetGUID());
-
-            if (player->GetQuestStatus(10279) == QUEST_STATUS_INCOMPLETE || player->GetQuestRewardStatus(10279))
-            {
-                player->ADD_GOSSIP_ITEM_DB(player->GetDefaultGossipMenuForSource(me), 0, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 1);
-                player->SEND_GOSSIP_MENU(9978, me->GetGUID());
-            }
-            else
-                player->SEND_GOSSIP_MENU(9977, me->GetGUID());
-
-            return true;
-    
-            }
-        
-            bool OnGossipSelect(Player* player, uint32 sender, uint32 action) override
-            {
-
-                    player->PlayerTalkClass->ClearMenus();
-                    if (action == GOSSIP_ACTION_INFO_DEF + 1)
-                        player->CastSpell(player, 34891, true);               //(Flight through Caverns)
-
-                    return true;
-    
-            }
-};
-
-        CreatureAI* GetAI(Creature* creature) const override
-        {
-            return new npc_steward_of_timeAI(creature);
+            player->ADD_GOSSIP_ITEM_DB(player->GetDefaultGossipMenuForSource(creature), 0, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 1);
+            player->SEND_GOSSIP_MENU(9978, creature->GetGUID());
         }
+        else
+            player->SEND_GOSSIP_MENU(9977, creature->GetGUID());
+
+        return true;
+    }
+
 };
 
 /*######
@@ -370,18 +388,32 @@ class npc_OOX17 : public CreatureScript
 public:
     npc_OOX17() : CreatureScript("npc_OOX17") { }
 
-    
+    bool OnQuestAccept(Player* player, Creature* creature, Quest const* quest) override
+    {
+        if (quest->GetQuestId() == Q_OOX17)
+        {
+            creature->SetFaction(113);
+            creature->SetFullHealth();
+            creature->SetUInt32Value(UNIT_FIELD_BYTES_1, 0);
+            creature->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_IMMUNE_TO_PC);
+            creature->AI()->Talk(SAY_OOX_START);
+
+            if (npc_escortAI* pEscortAI = CAST_AI(npc_OOX17::npc_OOX17AI, creature->AI()))
+                pEscortAI->Start(true, false, player->GetGUID());
+        }
+        return true;
+    }
 
     CreatureAI* GetAI(Creature* creature) const override
     {
         return new npc_OOX17AI(creature);
     }
 
-    struct npc_OOX17AI : public EscortAI
+    struct npc_OOX17AI : public npc_escortAI
     {
-        npc_OOX17AI(Creature* creature) : EscortAI(creature) { }
+        npc_OOX17AI(Creature* creature) : npc_escortAI(creature) { }
 
-        void WaypointReached(uint32 waypointId, uint32 pathId) override
+        void WaypointReached(uint32 waypointId) override
         {
             if (Player* player = GetPlayerForEscort())
             {
@@ -420,24 +452,7 @@ public:
         {
             summoned->AI()->AttackStart(me);
         }
-                void OnQuestAccept(Player* player, Quest const* quest) override
-            {
-
-            if (quest->GetQuestId() == Q_OOX17)
-            {
-                me->SetFaction(113);
-                me->SetFullHealth();
-                me->SetUInt32Value(UNIT_FIELD_BYTES_1, 0);
-                me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_IMMUNE_TO_PC);
-                Talk(SAY_OOX_START);
-
-                if (EscortAI* pEscortAI = this)
-                    pEscortAI->Start(true, player->GetGUID());
-            }
-            return;
-    
-            }
-        };
+    };
 };
 
 /*####
@@ -468,7 +483,16 @@ class npc_tooga : public CreatureScript
 public:
     npc_tooga() : CreatureScript("npc_tooga") { }
 
-    
+    bool OnQuestAccept(Player* player, Creature* creature, const Quest* quest) override
+    {
+        if (quest->GetQuestId() == QUEST_TOOGA)
+        {
+            if (npc_toogaAI* pToogaAI = CAST_AI(npc_tooga::npc_toogaAI, creature->AI()))
+                pToogaAI->StartFollow(player, FACTION_TOOG_ESCORTEE, quest);
+        }
+
+        return true;
+    }
 
     CreatureAI* GetAI(Creature* creature) const override
     {
@@ -589,53 +613,35 @@ public:
 
             DoMeleeAttackIfReady();
         }
-                void OnQuestAccept(Player* player, Quest const* quest) override
-            {
-
-            if (quest->GetQuestId() == QUEST_TOOGA)
-            {
-                if (npc_toogaAI* pToogaAI = this)
-                    pToogaAI->StartFollow(player, FACTION_TOOG_ESCORTEE, quest);
-            }
-
-            return;
-    
-            }
-        };
+    };
 
 };
 
 class npc_steamwheedle_balloon : public CreatureScript
 {
 public:
-   npc_steamwheedle_balloon() : CreatureScript("npc_steamwheedle_balloon") { }
+    npc_steamwheedle_balloon() : CreatureScript("npc_steamwheedle_balloon") { }
 
-    
-        struct npc_steamwheedle_balloonAI : public ScriptedAI
+    bool OnGossipHello(Player* player, Creature* creature) override
+    {
+        if (player->GetQuestStatus(QUEST_ENTRY_ROCKET_RESCUE_H) == QUEST_STATUS_INCOMPLETE ||
+            player->GetQuestStatus(QUEST_ENTRY_ROCKET_RESCUE_A) == QUEST_STATUS_INCOMPLETE)
         {
-            npc_steamwheedle_balloonAI(Creature* creature) : ScriptedAI(creature) { }
-
-            bool OnGossipHello(Player* player) override
+            if (!player->GetVehicleBase() && !creature->HasAura(SPELL_TEMP_INVISIBILITY))
             {
-
-            if (player->GetQuestStatus(QUEST_ENTRY_ROCKET_RESCUE_H) == QUEST_STATUS_INCOMPLETE || player->GetQuestStatus(QUEST_ENTRY_ROCKET_RESCUE_A))
-            {
-                if (!player->GetVehicleBase() && !me->HasAura(SPELL_TEMP_INVISIBILITY))
+                if (Creature* balloon = player->SummonCreature(NPC_STEAMWHEEDLE_BALLOON,
+                    creature->GetPositionX(), creature->GetPositionY(), creature->GetPositionZ(),
+                    creature->GetOrientation(), TEMPSUMMON_MANUAL_DESPAWN, 600000ms))
                 {
-                    player->SummonCreature(NPC_STEAMWHEEDLE_BALLOON, me->GetPositionX(), me->GetPositionY(), me->GetPositionZ(), me->GetOrientation(), TEMPSUMMON_MANUAL_DESPAWN, 600000ms);
-                    me->AddAura(SPELL_TEMP_INVISIBILITY, me);
-                    return true;
+                    // The summoned balloon uses vehicle 752, which provides the controllable casting seat
+                    // (rocket / bomb action bar) on the balloon itself; no nested accessory vehicle.
+                    player->EnterVehicle(balloon, 0);
+                    creature->AddAura(SPELL_TEMP_INVISIBILITY, creature);
                 }
             }
-            return true;
-    
-            }
-        };
-
-        CreatureAI* GetAI(Creature* creature) const override
-        {
-            return new npc_steamwheedle_balloonAI(creature);
         }
+        return true;
+    }
 };
 
 class npc_steamwheedle_balloon_escort : public CreatureScript
@@ -643,35 +649,23 @@ class npc_steamwheedle_balloon_escort : public CreatureScript
 public:
     npc_steamwheedle_balloon_escort() : CreatureScript("npc_steamwheedle_balloon_escort") { }
 
-    struct npc_steamwheedle_balloon_escortAI : public EscortAI
+    struct npc_steamwheedle_balloon_escortAI : public ScriptedAI
     {
-        npc_steamwheedle_balloon_escortAI(Creature* creature) : EscortAI(creature)
+        npc_steamwheedle_balloon_escortAI(Creature* creature) : ScriptedAI(creature) { }
+
+        void OnCharmed(bool /*apply*/) override { }
+
+        void MovementInform(uint32 type, uint32 point) override
         {
-            playerQuester = nullptr;
-        }
+            if (type != EFFECT_MOTION_TYPE)
+                return;
 
-        EventMap events;
-
-        void OnCharmed(bool apply) override { }
-
-        void WaypointReached(uint32 waypointId, uint32 pathId) override
-        {
-            switch (waypointId)
+            switch (point)
             {
-                case 3:
-                {
-                    if (playerQuester && playerQuester != NULL)
-                    {
-                        if (Creature* vehicle = playerQuester->GetVehicleCreatureBase())
-                            vehicle->AI()->DoAction(ACTION_ENABLE_ABILITIES);
-                    }
+                case POINT_BALLOON_TAKEOFF:
+                case POINT_BALLOON_PATROL:
+                    StartPatrol();
                     break;
-                }
-                case 16:
-                {
-                    SetNextWaypoint(3, false);
-                    break;
-                }
                 default:
                     break;
             }
@@ -679,9 +673,47 @@ public:
 
         void IsSummonedBy(Unit* owner) override
         {
-            playerQuester = owner;
+            if (owner->GetTypeId() != TYPEID_PLAYER)
+            {
+                me->DespawnOrUnsummon();
+                return;
+            }
+
+            playerGuid = owner->GetGUID();
             me->SetReactState(REACT_PASSIVE);
-            events.ScheduleEvent(EVENT_START_WAYPOINT, 100ms);
+            me->SetDisableGravity(true);
+
+            // Boarding is asynchronous. Poll as a fallback in case the passenger callback is
+            // delivered before the AI update begins.
+            events.ScheduleEvent(EVENT_START_WAYPOINT, 250ms);
+            // Never leave an unattended balloon flying: if the player does not get on, remove it.
+            events.ScheduleEvent(EVENT_BOARD_TIMEOUT, 10s);
+        }
+
+        void PassengerBoarded(Unit* passenger, int8 /*seatId*/, bool apply) override
+        {
+            if (passenger->GetTypeId() != TYPEID_PLAYER || passenger->GetGUID() != playerGuid)
+                return;
+
+            if (!apply)
+            {
+                // The rider left (rocket pack, death, logout, dismount): the balloon is private to
+                // that player, so it goes away with them.
+                if (!despawning)
+                {
+                    despawning = true;
+                    me->DespawnOrUnsummon(1000);
+                }
+                return;
+            }
+
+            boarded = true;
+
+            // Arm the rescue spells as soon as the player is seated: all of them require the
+            // "Enable Abilities" aura on the vehicle.
+            DoAction(ACTION_ENABLE_ABILITIES);
+            passenger->ToPlayer()->VehicleSpellInitialize();
+            events.RescheduleEvent(EVENT_START_WAYPOINT, 500ms);
         }
 
         void DoAction(int32 action) override
@@ -689,11 +721,17 @@ public:
             switch (action)
             {
                 case ACTION_START_WP:
-                {
-                    SetRun(true); Start(false, ObjectGuid::Empty, NULL, false, true);
-                    SetDespawnAtEnd(false);
+                    if (started)
+                        break;
+
+                    started = true;
+                    me->GetMotionMaster()->MoveSmoothPath(
+                        POINT_BALLOON_TAKEOFF, SteamwheedleBalloonTakeoffPath,
+                        std::size(SteamwheedleBalloonTakeoffPath), false, true);
                     break;
-                }
+                case ACTION_ENABLE_ABILITIES:
+                    me->AddAura(SPELL_ENABLE_ABILITIES, me);
+                    break;
                 default:
                     break;
             }
@@ -702,7 +740,6 @@ public:
         void UpdateAI(uint32 diff) override
         {
             events.Update(diff);
-            EscortAI::UpdateAI(diff);
 
             while (uint32 eventId = events.ExecuteEvent())
             {
@@ -710,18 +747,39 @@ public:
                 {
                     case EVENT_START_WAYPOINT:
                     {
-                        events.CancelEvent(EVENT_START_WAYPOINT);
-                        DoAction(ACTION_START_WP);
+                        Player* player = ObjectAccessor::GetPlayer(*me, playerGuid);
+                        if (player && player->GetVehicleBase() == me)
+                            DoAction(ACTION_START_WP);
+                        else if (!started)
+                            events.ScheduleEvent(EVENT_START_WAYPOINT, 250ms);
                         break;
                     }
+                    case EVENT_BOARD_TIMEOUT:
+                        if (!boarded && !despawning)
+                        {
+                            despawning = true;
+                            me->DespawnOrUnsummon();
+                        }
+                        break;
                     default:
                         break;
                 }
             }
         }
 
-    protected:
-        Unit* playerQuester;
+    private:
+        void StartPatrol()
+        {
+            me->GetMotionMaster()->MoveSmoothPath(
+                POINT_BALLOON_PATROL, SteamwheedleBalloonPatrolPath,
+                std::size(SteamwheedleBalloonPatrolPath), false, true);
+        }
+
+        EventMap events;
+        ObjectGuid playerGuid;
+        bool started = false;
+        bool boarded = false;
+        bool despawning = false;
     };
 
     CreatureAI* GetAI(Creature* creature) const override
@@ -794,23 +852,86 @@ class spell_emergency_rocket_pack : public SpellScript
 
     void HandleReturnToGadgetzan()
     {
-        if (Unit* caster = GetCaster())
-        {
-            if (Unit* passenger = caster->GetVehicleKit()->GetPassenger(0))
-            {
-                if (Vehicle* vehicle = caster->GetVehicleKit())
-                    vehicle->GetBase()->ToCreature()->DespawnOrUnsummon(2000);
+        Unit* caster = GetCaster();
+        if (!caster)
+            return;
 
-                passenger->ExitVehicle();
-                passenger->CastSpell(caster, SPELL_EMERGENCY_ROCKET_PACK, true);
-                passenger->GetMotionMaster()->MoveJump(-7114.65f, -3888.82f, 75.0f, 45.0f, 25.0f, 10);
+        Vehicle* vehicle = caster->GetVehicleKit();
+        if (!vehicle)
+            return;
+
+        if (Unit* passenger = vehicle->GetPassenger(0))
+        {
+            if (Creature* vehicleCreature = vehicle->GetBase()->ToCreature())
+                vehicleCreature->DespawnOrUnsummon(2000);
+
+            passenger->ExitVehicle();
+            passenger->RemoveAurasDueToSpell(SPELL_EMERGENCY_ROCKET_PACK);
+            passenger->CastSpell(caster, SPELL_EMERGENCY_ROCKET_PACK, true);
+            // The rocket-pack visual is a permanent aura in the spell data: cap it.
+            if (Aura* rocketPack = passenger->GetAura(SPELL_EMERGENCY_ROCKET_PACK))
+            {
+                rocketPack->SetMaxDuration(10 * IN_MILLISECONDS);
+                rocketPack->SetDuration(10 * IN_MILLISECONDS);
             }
+            // The flight back ends 64 yards above Gadgetzan: land softly.
+            passenger->CastSpell(passenger, SPELL_SLOW_FALL, true);
+            passenger->GetMotionMaster()->MoveJump(-7114.65f, -3888.82f, 75.0f, 45.0f, 25.0f, 10);
         }
     }
 
     void Register() override
     {
         AfterCast += SpellCastFn(spell_emergency_rocket_pack::HandleReturnToGadgetzan);
+    }
+};
+
+// Rocket Delivery Impact (72337), triggered by Deliver Life-Rocket (75560): the dummy effect hits every
+// Steamwheedle Survivor within 10 yards of the impact point (target list built from the spell's
+// implicit-target conditions). Each survivor rescued gives the rider one 38576 credit.
+class spell_rocket_rescue_deliver_life_rocket : public SpellScript
+{
+    PrepareSpellScript(spell_rocket_rescue_deliver_life_rocket);
+
+    void HandleDummy(SpellEffIndex /*effIndex*/)
+    {
+        Unit* caster = GetCaster();
+        Creature* survivor = GetHitCreature();
+        if (!caster || !survivor || survivor->GetEntry() != NPC_STEAMWHEEDLE_SURVIVOR || !survivor->IsAlive())
+            return;
+
+        Player* player = caster->GetCharmerOrOwnerPlayerOrPlayerItself();
+        if (!player)
+            if (Vehicle* vehicle = caster->GetVehicleKit())
+                if (Unit* passenger = vehicle->GetPassenger(0))
+                    player = passenger->ToPlayer();
+
+        if (!player ||
+            (player->GetQuestStatus(QUEST_ENTRY_ROCKET_RESCUE_H) != QUEST_STATUS_INCOMPLETE &&
+             player->GetQuestStatus(QUEST_ENTRY_ROCKET_RESCUE_A) != QUEST_STATUS_INCOMPLETE))
+            return;
+
+        player->KilledMonsterCredit(NPC_STEAMWHEEDLE_SURVIVOR_CREDIT);
+        // The survivor blasts off with the rocket pack and respawns later.
+        survivor->CastSpell(survivor, SPELL_ROCKET_RESCUE_PACK_BLASTOFF, true);
+        survivor->DespawnOrUnsummon(2000);
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget += SpellEffectFn(spell_rocket_rescue_deliver_life_rocket::HandleDummy, EFFECT_0, SPELL_EFFECT_DUMMY);
+    }
+};
+
+// The rocket-pack visual aura is permanent in the spell data; older rides could leave it saved on the character.
+class player_rocket_rescue_aura_cleanup : public PlayerScript
+{
+public:
+    player_rocket_rescue_aura_cleanup() : PlayerScript("player_rocket_rescue_aura_cleanup") { }
+
+    void OnLogin(Player* player) override
+    {
+        player->RemoveAurasDueToSpell(SPELL_EMERGENCY_ROCKET_PACK);
     }
 };
 
@@ -823,4 +944,6 @@ void AddSC_tanaris()
     new npc_steamwheedle_balloon_escort();
     new creature_script<npc_balloon_throwing_station>("npc_balloon_throwing_station");
     new spell_script<spell_emergency_rocket_pack>("spell_emergency_rocket_pack");
+    new spell_script<spell_rocket_rescue_deliver_life_rocket>("spell_rocket_rescue_deliver_life_rocket");
+    new player_rocket_rescue_aura_cleanup();
 }

@@ -22,20 +22,40 @@
 #include "GuildFinderMgr.h"
 #include "GuildMgr.h"
 #include "AchievementMgr.h"
-#include "GuildFinderPackets.h"
 
-void WorldSession::HandleGuildFinderAddApplication(WorldPackets::GuildFinder::LFGuildAddApplication& packet)
+void WorldSession::HandleGuildFinderAddApplication(WorldPacket& recvPacket)
 {
     TC_LOG_DEBUG("network", "WORLD: Received CMSG_LF_GUILD_ADD_APPLICATION");
 
     if (sGuildFinderMgr->GetAllMembershipRequestsForPlayer(GetPlayer()->GetGUID().GetCounter()).size() == 10)
         return;
 
-    uint32 classRoles = packet.ClassRoles;
-    uint32 availability = packet.Availability;
-    uint32 guildInterests = packet.GuildInterests;
-    ObjectGuid guid = packet.GuildGuid;
-    std::string comment = packet.Comment;
+    uint32 classRoles = 0;
+    uint32 availability = 0;
+    uint32 guildInterests = 0;
+
+    recvPacket >> classRoles >> availability >> guildInterests;
+
+    ObjectGuid guid;
+    guid[7] = recvPacket.ReadBit();
+    guid[5] = recvPacket.ReadBit();
+    guid[2] = recvPacket.ReadBit();
+    guid[6] = recvPacket.ReadBit();
+    guid[1] = recvPacket.ReadBit();
+    guid[0] = recvPacket.ReadBit();
+    uint16 commentLength = recvPacket.ReadBits(10);
+    guid[3] = recvPacket.ReadBit();
+    guid[4] = recvPacket.ReadBit();
+
+    recvPacket.ReadByteSeq(guid[4]);
+    recvPacket.ReadByteSeq(guid[0]);
+    recvPacket.ReadByteSeq(guid[2]);
+    std::string comment = recvPacket.ReadString(commentLength);
+    recvPacket.ReadByteSeq(guid[6]);
+    recvPacket.ReadByteSeq(guid[1]);
+    recvPacket.ReadByteSeq(guid[5]);
+    recvPacket.ReadByteSeq(guid[7]);
+    recvPacket.ReadByteSeq(guid[3]);
 
     uint32 guildLowGuid = guid.GetCounter();
 
@@ -52,13 +72,15 @@ void WorldSession::HandleGuildFinderAddApplication(WorldPackets::GuildFinder::LF
     sGuildFinderMgr->AddMembershipRequest(guildLowGuid, request);
 }
 
-void WorldSession::HandleGuildFinderBrowse(WorldPackets::GuildFinder::LFGuildBrowse& packet)
+void WorldSession::HandleGuildFinderBrowse(WorldPacket& recvPacket)
 {
     TC_LOG_DEBUG("network", "WORLD: Received CMSG_LF_GUILD_BROWSE");
-    uint32 classRoles = packet.ClassRoles;
-    uint32 availability = packet.Availability;
-    uint32 guildInterests = packet.GuildInterests;
-    uint32 playerLevel = packet.PlayerLevel; // Raw player level (1-85), do they use MAX_FINDER_LEVEL when on level 85 ?
+    uint32 classRoles = 0;
+    uint32 availability = 0;
+    uint32 guildInterests = 0;
+    uint32 playerLevel = 0; // Raw player level (1-85), do they use MAX_FINDER_LEVEL when on level 85 ?
+
+    recvPacket >> playerLevel >> availability >> classRoles >> guildInterests;
 
     if (!(classRoles & GUILDFINDER_ALL_ROLES) || classRoles > GUILDFINDER_ALL_ROLES)
         return;
@@ -140,11 +162,29 @@ void WorldSession::HandleGuildFinderBrowse(WorldPackets::GuildFinder::LFGuildBro
     player->SendDirectMessage(&data);
 }
 
-void WorldSession::HandleGuildFinderDeclineRecruit(WorldPackets::GuildFinder::LFGuildDeclineRecruit& packet)
+void WorldSession::HandleGuildFinderDeclineRecruit(WorldPacket& recvPacket)
 {
     TC_LOG_DEBUG("network", "WORLD: Received CMSG_LF_GUILD_DECLINE_RECRUIT");
 
-    ObjectGuid playerGuid = packet.PlayerGuid;
+    ObjectGuid playerGuid;
+
+    playerGuid[6] = recvPacket.ReadBit();
+    playerGuid[7] = recvPacket.ReadBit();
+    playerGuid[3] = recvPacket.ReadBit();
+    playerGuid[1] = recvPacket.ReadBit();
+    playerGuid[2] = recvPacket.ReadBit();
+    playerGuid[0] = recvPacket.ReadBit();
+    playerGuid[4] = recvPacket.ReadBit();
+    playerGuid[5] = recvPacket.ReadBit();
+
+    recvPacket.ReadByteSeq(playerGuid[0]);
+    recvPacket.ReadByteSeq(playerGuid[7]);
+    recvPacket.ReadByteSeq(playerGuid[1]);
+    recvPacket.ReadByteSeq(playerGuid[6]);
+    recvPacket.ReadByteSeq(playerGuid[4]);
+    recvPacket.ReadByteSeq(playerGuid[3]);
+    recvPacket.ReadByteSeq(playerGuid[5]);
+    recvPacket.ReadByteSeq(playerGuid[2]);
 
     if (!playerGuid.IsPlayer())
         return;
@@ -152,7 +192,7 @@ void WorldSession::HandleGuildFinderDeclineRecruit(WorldPackets::GuildFinder::LF
     sGuildFinderMgr->RemoveMembershipRequest(playerGuid.GetCounter(), GetPlayer()->GetGuildId());
 }
 
-void WorldSession::HandleGuildFinderGetApplications(WorldPackets::GuildFinder::LFGuildGetApplications&)
+void WorldSession::HandleGuildFinderGetApplications(WorldPacket& /*recvPacket*/)
 {
     TC_LOG_DEBUG("network", "WORLD: Received CMSG_LF_GUILD_GET_APPLICATIONS"); // Empty opcode
 
@@ -215,9 +255,12 @@ void WorldSession::HandleGuildFinderGetApplications(WorldPackets::GuildFinder::L
 }
 
 // Lists all recruits for a guild - Misses times
-void WorldSession::HandleGuildFinderGetRecruits(WorldPackets::GuildFinder::LFGuildGetRecruits&)
+void WorldSession::HandleGuildFinderGetRecruits(WorldPacket& recvPacket)
 {
     TC_LOG_DEBUG("network", "WORLD: Received CMSG_LF_GUILD_GET_RECRUITS");
+
+    uint32 unkTime = 0;
+    recvPacket >> unkTime;
 
     Player* player = GetPlayer();
     if (!player->GetGuildId())
@@ -280,7 +323,7 @@ void WorldSession::HandleGuildFinderGetRecruits(WorldPackets::GuildFinder::LFGui
     player->SendDirectMessage(&data);
 }
 
-void WorldSession::HandleGuildFinderPostRequest(WorldPackets::GuildFinder::LFGuildPostRequest&)
+void WorldSession::HandleGuildFinderPostRequest(WorldPacket& /*recvPacket*/)
 {
     TC_LOG_DEBUG("network", "WORLD: Received CMSG_LF_GUILD_POST_REQUEST"); // Empty opcode
 
@@ -319,11 +362,29 @@ void WorldSession::HandleGuildFinderPostRequest(WorldPackets::GuildFinder::LFGui
     player->SendDirectMessage(&data);
 }
 
-void WorldSession::HandleGuildFinderRemoveApplication(WorldPackets::GuildFinder::LFGuildRemoveApplication& packet)
+void WorldSession::HandleGuildFinderRemoveApplication(WorldPacket& recvPacket)
 {
     TC_LOG_DEBUG("network", "WORLD: Received CMSG_LF_GUILD_REMOVE_APPLICATION");
 
-    ObjectGuid guildGuid = packet.GuildGuid;
+    ObjectGuid guildGuid;
+
+    guildGuid[7] = recvPacket.ReadBit();
+    guildGuid[5] = recvPacket.ReadBit();
+    guildGuid[4] = recvPacket.ReadBit();
+    guildGuid[1] = recvPacket.ReadBit();
+    guildGuid[6] = recvPacket.ReadBit();
+    guildGuid[3] = recvPacket.ReadBit();
+    guildGuid[2] = recvPacket.ReadBit();
+    guildGuid[0] = recvPacket.ReadBit();
+
+    recvPacket.ReadByteSeq(guildGuid[6]);
+    recvPacket.ReadByteSeq(guildGuid[3]);
+    recvPacket.ReadByteSeq(guildGuid[7]);
+    recvPacket.ReadByteSeq(guildGuid[1]);
+    recvPacket.ReadByteSeq(guildGuid[2]);
+    recvPacket.ReadByteSeq(guildGuid[0]);
+    recvPacket.ReadByteSeq(guildGuid[5]);
+    recvPacket.ReadByteSeq(guildGuid[4]);
 
     if (!guildGuid.IsGuild())
         return;
@@ -332,21 +393,23 @@ void WorldSession::HandleGuildFinderRemoveApplication(WorldPackets::GuildFinder:
 }
 
 // Sent any time a guild master sets an option in the interface and when listing / unlisting his guild
-void WorldSession::HandleGuildFinderSetGuildPost(WorldPackets::GuildFinder::LFGuildSetGuildPost& packet)
+void WorldSession::HandleGuildFinderSetGuildPost(WorldPacket& recvPacket)
 {
     TC_LOG_DEBUG("network", "WORLD: Received CMSG_LF_GUILD_SET_GUILD_POST");
 
-    uint32 classRoles = packet.ClassRoles;
-    uint32 availability = packet.Availability;
-    uint32 guildInterests = packet.GuildInterests;
-    uint32 level = packet.Level;
+    uint32 classRoles = 0;
+    uint32 availability = 0;
+    uint32 guildInterests =  0;
+    uint32 level = 0;
 
+    recvPacket >> level >> availability >> classRoles >> guildInterests;
     // Level sent is zero if untouched, force to any (from interface). Idk why
     if (!level)
         level = ANY_FINDER_LEVEL;
 
-    bool listed = packet.Listed;
-    std::string comment = packet.Comment;
+    uint16 length = recvPacket.ReadBits(10);
+    bool listed = recvPacket.ReadBit();
+    std::string comment = recvPacket.ReadString(length);
 
     if (!(classRoles & GUILDFINDER_ALL_ROLES) || classRoles > GUILDFINDER_ALL_ROLES)
         return;

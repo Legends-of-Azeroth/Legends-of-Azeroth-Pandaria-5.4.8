@@ -1,5 +1,5 @@
 /*
-* This file is part of the Legends of Azeroth Pandaria Project. See THANKS file for Copyright information
+* This file is part of the Pandaria 5.4.8 Project. See THANKS file for Copyright information
 *
 * This program is free software; you can redistribute it and/or modify it
 * under the terms of the GNU General Public License as published by the
@@ -27,7 +27,6 @@ EndScriptData */
 
 #include "ScriptMgr.h"
 #include "ScriptedCreature.h"
-#include "GameObjectAI.h"
 #include "uldaman.h"
 #include "Player.h"
 
@@ -114,7 +113,7 @@ class boss_archaedas : public CreatureScript
                 me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_DISABLE_MOVE);
             }
 
-            void SpellHit(WorldObject* /*caster*/, const SpellInfo* spell) override
+            void SpellHit(Unit* /*caster*/, const SpellInfo* spell) override
             {
                 // Being woken up from the altar, start the awaken sequence
                 if (spell == sSpellMgr->GetSpellInfo(SPELL_ARCHAEDAS_AWAKEN))
@@ -263,7 +262,7 @@ class npc_archaedas_minions : public CreatureScript
                 bAmIAwake = true;
             }
 
-            void SpellHit(WorldObject * /*caster*/, const SpellInfo* spell) override
+            void SpellHit(Unit * /*caster*/, const SpellInfo* spell) override
             {
                 // time to wake up, start animation
                 if (spell == sSpellMgr->GetSpellInfo(SPELL_ARCHAEDAS_AWAKEN))
@@ -380,30 +379,17 @@ class go_altar_of_archaedas : public GameObjectScript
     public:
         go_altar_of_archaedas() : GameObjectScript("go_altar_of_archaedas") { }
 
-        
-        struct go_altar_of_archaedasAI : public GameObjectAI
+        bool OnGossipHello(Player* player, GameObject* go) override
         {
-            go_altar_of_archaedasAI(GameObject* go) : GameObjectAI(go) { }
-
-            bool OnGossipHello(Player* player, bool isUse) override
-            {
-
-                InstanceScript* instance = player->GetInstanceScript();
-                if (!instance)
-                    return false;
-
-                player->CastSpell (player, SPELL_BOSS_OBJECT_VISUAL, false);
-
-                instance->SetData64(0, player->GetGUID());     // activate archaedas
-                me->SetFlag(GAMEOBJECT_FIELD_FLAGS, GO_FLAG_INTERACT_COND);
+            InstanceScript* instance = player->GetInstanceScript();
+            if (!instance)
                 return false;
-        
-            }
-        };
 
-        GameObjectAI* GetAI(GameObject* go) const override
-        {
-            return new go_altar_of_archaedasAI(go);
+            player->CastSpell (player, SPELL_BOSS_OBJECT_VISUAL, false);
+
+            instance->SetGuidData(0, player->GetGUID());     // activate archaedas
+            go->SetFlag(GAMEOBJECT_FIELD_FLAGS, GO_FLAG_INTERACT_COND);
+            return false;
         }
 };
 
@@ -413,35 +399,22 @@ class go_altar_of_stonekeepers : public GameObjectScript
     public:
         go_altar_of_stonekeepers() : GameObjectScript("go_altar_of_stonekeepers") { }
 
-        
-        struct go_altar_of_stonekeepersAI : public GameObjectAI
+        bool OnGossipHello(Player* player, GameObject* /*go*/) override
         {
-            go_altar_of_stonekeepersAI(GameObject* go) : GameObjectAI(go) { }
+            std::list<Creature*> stonekeepersList;
+            GetCreatureListWithEntryInGrid(stonekeepersList, player, NPC_STONEKEEPER, 50.0f);
+            stonekeepersList.remove_if([=](Creature* target) { return target && !target->IsAlive(); });
 
-            bool OnGossipHello(Player* player, bool isUse) override
+            if (stonekeepersList.empty())
+                return true;
+
+            if (Creature* stoneKeeper = Trinity::Containers::SelectRandomContainerElement(stonekeepersList))
             {
-
-                std::list<Creature*> stonekeepersList;
-                GetCreatureListWithEntryInGrid(stonekeepersList, player, NPC_STONEKEEPER, 50.0f);
-                stonekeepersList.remove_if([=](Creature* target) { return target && !target->IsAlive(); });
-
-                if (stonekeepersList.empty())
-                    return true;
-
-                if (Creature* stoneKeeper = Trinity::Containers::SelectRandomContainerElement(stonekeepersList))
-                {
-                    stoneKeeper->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE | UNIT_FLAG_DISABLE_MOVE | UNIT_FLAG_IMMUNE_TO_PC);
-                    stoneKeeper->SetFaction(14);
-                }
-                return false;
-    
+                stoneKeeper->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE | UNIT_FLAG_DISABLE_MOVE | UNIT_FLAG_IMMUNE_TO_PC);
+                stoneKeeper->SetFaction(14);
             }
-        };
-
-        GameObjectAI* GetAI(GameObject* go) const override
-        {
-            return new go_altar_of_stonekeepersAI(go);
-        }
+            return false;
+    }
 };
 
 //This is the actual function called only once durring InitScripts()

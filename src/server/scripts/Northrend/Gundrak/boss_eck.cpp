@@ -162,7 +162,7 @@ class npc_ruins_dweller : public CreatureScript
                 {
                     if (!me->FindNearestCreature(NPC_ECK, RANGE_ECK, true))
                     {
-                        instance->SetData64(DATA_RUIN_DWELLER_DIED, me->GetGUID());  
+                        instance->SetGuidData(DATA_RUIN_DWELLER_DIED, me->GetGUID());  
                         if (instance->GetData(DATA_ALIVE_RUIN_DWELLERS) == 0)
                             me->SummonCreature(NPC_ECK, EckSpawnPoint, TEMPSUMMON_CORPSE_TIMED_DESPAWN, 300000ms);
                     }            

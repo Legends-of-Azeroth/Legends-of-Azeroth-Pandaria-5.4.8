@@ -33,16 +33,34 @@
 #include "ServiceMgr.h"
 
 //void called when player click on auctioneer npc
-void WorldSession::HandleAuctionHelloOpcode(WorldPackets::AuctionHouse::AuctionHello& packet)
+void WorldSession::HandleAuctionHelloOpcode(WorldPacket& recvData)
 {
     TC_LOG_DEBUG("network", "WORLD: Received CMSG_AUCTION_HELLO");
 
-    ObjectGuid guid = packet.Auctioneer;                        //NPC guid
+    ObjectGuid guid;                                            //NPC guid
+
+    guid[1] = recvData.ReadBit();
+    guid[5] = recvData.ReadBit();
+    guid[2] = recvData.ReadBit();
+    guid[0] = recvData.ReadBit();
+    guid[3] = recvData.ReadBit();
+    guid[6] = recvData.ReadBit();
+    guid[4] = recvData.ReadBit();
+    guid[7] = recvData.ReadBit();
+
+    recvData.ReadByteSeq(guid[2]);
+    recvData.ReadByteSeq(guid[7]);
+    recvData.ReadByteSeq(guid[1]);
+    recvData.ReadByteSeq(guid[3]);
+    recvData.ReadByteSeq(guid[5]);
+    recvData.ReadByteSeq(guid[0]);
+    recvData.ReadByteSeq(guid[4]);
+    recvData.ReadByteSeq(guid[6]);
 
     Creature* unit = GetPlayer()->GetNPCIfCanInteractWith(guid, UNIT_NPC_FLAG_AUCTIONEER);
     if (!unit)
     {
-        TC_LOG_DEBUG("network", "WORLD: HandleAuctionHelloOpcode - Unit (GUID: {}) not found or you can't interact with him.", guid.GetCounter());
+        TC_LOG_DEBUG("network", "WORLD: HandleAuctionHelloOpcode - Unit (GUID: %u) not found or you can't interact with him.", guid.GetCounter());
         return;
     }
 
@@ -208,44 +226,99 @@ void WorldSession::SendAuctionOwnerNotification(AuctionEntry* auction)
 // }
 
 //this void creates new auction and adds auction to some auctionhouse
-void WorldSession::HandleAuctionSellItem(WorldPackets::AuctionHouse::AuctionSellItem& packet)
+void WorldSession::HandleAuctionSellItem(WorldPacket& recvData)
 {
-    ObjectGuid auctioneer = packet.Auctioneer;
-    uint64 bid = packet.Bid;
-    uint64 buyout = packet.Buyout;
-    uint32 etime = packet.Etime;
-    uint32 itemCount = packet.ItemCount;
-    ObjectGuid const* itemGuids = packet.ItemGuids;
-    uint32 const* count = packet.Count;
+    ObjectGuid auctioneer;
+    uint64 bid, buyout;
+    uint32 etime;
+    uint32 itemCount;
+
+    // 32 slots, value sent as 5 bits
+    ObjectGuid itemGuids[MAX_AUCTION_ITEMS];
+    uint32 count[MAX_AUCTION_ITEMS];
+
+    recvData >> buyout >> bid;
+    recvData >> etime;
 
     if (!bid || !etime)
+    {
+        recvData.rfinish();
         return;
+    }
 
     if (bid > MAX_MONEY_AMOUNT || buyout > MAX_MONEY_AMOUNT)
     {
-        TC_LOG_DEBUG("network", "WORLD: HandleAuctionSellItem - Player {} (GUID {}) attempted to sell item with higher price than max gold amount.", _player->GetName().c_str(), _player->GetGUID().GetCounter());
+        TC_LOG_DEBUG("network", "WORLD: HandleAuctionSellItem - Player %s (GUID %u) attempted to sell item with higher price than max gold amount.", _player->GetName().c_str(), _player->GetGUID().GetCounter());
         SendAuctionCommandResult(NULL, AUCTION_SELL_ITEM, ERR_AUCTION_DATABASE_ERROR);
+        recvData.rfinish();
         return;
     }
+
+    auctioneer[3] = recvData.ReadBit();
+    itemCount = recvData.ReadBits(5);
 
     if (itemCount > MAX_AUCTION_ITEMS)
     {
         SendAuctionCommandResult(NULL, AUCTION_SELL_ITEM, ERR_AUCTION_DATABASE_ERROR);
+        recvData.rfinish();
         return;
     }
 
-    for (uint32 i = 0; i < itemCount; i++)
+    auctioneer[0] = recvData.ReadBit();
+
+    for (uint8 i = 0; i < itemCount; i++)
     {
-        if (!itemGuids[i] || count[i] > 1000)
-            return;
+        itemGuids[i][4] = recvData.ReadBit();
+        itemGuids[i][6] = recvData.ReadBit();
+        itemGuids[i][2] = recvData.ReadBit();
+        itemGuids[i][3] = recvData.ReadBit();
+        itemGuids[i][5] = recvData.ReadBit();
+        itemGuids[i][7] = recvData.ReadBit();
+        itemGuids[i][1] = recvData.ReadBit();
+        itemGuids[i][0] = recvData.ReadBit();
     }
+
+    auctioneer[6] = recvData.ReadBit();
+    auctioneer[2] = recvData.ReadBit();
+    auctioneer[1] = recvData.ReadBit();
+    auctioneer[4] = recvData.ReadBit();
+    auctioneer[5] = recvData.ReadBit();
+    auctioneer[7] = recvData.ReadBit();
+
+    for (uint8 i = 0; i < itemCount; i++)
+    {
+        recvData.ReadByteSeq(itemGuids[i][3]);
+        recvData.ReadByteSeq(itemGuids[i][1]);
+        recvData >> count[i];
+        recvData.ReadByteSeq(itemGuids[i][6]);
+        recvData.ReadByteSeq(itemGuids[i][4]);
+        recvData.ReadByteSeq(itemGuids[i][5]);
+        recvData.ReadByteSeq(itemGuids[i][0]);
+        recvData.ReadByteSeq(itemGuids[i][2]);
+        recvData.ReadByteSeq(itemGuids[i][7]);
+
+        if (!itemGuids[i] || count[i] > 1000)
+        {
+            recvData.rfinish();
+            return;
+        }
+    }
+
+    recvData.ReadByteSeq(auctioneer[3]);
+    recvData.ReadByteSeq(auctioneer[7]);
+    recvData.ReadByteSeq(auctioneer[2]);
+    recvData.ReadByteSeq(auctioneer[5]);
+    recvData.ReadByteSeq(auctioneer[6]);
+    recvData.ReadByteSeq(auctioneer[1]);
+    recvData.ReadByteSeq(auctioneer[0]);
+    recvData.ReadByteSeq(auctioneer[4]);
 
     Creature* creature = GetPlayer()->GetNPCIfCanInteractWith(auctioneer, UNIT_NPC_FLAG_AUCTIONEER);
     if (!creature)
     {
         if (!creature)
         {
-            TC_LOG_DEBUG("network", "WORLD: HandleAuctionSellItem - Unit (GUID: {}) not found or you can't interact with him.", auctioneer.GetCounter());
+            TC_LOG_DEBUG("network", "WORLD: HandleAuctionSellItem - Unit (GUID: %u) not found or you can't interact with him.", auctioneer.GetCounter());
             return;
         }
     }
@@ -253,7 +326,7 @@ void WorldSession::HandleAuctionSellItem(WorldPackets::AuctionHouse::AuctionSell
     AuctionHouseEntry const* auctionHouseEntry = AuctionHouseMgr::GetAuctionHouseEntry(creature->GetFaction());
     if (!auctionHouseEntry)
     {
-        TC_LOG_DEBUG("network", "WORLD: HandleAuctionSellItem - Unit (GUID: {}) has wrong faction.", auctioneer.GetCounter());
+        TC_LOG_DEBUG("network", "WORLD: HandleAuctionSellItem - Unit (GUID: %u) has wrong faction.", auctioneer.GetCounter());
         return;
     }
 
@@ -353,7 +426,7 @@ void WorldSession::HandleAuctionSellItem(WorldPackets::AuctionHouse::AuctionSell
         CreatureData const* auctioneerData = sObjectMgr->GetCreatureData(creature->GetSpawnId());
         if (!auctioneerData)
         {
-            TC_LOG_ERROR("misc", "Data for auctioneer not found ({})", auctioneer.ToString().c_str());
+            TC_LOG_ERROR("misc", "Data for auctioneer not found (%s)", auctioneer.ToString().c_str());
             SendAuctionCommandResult(0, AUCTION_SELL_ITEM, ERR_AUCTION_DATABASE_ERROR);
             delete AH;
             return;
@@ -362,7 +435,7 @@ void WorldSession::HandleAuctionSellItem(WorldPackets::AuctionHouse::AuctionSell
         CreatureTemplate const* auctioneerInfo = sObjectMgr->GetCreatureTemplate(auctioneerData->id);
         if (!auctioneerInfo)
         {
-            TC_LOG_ERROR("misc", "Non existing auctioneer ({})", auctioneer.ToString().c_str());
+            TC_LOG_ERROR("misc", "Non existing auctioneer (%s)", auctioneer.ToString().c_str());
             SendAuctionCommandResult(0, AUCTION_SELL_ITEM, ERR_AUCTION_DATABASE_ERROR);
             delete AH;
             return;
@@ -377,7 +450,7 @@ void WorldSession::HandleAuctionSellItem(WorldPackets::AuctionHouse::AuctionSell
     {
         if (HasPermission(rbac::RBAC_PERM_LOG_GM_TRADE))
         {
-            sLog->OutCommand(GetAccountId(), "GM {} (Account: {}) create auction: {} (Entry: {} Count: {})",
+            sLog->outCommand(GetAccountId(), "GM %s (Account: %u) create auction: %s (Entry: %u Count: %u)",
                 GetPlayerName().c_str(), GetAccountId(), item->GetTemplate()->Name1.c_str(), item->GetEntry(), item->GetCount());
         }
 
@@ -395,7 +468,7 @@ void WorldSession::HandleAuctionSellItem(WorldPackets::AuctionHouse::AuctionSell
         AH->etime = etime;
         AH->auctionHouseEntry = auctionHouseEntry;
 
-        TC_LOG_INFO("network", "CMSG_AUCTION_SELL_ITEM: Player {} (guid {}) is selling item {} entry {} (guid {}) with count {} with initial bid " "{}" " with buyout " "{}" " and with time {} (in sec) in auctionhouse {}",
+        TC_LOG_INFO("network", "CMSG_AUCTION_SELL_ITEM: Player %s (guid %d) is selling item %s entry %u (guid %d) with count %u with initial bid " UI64FMTD " with buyout " UI64FMTD " and with time %u (in sec) in auctionhouse %u",
                     _player->GetName().c_str(), _player->GetGUID().GetCounter(), item->GetTemplate()->Name1.c_str(), item->GetEntry(), item->GetGUID().GetCounter(), item->GetCount(), bid, buyout, auctionTime, AH->GetHouseId());
 
         // Add to pending auctions, or fail with insufficient funds error
@@ -426,7 +499,7 @@ void WorldSession::HandleAuctionSellItem(WorldPackets::AuctionHouse::AuctionSell
         Item* newItem = item->CloneItem(finalCount, _player);
         if (!newItem)
         {
-            TC_LOG_ERROR("network", "CMSG_AUCTION_SELL_ITEM: Could not create clone of item {}", item->GetEntry());
+            TC_LOG_ERROR("network", "CMSG_AUCTION_SELL_ITEM: Could not create clone of item %u", item->GetEntry());
             SendAuctionCommandResult(NULL, AUCTION_SELL_ITEM, ERR_AUCTION_DATABASE_ERROR);
             delete AH;
             return;
@@ -434,7 +507,7 @@ void WorldSession::HandleAuctionSellItem(WorldPackets::AuctionHouse::AuctionSell
 
         if (HasPermission(rbac::RBAC_PERM_LOG_GM_TRADE))
         {
-            sLog->OutCommand(GetAccountId(), "GM {} (Account: {}) create auction: {} (Entry: {} Count: {})",
+            sLog->outCommand(GetAccountId(), "GM %s (Account: %u) create auction: %s (Entry: %u Count: %u)",
                 GetPlayerName().c_str(), GetAccountId(), newItem->GetTemplate()->Name1.c_str(), newItem->GetEntry(), newItem->GetCount());
         }
 
@@ -452,7 +525,7 @@ void WorldSession::HandleAuctionSellItem(WorldPackets::AuctionHouse::AuctionSell
         AH->etime = etime;
         AH->auctionHouseEntry = auctionHouseEntry;
 
-        TC_LOG_INFO("network", "CMSG_AUCTION_SELL_ITEM: Player {} (guid {}) is selling item {} entry {} (guid {}) with count {} with initial bid " "{}" " with buyout " "{}" " and with time {} (in sec) in auctionhouse {}",
+        TC_LOG_INFO("network", "CMSG_AUCTION_SELL_ITEM: Player %s (guid %d) is selling item %s entry %u (guid %d) with count %u with initial bid " UI64FMTD " with buyout " UI64FMTD " and with time %u (in sec) in auctionhouse %u",
                     _player->GetName().c_str(), _player->GetGUID().GetCounter(), newItem->GetTemplate()->Name1.c_str(), newItem->GetEntry(), newItem->GetGUID().GetCounter(), newItem->GetCount(), bid, buyout, auctionTime, AH->GetHouseId());
 
         // Add to pending auctions, or fail with insufficient funds error
@@ -505,13 +578,34 @@ void WorldSession::HandleAuctionSellItem(WorldPackets::AuctionHouse::AuctionSell
 }
 
 // this function is called when client bids or buys out auction
-void WorldSession::HandleAuctionPlaceBid(WorldPackets::AuctionHouse::AuctionPlaceBid& packet)
+void WorldSession::HandleAuctionPlaceBid(WorldPacket& recvData)
 {
     TC_LOG_DEBUG("network", "WORLD: Received CMSG_AUCTION_PLACE_BID");
 
-    uint32 auctionId = packet.AuctionId;
-    uint64 price = packet.Price;
-    ObjectGuid auctioneer = packet.Auctioneer;
+    ObjectGuid auctioneer;
+    uint32 auctionId;
+    uint64 price;
+
+    recvData >> auctionId;
+    recvData >> price;
+
+    auctioneer[1] = recvData.ReadBit();
+    auctioneer[6] = recvData.ReadBit();
+    auctioneer[3] = recvData.ReadBit();
+    auctioneer[7] = recvData.ReadBit();
+    auctioneer[2] = recvData.ReadBit();
+    auctioneer[4] = recvData.ReadBit();
+    auctioneer[0] = recvData.ReadBit();
+    auctioneer[5] = recvData.ReadBit();
+
+    recvData.ReadByteSeq(auctioneer[3]);
+    recvData.ReadByteSeq(auctioneer[2]);
+    recvData.ReadByteSeq(auctioneer[1]);
+    recvData.ReadByteSeq(auctioneer[4]);
+    recvData.ReadByteSeq(auctioneer[6]);
+    recvData.ReadByteSeq(auctioneer[5]);
+    recvData.ReadByteSeq(auctioneer[7]);
+    recvData.ReadByteSeq(auctioneer[0]);
 
     if (!auctionId || !price)
         return;                                             // check for cheaters
@@ -519,7 +613,7 @@ void WorldSession::HandleAuctionPlaceBid(WorldPackets::AuctionHouse::AuctionPlac
     Creature* creature = GetPlayer()->GetNPCIfCanInteractWith(auctioneer, UNIT_NPC_FLAG_AUCTIONEER);
     if (!creature)
     {
-        TC_LOG_DEBUG("network", "WORLD: HandleAuctionPlaceBid - Unit (GUID: {}) not found or you can't interact with him.", auctioneer.GetCounter());
+        TC_LOG_DEBUG("network", "WORLD: HandleAuctionPlaceBid - Unit (GUID: %u) not found or you can't interact with him.", auctioneer.GetCounter());
         return;
     }
 
@@ -640,17 +734,37 @@ void WorldSession::HandleAuctionPlaceBid(WorldPackets::AuctionHouse::AuctionPlac
 }
 
 //this void is called when auction_owner cancels his auction
-void WorldSession::HandleAuctionRemoveItem(WorldPackets::AuctionHouse::AuctionRemoveItem& packet)
+void WorldSession::HandleAuctionRemoveItem(WorldPacket& recvData)
 {
     TC_LOG_DEBUG("network", "WORLD: Received CMSG_AUCTION_REMOVE_ITEM");
 
-    uint32 auctionId = packet.AuctionId;
-    ObjectGuid auctioneer = packet.Auctioneer;
+    ObjectGuid auctioneer;
+    uint32 auctionId;
+
+    recvData >> auctionId;
+
+    auctioneer[6] = recvData.ReadBit();
+    auctioneer[4] = recvData.ReadBit();
+    auctioneer[2] = recvData.ReadBit();
+    auctioneer[3] = recvData.ReadBit();
+    auctioneer[7] = recvData.ReadBit();
+    auctioneer[5] = recvData.ReadBit();
+    auctioneer[1] = recvData.ReadBit();
+    auctioneer[0] = recvData.ReadBit();
+
+    recvData.ReadByteSeq(auctioneer[3]);
+    recvData.ReadByteSeq(auctioneer[2]);
+    recvData.ReadByteSeq(auctioneer[6]);
+    recvData.ReadByteSeq(auctioneer[5]);
+    recvData.ReadByteSeq(auctioneer[4]);
+    recvData.ReadByteSeq(auctioneer[7]);
+    recvData.ReadByteSeq(auctioneer[0]);
+    recvData.ReadByteSeq(auctioneer[1]);
 
     Creature* creature = GetPlayer()->GetNPCIfCanInteractWith(auctioneer, UNIT_NPC_FLAG_AUCTIONEER);
     if (!creature)
     {
-        TC_LOG_DEBUG("network", "WORLD: HandleAuctionRemoveItem - Unit (GUID: {}) not found or you can't interact with him.", auctioneer.GetCounter());
+        TC_LOG_DEBUG("network", "WORLD: HandleAuctionRemoveItem - Unit (GUID: %u) not found or you can't interact with him.", auctioneer.GetCounter());
         return;
     }
 
@@ -685,7 +799,7 @@ void WorldSession::HandleAuctionRemoveItem(WorldPackets::AuctionHouse::AuctionRe
         }
         else
         {
-            TC_LOG_ERROR("network", "Auction id: {} got non existing item (item guid : {})!", auction->Id, auction->itemGUIDLow);
+            TC_LOG_ERROR("network", "Auction id: %u got non existing item (item guid : %u)!", auction->Id, auction->itemGUIDLow);
             SendAuctionCommandResult(NULL, AUCTION_CANCEL, ERR_AUCTION_DATABASE_ERROR);
             return;
         }
@@ -694,7 +808,7 @@ void WorldSession::HandleAuctionRemoveItem(WorldPackets::AuctionHouse::AuctionRe
     {
         SendAuctionCommandResult(NULL, AUCTION_CANCEL, ERR_AUCTION_DATABASE_ERROR);
         //this code isn't possible ... maybe there should be assert
-        TC_LOG_ERROR("network", "CHEATER: {} tried to cancel auction (id: {}) of another player or auction is NULL", player->GetGUID().GetCounter(), auctionId);
+        TC_LOG_ERROR("network", "CHEATER: %u tried to cancel auction (id: %u) of another player or auction is NULL", player->GetGUID().GetCounter(), auctionId);
         return;
     }
 
@@ -712,18 +826,51 @@ void WorldSession::HandleAuctionRemoveItem(WorldPackets::AuctionHouse::AuctionRe
 }
 
 //called when player lists his bids
-void WorldSession::HandleAuctionListBidderItems(WorldPackets::AuctionHouse::AuctionListBidderItems& packet)
+void WorldSession::HandleAuctionListBidderItems(WorldPacket& recvData)
 {
     TC_LOG_DEBUG("network", "WORLD: Received CMSG_AUCTION_LIST_BIDDER_ITEMS");
 
-    uint8 outbiddedCount = packet.OutbiddedCount;              // count of outbidded auctions
-    uint32 const* outbiddedAuctionIds = packet.OutbiddedAuctionIds;
-    ObjectGuid auctioneer = packet.Auctioneer;
+    ObjectGuid auctioneer;
+    uint32 listFrom;                                            // page of auctions
+    uint8 outbiddedCount;                                       // count of outbidded auctions
+    uint32 outbiddedAuctionIds[128];
+
+    recvData >> listFrom;                                       // not used in fact (this list not have page control in client)
+
+    auctioneer[3] = recvData.ReadBit();
+    auctioneer[4] = recvData.ReadBit();
+    auctioneer[1] = recvData.ReadBit();
+    auctioneer[5] = recvData.ReadBit();
+    auctioneer[6] = recvData.ReadBit();
+    auctioneer[2] = recvData.ReadBit();
+    outbiddedCount = recvData.ReadBits(7);
+    auctioneer[7] = recvData.ReadBit();
+    auctioneer[0] = recvData.ReadBit();
+
+    recvData.ReadByteSeq(auctioneer[3]);
+    recvData.ReadByteSeq(auctioneer[4]);
+    recvData.ReadByteSeq(auctioneer[1]);
+    recvData.ReadByteSeq(auctioneer[0]);
+    recvData.ReadByteSeq(auctioneer[2]);
+    recvData.ReadByteSeq(auctioneer[5]);
+
+    for (uint8 i = 0; i < outbiddedCount; i++)
+        recvData >> outbiddedAuctionIds[i];
+
+    recvData.ReadByteSeq(auctioneer[7]);
+    recvData.ReadByteSeq(auctioneer[6]);
+
+    /*if (recvData.size() != (16 + outbiddedCount * 4))
+    {
+        TC_LOG_ERROR("network", "Client sent bad opcode!!! with count: %u and size : %lu (must be: %u)", outbiddedCount, (unsigned long)recvData.size(), (16 + outbiddedCount * 4));
+        outbiddedCount = 0;
+    }*/
 
     Creature* creature = GetPlayer()->GetNPCIfCanInteractWith(auctioneer, UNIT_NPC_FLAG_AUCTIONEER);
     if (!creature)
     {
-        TC_LOG_DEBUG("network", "WORLD: HandleAuctionListBidderItems - Unit (GUID: {}) not found or you can't interact with him.", auctioneer.GetCounter());
+        TC_LOG_DEBUG("network", "WORLD: HandleAuctionListBidderItems - Unit (GUID: %u) not found or you can't interact with him.", auctioneer.GetCounter());
+        recvData.rfinish();
         return;
     }
 
@@ -757,16 +904,37 @@ void WorldSession::HandleAuctionListBidderItems(WorldPackets::AuctionHouse::Auct
 }
 
 //this void sends player info about his auctions
-void WorldSession::HandleAuctionListOwnerItems(WorldPackets::AuctionHouse::AuctionListOwnerItems& packet)
+void WorldSession::HandleAuctionListOwnerItems(WorldPacket& recvData)
 {
     TC_LOG_DEBUG("network", "WORLD: Received CMSG_AUCTION_LIST_OWNER_ITEMS");
 
-    ObjectGuid auctioneer = packet.Auctioneer;
+    uint32 listfrom;
+    ObjectGuid auctioneer;
+
+    recvData >> listfrom;                                       // not used in fact (this list not have page control in client)
+
+    auctioneer[4] = recvData.ReadBit();
+    auctioneer[5] = recvData.ReadBit();
+    auctioneer[2] = recvData.ReadBit();
+    auctioneer[1] = recvData.ReadBit();
+    auctioneer[7] = recvData.ReadBit();
+    auctioneer[0] = recvData.ReadBit();
+    auctioneer[3] = recvData.ReadBit();
+    auctioneer[6] = recvData.ReadBit();
+
+    recvData.ReadByteSeq(auctioneer[5]);
+    recvData.ReadByteSeq(auctioneer[7]);
+    recvData.ReadByteSeq(auctioneer[3]);
+    recvData.ReadByteSeq(auctioneer[6]);
+    recvData.ReadByteSeq(auctioneer[4]);
+    recvData.ReadByteSeq(auctioneer[2]);
+    recvData.ReadByteSeq(auctioneer[0]);
+    recvData.ReadByteSeq(auctioneer[1]);
 
     Creature* creature = GetPlayer()->GetNPCIfCanInteractWith(auctioneer, UNIT_NPC_FLAG_AUCTIONEER);
     if (!creature)
     {
-        TC_LOG_DEBUG("network", "WORLD: HandleAuctionListOwnerItems - Unit (GUID: {}) not found or you can't interact with him.", auctioneer.GetCounter());
+        TC_LOG_DEBUG("network", "WORLD: HandleAuctionListOwnerItems - Unit (GUID: %u) not found or you can't interact with him.", auctioneer.GetCounter());
         return;
     }
 
@@ -790,26 +958,60 @@ void WorldSession::HandleAuctionListOwnerItems(WorldPackets::AuctionHouse::Aucti
 }
 
 //this void is called when player clicks on search button
-void WorldSession::HandleAuctionListItems(WorldPackets::AuctionHouse::AuctionListItems& packet)
+void WorldSession::HandleAuctionListItems(WorldPacket& recvData)
 {
     TC_LOG_DEBUG("network", "WORLD: Received CMSG_AUCTION_LIST_ITEMS");
 
-    ObjectGuid auctioneer = packet.Auctioneer;
-    std::string searchedname = packet.SearchedName;
-    uint8 levelMin = packet.LevelMin;
-    uint8 levelMax = packet.LevelMax;
-    uint32 listFrom = packet.ListFrom;                   // start, used for page control listing by 50 elements
-    uint32 auctionSlotId = packet.AuctionSlotId;
-    uint32 auctionMainCategory = packet.AuctionMainCategory;
-    uint32 auctionSubCategory = packet.AuctionSubCategory;
-    uint32 quality = packet.Quality;
-    bool usableItems = packet.UsableItems;
-    bool getAll = packet.GetAll;
+    ObjectGuid auctioneer;
+    std::string searchedname;
+    uint8 levelMin, levelMax, searchStringLen, unk;
+    uint32 listFrom, auctionSlotId, auctionMainCategory, auctionSubCategory, quality, sortCount;
+    bool usableItems, getAll;
+    std::vector<int8> sortOrder;
+
+    recvData >> auctionSlotId;
+    recvData >> listFrom;                               // start, used for page control listing by 50 elements
+    recvData >> auctionMainCategory;
+    recvData >> unk;
+    recvData >> levelMax >> levelMin;
+    recvData >> quality;
+    recvData >> auctionSubCategory;
+    recvData >> sortCount;
+
+    // this block looks like it uses some lame byte packing or similar...
+    for (uint8 i = 0; i < sortCount / 2; ++i)
+    {
+        uint8 column, reversed;
+        recvData >> column >> reversed;
+        sortOrder.push_back(reversed ? -(column + 1) : (column + 1));
+    }
+
+    auctioneer[3] = recvData.ReadBit();
+    auctioneer[4] = recvData.ReadBit();
+    auctioneer[5] = recvData.ReadBit();
+    auctioneer[2] = recvData.ReadBit();
+    getAll = recvData.ReadBit();
+    usableItems = recvData.ReadBit();
+    auctioneer[7] = recvData.ReadBit();
+    auctioneer[0] = recvData.ReadBit();
+    searchStringLen = recvData.ReadBits(8);
+    auctioneer[1] = recvData.ReadBit();
+    auctioneer[6] = recvData.ReadBit();
+
+    recvData.ReadByteSeq(auctioneer[6]);
+    recvData.ReadByteSeq(auctioneer[3]);
+    recvData.ReadByteSeq(auctioneer[4]);
+    recvData.ReadByteSeq(auctioneer[0]);
+    recvData.ReadByteSeq(auctioneer[7]);
+    recvData.ReadByteSeq(auctioneer[2]);
+    searchedname = recvData.ReadString(searchStringLen);
+    recvData.ReadByteSeq(auctioneer[1]);
+    recvData.ReadByteSeq(auctioneer[5]);
 
     Creature* creature = GetPlayer()->GetNPCIfCanInteractWith(auctioneer, UNIT_NPC_FLAG_AUCTIONEER);
     if (!creature)
     {
-        TC_LOG_DEBUG("network", "WORLD: HandleAuctionListItems - Unit (GUID: {}) not found or you can't interact with him.", auctioneer.GetCounter());
+        TC_LOG_DEBUG("network", "WORLD: HandleAuctionListItems - Unit (GUID: %u) not found or you can't interact with him.", auctioneer.GetCounter());
         return;
     }
 
@@ -819,7 +1021,7 @@ void WorldSession::HandleAuctionListItems(WorldPackets::AuctionHouse::AuctionLis
 
     AuctionHouseObject* auctionHouse = sAuctionMgr->GetAuctionsMap(creature->GetFaction());
 
-    //TC_LOG_DEBUG("misc", "Auctionhouse search (GUID: {} TypeId: {})",, list from: %u, searchedname: %s, levelmin: %u, levelmax: %u, auctionSlotID: %u, auctionMainCategory: %u, auctionSubCategory: %u, quality: %u, usable: %u",
+    //TC_LOG_DEBUG("misc", "Auctionhouse search (GUID: %u TypeId: %u)",, list from: %u, searchedname: %s, levelmin: %u, levelmax: %u, auctionSlotID: %u, auctionMainCategory: %u, auctionSubCategory: %u, quality: %u, usable: %u",
     //  GUID_LOPART(guid), GuidHigh2TypeId(guid.GetHigh()), listfrom, searchedname.c_str(), levelmin, levelmax, auctionSlotID, auctionMainCategory, auctionSubCategory, quality, usable);
 
     WorldPacket data(SMSG_AUCTION_LIST_RESULT, (4+4+4));
@@ -845,7 +1047,7 @@ void WorldSession::HandleAuctionListItems(WorldPackets::AuctionHouse::AuctionLis
     SendPacket(&data);
 }
 
-void WorldSession::HandleAuctionListPendingSales(WorldPackets::AuctionHouse::AuctionListPendingSales&)
+void WorldSession::HandleAuctionListPendingSales(WorldPacket& recvData)
 {
     TC_LOG_DEBUG("network", "WORLD: Received CMSG_AUCTION_LIST_PENDING_SALES");
 
@@ -869,7 +1071,7 @@ void WorldSession::HandleReplicateItems(WorldPackets::AuctionHouse::AuctionRepli
     Creature* creature = GetPlayer()->GetNPCIfCanInteractWith(packet.Auctioneer, UNIT_NPC_FLAG_AUCTIONEER);
     if (!creature)
     {
-        TC_LOG_DEBUG("network", "WORLD: HandleReplicateItems - {} not found or you can't interact with him.", packet.Auctioneer.ToString().c_str());
+        TC_LOG_DEBUG("network", "WORLD: HandleReplicateItems - %s not found or you can't interact with him.", packet.Auctioneer.ToString().c_str());
         return;
     }
 

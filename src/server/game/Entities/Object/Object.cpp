@@ -31,6 +31,7 @@
 #include "MapManager.h"
 #include "MiscPackets.h"
 #include "MovementPacketBuilder.h"
+#include "MoveSpline.h"
 #include "ObjectAccessor.h"
 #include "ObjectDefines.h"
 #include "ObjectMgr.h"
@@ -55,6 +56,9 @@
 #include "WorldPacket.h"
 
 #include "Physics.h"
+
+// #736 A/B: defined in Transport.cpp (the Transport.StopFrameClientEncoding mode; no header change)
+int32 TransportStopFrameClientEncoding();
 
 #define STEALTH_VISIBILITY_UPDATE_TIMER 500
 
@@ -89,7 +93,7 @@ WorldObject::~WorldObject()
     {
         if (GetTypeId() == TYPEID_CORPSE)
         {
-            TC_LOG_FATAL("misc", "Object::~Object Corpse guid=" "{}" ", type={}, entry={} deleted but still in map!!",
+            TC_LOG_FATAL("misc", "Object::~Object Corpse guid=" UI64FMTD ", type=%d, entry=%u deleted but still in map!!",
                 GetGUID().GetRawValue(), ((Corpse*)this)->GetType(), GetEntry());
             ASSERT(false);
         }
@@ -101,16 +105,16 @@ Object::~Object()
 {
     if (IsInWorld())
     {
-        TC_LOG_FATAL("misc", "Object::~Object - guid=" "{}" ", typeid={}, entry={} deleted but still in world!!", GetGUID().GetRawValue(), GetTypeId(), GetEntry());
+        TC_LOG_FATAL("misc", "Object::~Object - guid=" UI64FMTD ", typeid=%d, entry=%u deleted but still in world!!", GetGUID().GetRawValue(), GetTypeId(), GetEntry());
         if (isType(TYPEMASK_ITEM))
-            TC_LOG_FATAL("misc", "Item slot {}", ((Item*)this)->GetSlot());
+            TC_LOG_FATAL("misc", "Item slot %u", ((Item*)this)->GetSlot());
         ASSERT(false);
         RemoveFromWorld();
     }
 
     if (m_objectUpdated)
     {
-        TC_LOG_FATAL("misc", "Object::~Object - guid=" "{}" ", typeid={}, entry={} deleted but still in update list!!", GetGUID().GetRawValue(), GetTypeId(), GetEntry());
+        TC_LOG_FATAL("misc", "Object::~Object - guid=" UI64FMTD ", typeid=%d, entry=%u deleted but still in update list!!", GetGUID().GetRawValue(), GetTypeId(), GetEntry());
         ASSERT(false);
     }
 
@@ -452,12 +456,19 @@ void Object::BuildMovementUpdate(ByteBuffer* data, uint16 flags) const
     uint32 movementFlags = 0;
     uint32 movementFlagsExtra = 0;
 
+    // #736: a local transport in stop-frame mode (the SotA boats) lists its stop frames - the 5.4.8 field after
+    // the 22-bit count (SkyFire_548 694499de5 "TRANSPORT_FRAME_COUNT", TrinityCore 6.x "PauseTimes")
+    std::vector<uint32> const* transportStopFrames = nullptr;
+    if (GameObject const* go = ToGameObject())
+        if (go->GetGoType() == GAMEOBJECT_TYPE_TRANSPORT && go->GetGUID().IsMOTransport())
+            transportStopFrames = static_cast<Transport const*>(go)->GetStopFrames();
+
     data->WriteBit(0);
     data->WriteBit(hasAnimKits);
     data->WriteBit(hasLiving);
     data->WriteBit(0);
     data->WriteBit(0);
-    data->WriteBits(0, 22);
+    data->WriteBits(transportStopFrames ? uint32(transportStopFrames->size()) : 0u, 22);
     data->WriteBit(hasVehicle);
     data->WriteBit(0);
     data->WriteBit(0);
@@ -483,7 +494,12 @@ void Object::BuildMovementUpdate(ByteBuffer* data, uint16 flags) const
         hasFallData = hasFallDirection || self->m_movementInfo.jump.fallTime != 0;
         movementFlags = self->GetUnitMovementFlags();
         movementFlagsExtra = self->GetExtraUnitMovementFlags();
-        hasSpline = self->IsSplineEnabled() && self->GetTypeId() != TYPEID_PLAYER;
+        // #126: AC Object.cpp:369-371 writes the spline for ANY unit with SPLINE_ENABLED, so an observer who arrives late sees
+        // a server-moved player (taxi, bot walks) moving. Only the player's own client (UPDATEFLAG_SELF) gets no spline here.
+        // #747: a playerbot moving by client status (Movement::SendBotMoveStatus) is shown like a running real player -
+        // FORWARD, facing and position below, no spline; its next 500 ms heartbeat refreshes it.
+        hasSpline = self->IsSplineEnabled() && !self->movespline->statusMode &&
+            (self->GetTypeId() != TYPEID_PLAYER || !(flags & UPDATEFLAG_SELF));
         hasPitch = self->HasUnitMovementFlag(MovementFlags(MOVEMENTFLAG_SWIMMING | MOVEMENTFLAG_FLYING)) || self->HasExtraUnitMovementFlag(MOVEMENTFLAG2_ALWAYS_ALLOW_PITCHING);
         hasSplineElevation = self->HasUnitMovementFlag(MOVEMENTFLAG_SPLINE_ELEVATION);
         hasUnitTransport = self->m_movementInfo.transport.guid;
@@ -610,6 +626,10 @@ void Object::BuildMovementUpdate(ByteBuffer* data, uint16 flags) const
     }
 
     data->FlushBits();
+
+    if (transportStopFrames)
+        for (uint32 stopFrame : *transportStopFrames)
+            *data << uint32(stopFrame);
 
     if (hasLiving)
     {
@@ -793,7 +813,18 @@ void Object::BuildMovementUpdate(ByteBuffer* data, uint16 flags) const
     {
         GameObject const* go = ToGameObject();
 
-        if (go && go->ToTransport())
+        // #736 A/B (Transport.cpp TransportStopFrameClientEncoding): modes 1/2 give a stop-frame transport (type 11 in
+        // GO state 25, Transport::EnableStopFrames) the absolute server clock, as TrinityCore 6.x does for type 11
+        // (TC6 Object.cpp: a type 11 GO is no Transport there, so ServerTime = getMSTime()). The state test, not a
+        // Transport cast: ToTransport() is a reinterpret_cast for any type 11 GO.
+        // #851: the elevator encoding (Transport.SotaBoatStopFrames = 2, GO state 24 or 25) always sends the absolute
+        // clock - TrinityCore 6.x/master write getMSTime() / GameTime for type 11; LEVEL is an absolute arrival time
+        if (transportStopFrames && static_cast<Transport const*>(go)->GetStopFrameMode() == 2)
+            *data << uint32(getMSTime());
+        else if (go && go->GetGoType() == GAMEOBJECT_TYPE_TRANSPORT && go->GetGoState() == GOState(25) &&
+            TransportStopFrameClientEncoding() != 0)
+            *data << uint32(getMSTime());
+        else if (go && go->ToTransport())
             *data << uint32(go->GetGOValue()->Transport.PathProgress);
         else
             *data << uint32(getMSTime());
@@ -1104,7 +1135,7 @@ void Object::SetByteValue(uint16 index, uint8 offset, uint8 value)
 
     if (offset > 4)
     {
-        TC_LOG_ERROR("misc", "Object::SetByteValue: wrong offset {}", offset);
+        TC_LOG_ERROR("misc", "Object::SetByteValue: wrong offset %u", offset);
         return;
     }
 
@@ -1125,7 +1156,7 @@ void Object::SetUInt16Value(uint16 index, uint8 offset, uint16 value)
 
     if (offset > 2)
     {
-        TC_LOG_ERROR("misc", "Object::SetUInt16Value: wrong offset {}", offset);
+        TC_LOG_ERROR("misc", "Object::SetUInt16Value: wrong offset %u", offset);
         return;
     }
 
@@ -1268,7 +1299,7 @@ void Object::SetByteFlag(uint16 index, uint8 offset, uint8 newFlag)
 
     if (offset > 4)
     {
-        TC_LOG_ERROR("misc", "Object::SetByteFlag: wrong offset {}", offset);
+        TC_LOG_ERROR("misc", "Object::SetByteFlag: wrong offset %u", offset);
         return;
     }
 
@@ -1288,7 +1319,7 @@ void Object::RemoveByteFlag(uint16 index, uint8 offset, uint8 oldFlag)
 
     if (offset > 4)
     {
-        TC_LOG_ERROR("misc", "Object::RemoveByteFlag: wrong offset {}", offset);
+        TC_LOG_ERROR("misc", "Object::RemoveByteFlag: wrong offset %u", offset);
         return;
     }
 
@@ -1352,7 +1383,7 @@ void Object::ApplyModFlag64(uint16 index, uint64 flag, bool apply)
 
 bool Object::PrintIndexError(uint32 index, bool set) const
 {
-    TC_LOG_ERROR("misc", "Attempt {} non-existed value field: {} (count: {}) for object typeid: {} type mask: {}", (set ? "set value to" : "get value from"), index, m_valuesCount, GetTypeId(), m_objectType);
+    TC_LOG_ERROR("misc", "Attempt %s non-existed value field: %u (count: %u) for object typeid: %u type mask: %u", (set ? "set value to" : "get value from"), index, m_valuesCount, GetTypeId(), m_objectType);
 
     // ASSERT must fail after function call
     return false;
@@ -1362,35 +1393,35 @@ void MovementInfo::OutDebug()
 {
     TC_LOG_INFO("misc", "MOVEMENT INFO");
     TC_LOG_INFO("misc", "guid " UI64FMTD, guid);
-    TC_LOG_INFO("misc", "flags {} ({})", Movement::MovementFlags_ToString(flags).c_str(), flags);
-    TC_LOG_INFO("misc", "flags2 {} ({})", Movement::MovementFlagsExtra_ToString(flags2).c_str(), flags2);
-    TC_LOG_INFO("misc", "time {} current time {}", time, getMSTime());
-    TC_LOG_INFO("misc", "position: `{}`", pos.ToString().c_str());
+    TC_LOG_INFO("misc", "flags %s (%u)", Movement::MovementFlags_ToString(flags).c_str(), flags);
+    TC_LOG_INFO("misc", "flags2 %s (%u)", Movement::MovementFlagsExtra_ToString(flags2).c_str(), flags2);
+    TC_LOG_INFO("misc", "time %u current time %u", time, getMSTime());
+    TC_LOG_INFO("misc", "position: `%s`", pos.ToString().c_str());
     if (transport.guid)
     {
         TC_LOG_INFO("misc", "TRANSPORT:");
         TC_LOG_INFO("misc", "guid: " UI64FMTD, transport.guid.GetRawValue());
-        TC_LOG_INFO("misc", "position: `{}`", transport.pos.ToString().c_str());
-        TC_LOG_INFO("misc", "seat: {}", transport.seat);
-        TC_LOG_INFO("misc", "time: {}", transport.time);
+        TC_LOG_INFO("misc", "position: `%s`", transport.pos.ToString().c_str());
+        TC_LOG_INFO("misc", "seat: %i", transport.seat);
+        TC_LOG_INFO("misc", "time: %u", transport.time);
         if (flags2 & MOVEMENTFLAG2_INTERPOLATED_MOVEMENT)
-            TC_LOG_INFO("misc", "time2: {}", transport.time2);
+            TC_LOG_INFO("misc", "time2: %u", transport.time2);
         if (transport.time3)
-            TC_LOG_INFO("misc", "time3: {}", transport.time3);
+            TC_LOG_INFO("misc", "time3: %u", transport.time3);
     }
 
     if ((flags & (MOVEMENTFLAG_SWIMMING | MOVEMENTFLAG_FLYING)) || (flags2 & MOVEMENTFLAG2_ALWAYS_ALLOW_PITCHING))
-        TC_LOG_INFO("misc", "pitch: {}", pitch);
+        TC_LOG_INFO("misc", "pitch: %f", pitch);
 
     if (flags & MOVEMENTFLAG_FALLING || jump.fallTime)
     {
-        TC_LOG_INFO("misc", "fallTime: {} j_zspeed: {}", jump.fallTime, jump.zspeed);
+        TC_LOG_INFO("misc", "fallTime: %u j_zspeed: %f", jump.fallTime, jump.zspeed);
         if (flags & MOVEMENTFLAG_FALLING)
-            TC_LOG_INFO("misc", "j_sinAngle: {} j_cosAngle: {} j_xyspeed: {}", jump.sinAngle, jump.cosAngle, jump.xyspeed);
+            TC_LOG_INFO("misc", "j_sinAngle: %f j_cosAngle: %f j_xyspeed: %f", jump.sinAngle, jump.cosAngle, jump.xyspeed);
     }
 
     if (flags & MOVEMENTFLAG_SPLINE_ELEVATION)
-        TC_LOG_INFO("misc", "splineElevation: {}", splineElevation);
+        TC_LOG_INFO("misc", "splineElevation: %f", splineElevation);
 }
 
 WorldObject::WorldObject(bool isWorldObject): Object(), WorldLocation(), LastUsedScriptID(0),
@@ -1460,6 +1491,10 @@ void WorldObject::setActive(bool on, ActiveFlags flag)
             map->AddToActive((GameObject*)this);
         else if (GetTypeId() == TYPEID_DYNAMICOBJECT)
             map->AddToActive((DynamicObject*)this);
+
+        // #850: AC Object.cpp:1108 - an active object must be on the map's updatable list
+        if (IsInWorld())
+            map->AddObjectToPendingUpdateList(this);
     }
     else
     {
@@ -1527,7 +1562,8 @@ void WorldObject::ProcessPositionDataChanged(PositionFullTerrainStatus const& da
 void WorldObject::AddToWorld()
 {
     Object::AddToWorld();
-    GetMap()->GetZoneAndAreaId(GetPhaseMask(), m_zoneId, m_areaId, GetPositionX(), GetPositionY(), GetPositionZ()); 
+    GetMap()->GetZoneAndAreaId(GetPhaseMask(), m_zoneId, m_areaId, GetPositionX(), GetPositionY(), GetPositionZ());
+    GetMap()->AddObjectToPendingUpdateList(this); // #850: AC Object.cpp:1227
 }
 
 void WorldObject::RemoveFromWorld()
@@ -1537,25 +1573,65 @@ void WorldObject::RemoveFromWorld()
 
     DestroyForNearbyPlayers();
 
+    // #850: AC removes in GridObjectLoader.cpp:149 (grid unload) only; here every path that deletes an object
+    // (RemoveFromMap, grid unload CleanupsBeforeDelete, Map::~Map) goes through RemoveFromWorld first.
+    if (Map* map = FindMap())
+        map->RemoveObjectFromMapUpdateList(this);
+
     Object::RemoveFromWorld();
 }
 
+// #850: AC Object.cpp:3247-3253
+bool WorldObject::IsUpdateNeeded()
+{
+    if (isActiveObject())
+        return true;
+
+    return false;
+}
+
+// #850: AC Object.cpp:3255-3269. Creatures only: GameObject/DynamicObject are not put on the list in this port.
+bool WorldObject::CanBeAddedToMapUpdateList()
+{
+    return GetTypeId() == TYPEID_UNIT && IsCreature();
+}
+
+// #72 perf: AC returns the cached ids (Object.cpp:3171-3194, refreshed by UpdatePositionData from the map relocation
+// paths); so does the TC 4.3.4 lineage (Cataclysm Preservation Object.h:373-375). This core already keeps m_zoneId /
+// m_areaId (with m_outdoors / m_liquidStatus, which it does read from the cache) current for every in-world unit:
+// AddToWorld, Map::PlayerRelocation, Map::CreatureRelocation, Map::MoveAllCreaturesInMoveList and
+// Transport::UpdatePassengerPositions all refresh them. A fresh lookup is a VMAP area query + grid read per call, and
+// the playerbot AI makes several per candidate unit (AttackersValue::IsPossibleTarget: 4). Units out of world (login,
+// teleport) and every other object type keep the fresh lookup exactly as before.
 uint32 WorldObject::GetZoneId() const
 {
+    if (IsInWorld() && isType(TYPEMASK_UNIT))
+        return m_zoneId;
+
     return GetBaseMap()->GetZoneId(GetPhaseMask(), m_positionX, m_positionY, m_positionZ);
 }
 
 uint32 WorldObject::GetAreaId() const
 {
+    if (IsInWorld() && isType(TYPEMASK_UNIT))
+        return m_areaId;
+
     return GetBaseMap()->GetAreaId(GetPhaseMask(), m_positionX, m_positionY, m_positionZ);
 }
 
 void WorldObject::GetZoneAndAreaId(uint32& zoneid, uint32& areaid) const
 {
+    if (IsInWorld() && isType(TYPEMASK_UNIT))
+    {
+        zoneid = m_zoneId;
+        areaid = m_areaId;
+        return;
+    }
+
     GetBaseMap()->GetZoneAndAreaId(GetPhaseMask(), zoneid, areaid, m_positionX, m_positionY, m_positionZ);
 }
 
-InstanceScript* WorldObject::GetInstanceScript() const
+InstanceScript* WorldObject::GetInstanceScript()
 {
     Map* map = GetMap();
     return map->IsDungeon() || map->IsScenario() ? ((InstanceMap*)map)->GetInstanceScript() : NULL;
@@ -2019,7 +2095,6 @@ void WorldObject::GetRandomPoint(const Position &pos, float distance, float &ran
     // angle to face `obj` to `this`
     float angle = (float)rand_norm()*static_cast<float>(2*M_PI);
     float new_dist = (float)rand_norm()*static_cast<float>(distance);
-    new_dist = distance * (new_dist > 1 ? new_dist - 2 : new_dist);
 
     rand_x = pos.m_positionX + new_dist * std::cos(angle);
     rand_y = pos.m_positionY + new_dist * std::sin(angle);
@@ -2360,6 +2435,11 @@ bool WorldObject::CanNeverSee(WorldObject const* obj) const
     if (GetMap() != obj->GetMap() || !InSamePhase(obj))
         return true;
 
+    // the passengers of a moving transport with a phase rule (its crew, its riders) are seen together with it only
+    if (Transport const* transport = obj->GetTransport())
+        if (transport != GetTransport() && transport->HasPhaseRule() && !transport->CanBeSeenByPhase(this))
+            return true;
+
     if (obj->m_explicitSeerGuid == GetGUID())
         return false;
 
@@ -2603,7 +2683,7 @@ void WorldObject::SetMap(Map* map)
         return;
     if (m_currMap)
     {
-        TC_LOG_FATAL("misc", "WorldObject::SetMap: obj {} new map {} {}, old map {} {}", (uint32)GetTypeId(), map->GetId(), map->GetInstanceId(), m_currMap->GetId(), m_currMap->GetInstanceId());
+        TC_LOG_FATAL("misc", "WorldObject::SetMap: obj %u new map %u %u, old map %u %u", (uint32)GetTypeId(), map->GetId(), map->GetInstanceId(), m_currMap->GetId(), m_currMap->GetInstanceId());
         ASSERT(false);
     }
     m_currMap = map;
@@ -2638,7 +2718,7 @@ void WorldObject::AddObjectToRemoveList()
     Map* map = FindMap();
     if (!map)
     {
-        TC_LOG_ERROR("misc", "Object (TypeId: {} Entry: {} GUID: {}) at attempt add to move list not have valid map (Id: {}).", GetTypeId(), GetEntry(), GetGUID().GetCounter(), GetMapId());
+        TC_LOG_ERROR("misc", "Object (TypeId: %u Entry: %u GUID: %u) at attempt add to move list not have valid map (Id: %u).", GetTypeId(), GetEntry(), GetGUID().GetCounter(), GetMapId());
         return;
     }
 
@@ -2649,7 +2729,7 @@ TempSummon* Map::SummonCreature(uint32 entry, Position const& pos, SummonPropert
 {
     if (!Trinity::IsValidMapCoord(pos.GetPositionX(), pos.GetPositionY()))
     {
-        TC_LOG_ERROR("shitlog", "Map::SummonCreature entry: {}, spell: {}, x: {}, y: {}\n", entry, spellId, pos.GetPositionX(), pos.GetPositionY());
+        TC_LOG_ERROR("shitlog", "Map::SummonCreature entry: %u, spell: %u, x: %f, y: %f\n", entry, spellId, pos.GetPositionX(), pos.GetPositionY());
         return nullptr;
     }
 
@@ -2742,7 +2822,7 @@ TempSummon* Map::SummonCreature(uint32 entry, Position const& pos, SummonPropert
     if (!summon->HasUnitTypeMask(UNIT_MASK_CONTROLABLE_GUARDIAN))
         summon->HideSummonedBy();
 
-    if (!summon->Create(GenerateLowGuid<HighGuid::Unit>(), this, phase, entry, vehId, team, pos.GetPositionX(), pos.GetPositionY(), pos.GetPositionZ(), pos.GetOrientation(), nullptr, true))
+    if (!summon->Create(GenerateLowGuid<HighGuid::Unit>(), this, phase, entry, vehId, team, pos.GetPositionX(), pos.GetPositionY(), pos.GetPositionZ(), pos.GetOrientation()))
     {
         delete summon;
         return nullptr;
@@ -2771,7 +2851,7 @@ TempSummon* Map::SummonCreature(uint32 entry, Position const& pos, SummonPropert
             summoner->AddSummon(summon);
         else if (summoner->FindMap() != summon->FindMap()) // Okay, owner isn't in world, just some shit in scripts on instance unload/etc or summon was despawned (yeah, its's possible)
         {
-            TC_LOG_ERROR("shitlog", "Map::SummonCreature spellId: {}, owner (" "{}" ", entry: {}) map: {} (instance: {}), summon (" "{}" ", entry: {}, in world: {}) map: {} (instance: {})\n", spellId, summoner->GetGUID().GetRawValue(), summoner->GetEntry(), summoner->GetMap()->GetId(), summoner->GetInstanceId(), summon->GetGUID().GetRawValue(), summon->GetEntry(), summon->IsInWorld(), summon->GetMap()->GetId(), summon->GetInstanceId());
+            TC_LOG_ERROR("shitlog", "Map::SummonCreature spellId: %u, owner (" UI64FMTD ", entry: %u) map: %u (instance: %u), summon (" UI64FMTD ", entry: %u, in world: %u) map: %u (instance: %u)\n", spellId, summoner->GetGUID().GetRawValue(), summoner->GetEntry(), summoner->GetMap()->GetId(), summoner->GetInstanceId(), summon->GetGUID().GetRawValue(), summon->GetEntry(), summon->IsInWorld(), summon->GetMap()->GetId(), summon->GetInstanceId());
         }
     }
 
@@ -2812,7 +2892,7 @@ void WorldObject::SetZoneScript()
             if (Battlefield* bf = sBattlefieldMgr->GetBattlefieldToZoneId(GetZoneId()))
                 m_zoneScript = bf;
             else
-                m_zoneScript = sOutdoorPvPMgr->GetOutdoorPvPToZoneId(GetMap(), GetZoneId());
+                m_zoneScript = sOutdoorPvPMgr->GetZoneScript(GetZoneId());
         }
     }
 }
@@ -2851,7 +2931,7 @@ GameObject* WorldObject::SummonGameObject(uint32 entry, float x, float y, float 
     GameObjectTemplate const* goinfo = sObjectMgr->GetGameObjectTemplate(entry);
     if (!goinfo)
     {
-        TC_LOG_ERROR("sql.sql", "Gameobject template {} not found in database!", entry);
+        TC_LOG_ERROR("sql.sql", "Gameobject template %u not found in database!", entry);
         return NULL;
     }
 
@@ -3367,7 +3447,7 @@ void WorldObject::MovePosition(Position &pos, float dist, float angle)
     // Prevent invalid coordinates here, position is unchanged
     if (!Trinity::IsValidMapCoord(destx, desty, pos.m_positionZ))
     {
-        TC_LOG_FATAL("misc", "WorldObject::MovePosition: Object (TypeId: {} Entry: {} GUID: {}) has invalid coordinates X: {} and Y: {} were passed!",
+        TC_LOG_FATAL("misc", "WorldObject::MovePosition: Object (TypeId: %u Entry: %u GUID: %u) has invalid coordinates X: %f and Y: %f were passed!",
             GetTypeId(), GetEntry(), GetGUID().GetCounter(), destx, desty);
         return;
     }
@@ -3406,6 +3486,7 @@ void WorldObject::MovePosition(Position &pos, float dist, float angle)
 void WorldObject::MovePositionToFirstCollision(Position &pos, float dist, float angle, float offsetZ)
 {
     angle += GetOrientation();
+    float const srcZ = pos.m_positionZ;
     float destx, desty, destz;
     destx = pos.m_positionX + dist * std::cos(angle);
     desty = pos.m_positionY + dist * std::sin(angle);
@@ -3414,14 +3495,17 @@ void WorldObject::MovePositionToFirstCollision(Position &pos, float dist, float 
     // Prevent invalid coordinates here, position is unchanged
     if (!Trinity::IsValidMapCoord(destx, desty))
     {
-        TC_LOG_FATAL("misc", "WorldObject::MovePositionToFirstCollision invalid coordinates X: {} and Y: {} were passed!", destx, desty);
+        TC_LOG_FATAL("misc", "WorldObject::MovePositionToFirstCollision invalid coordinates X: %f and Y: %f were passed!", destx, desty);
         return;
     }
 
     // Use a detour raycast to get our first collision point
     PathGenerator path(this);
     path.SetUseRaycast(true);
-    path.CalculatePath(destx, desty, destz, false);
+    // CalculatePath fails without building a path when the source or destination height is invalid
+    // (e.g. a unit standing at INVALID_HEIGHT); GetPath().back() on the empty path would crash
+    if (!path.CalculatePath(destx, desty, destz, false) || path.GetPath().empty())
+        return;
 
     // Check for valid path types before we proceed
     if (!(path.GetPathType() & PATHFIND_NOT_USING_PATH))
@@ -3485,9 +3569,13 @@ void WorldObject::MovePositionToFirstCollision(Position &pos, float dist, float 
     {
         if (Unit const* unit = ToUnit())
         {
-            // unit can fly, ignore.
+            // unit can fly, ignore; but never leave it at an invalid height
             if (unit->CanFly())
+            {
+                if (pos.m_positionZ <= INVALID_HEIGHT)
+                    pos.m_positionZ = srcZ;
                 return;
+            }
 
             // fall back to gridHeight if any
             float gridHeight = GetMap()->GetGridHeight(pos.m_positionX, pos.m_positionY);
@@ -3573,11 +3661,43 @@ void WorldObject::UpdateAreaAndZonePhase()
     PhaseAreaInfo const& allAreasPhases = sObjectMgr->GetAreaAndZonePhases();
     uint32 zoneAndArea[] = { GetZoneId(), GetAreaId() };
 
+    // #72 perf (MoP-only, AC has no phase IDs): phase 169 is this core's default phase - Player::Update forces it back
+    // on every player at the end of each update. phase_area also lists it for Highbank (5140) and Obsidian Breakers
+    // (5424), so every area/zone change or quest update of a player anywhere else removed it here (Unit::SetPhased:
+    // its summons too, each with a visibility pass, plus the player's own phase-shift packet and visibility pass) and
+    // the next Player::Update re-added it (another visibility pass for the player and each summon); objects only in
+    // phase 169 also blinked out for players that have other phases. For a player that has 169 when this starts, the
+    // removal / re-add of 169 is now only tracked (virtual169) and never applied to the server-side phase set.
+    // Client side nothing changes: updateNeeded keeps its old value, so the same phase-shift packets go out, and until
+    // the next Player::Update (where the old code re-added 169) every SMSG_SET_PHASE_SHIFT built from the player's own
+    // phase set leaves 169 out exactly as before (Player::m_hidePhase169FromClient, WorldSession::SendSetPhaseShift).
+    Player* player = GetTypeId() == TYPEID_PLAYER ? ToPlayer() : nullptr;
+    bool const track169 = player && IsPhased(169);
+    bool virtual169 = track169 && !player->m_hidePhase169FromClient;  // what the old code's phase set would hold now
+    bool realUpdateNeeded = false;                                    // updateNeeded without the 169 flap
+    auto setPhased = [&](uint32 id, bool apply, bool& real) -> bool
+    {
+        if (track169 && id == 169)
+        {
+            bool const changed = virtual169 != apply;
+            virtual169 = apply;
+            real = false;
+            return changed;
+        }
+
+        real = SetPhased(id, false, apply);
+        return real;
+    };
+
     // We first remove all phases from other areas & zones
     for (auto itr = allAreasPhases.begin(); itr != allAreasPhases.end(); ++itr)
         for (PhaseInfoStruct const& phase : itr->second)
             if (!sDBCManager.IsInArea(GetAreaId(), itr->first))
-                updateNeeded = SetPhased(phase.id, false, false) || updateNeeded; // not in area, remove phase, true if there was something removed
+            {
+                bool real;
+                updateNeeded = setPhased(phase.id, false, real) || updateNeeded; // not in area, remove phase, true if there was something removed
+                realUpdateNeeded = real || realUpdateNeeded;
+            }
 
     // Then we add the phases from this area and zone if conditions are met
     // Zone is done before Area, so if Area does not meet condition, the phase will be removed
@@ -3590,7 +3710,9 @@ void WorldObject::UpdateAreaAndZonePhase()
                 bool apply = sConditionMgr->IsObjectMeetToConditions(this, phaseInfoStruct.Conditions);
 
                 // add or remove phase depending of condition
-                updateNeeded = SetPhased(phaseInfoStruct.id, false, apply) || updateNeeded;
+                bool real;
+                updateNeeded = setPhased(phaseInfoStruct.id, apply, real) || updateNeeded;
+                realUpdateNeeded = real || realUpdateNeeded;
             }
         }
     }
@@ -3602,37 +3724,41 @@ void WorldObject::UpdateAreaAndZonePhase()
         for (Unit::AuraEffectList::const_iterator itr = auraPhaseList.begin(); itr != auraPhaseList.end(); ++itr)
         {
             uint32 phase = uint32((*itr)->GetMiscValueB());
-            bool up = SetPhased(phase, false, true);
+            bool real;
+            bool up = setPhased(phase, true, real);
             if (!updateNeeded && up)
                 updateNeeded = true;
+            if (!realUpdateNeeded && real)
+                realUpdateNeeded = true;
         }
         Unit::AuraEffectList const& auraPhaseGroupList = unit->GetAuraEffectsByType(SPELL_AURA_PHASE_GROUP);
         for (Unit::AuraEffectList::const_iterator itr = auraPhaseGroupList.begin(); itr != auraPhaseGroupList.end(); ++itr)
         {
             bool up = false;
+            bool real = false;
             uint32 phaseGroup = uint32((*itr)->GetMiscValueB());
             std::vector<uint32> const* phasesInGroup = sDBCManager.GetPhasesForGroup(phaseGroup);
             for (uint32 phaseId : *phasesInGroup)
-                up = SetPhased(phaseId, false, true);
+                up = setPhased(phaseId, true, real);
             if (!updateNeeded && up)
                 updateNeeded = true;
+            if (!realUpdateNeeded && real)
+                realUpdateNeeded = true;
         }
     }
+
+    // #72: the client-facing phase set lacks 169 now iff the old code's server-side set would (see above)
+    if (track169)
+        player->m_hidePhase169FromClient = !virtual169;
 
     // only update visibility and send packets if there was a change in the phase list
     if (updateNeeded && GetTypeId() == TYPEID_PLAYER && IsInWorld())
         ToPlayer()->GetSession()->SendSetPhaseShift(GetPhases(), GetTerrainSwaps(), GetWorldMapSwaps());
 
     // only update visibilty once, to prevent objects appearing for a moment while adding in multiple phases
-    if (updateNeeded && IsInWorld())
+    // #72: not for the tracked 169 flap - the server-side phase set did not change, so visibility did not either
+    if (realUpdateNeeded && IsInWorld())
         UpdateObjectVisibility();
-
-#ifdef VALE_PHASE
-    // Keep phase-dependent Vale of Eternal Blossoms music in sync with the
-    // active phase (original vs. 5.4 destroyed).
-    if (GetTypeId() == TYPEID_PLAYER && IsInWorld())
-        ToPlayer()->UpdateValeMusic();
-#endif
 }
 
 bool WorldObject::HasPhaseList(uint32 phase)
@@ -3925,6 +4051,11 @@ struct WorldObjectChangeAccumulator
     template<class SKIP> void Visit(GridRefManager<SKIP> &) { }
 };
 
+// #72 perf: Unit.cpp - the per-pass values-update cache of Unit::BuildValuesUpdate (AC Unit.cpp:16339-16473).
+// Free functions so no header changes.
+void BeginUnitValuesUpdateCache(Unit const* unit);
+void EndUnitValuesUpdateCache();
+
 void WorldObject::BuildUpdate(UpdateDataMapType& data_map)
 {
     CellCoord p = Trinity::ComputeCellCoord(GetPositionX(), GetPositionY());
@@ -3933,8 +4064,18 @@ void WorldObject::BuildUpdate(UpdateDataMapType& data_map)
     WorldObjectChangeAccumulator notifier(*this, data_map);
     TypeContainerVisitor<WorldObjectChangeAccumulator, WorldTypeMapContainer > player_notifier(notifier);
     Map& map = *GetMap();
+
+    // #72 perf: a unit's VALUES block is built once per distinct viewer visibility and copied (with the viewer-dependent
+    // fields patched) for the other players that see it in this pass. Nothing changes the unit inside the pass.
+    Unit const* unit = ToUnit();
+    if (unit)
+        BeginUnitValuesUpdateCache(unit);
+
     //we must build packets for all visible players
     cell.Visit(p, player_notifier, map, *this, GetVisibilityRange() + 2 * World::Visibility_RelocationLowerLimit, true);
+
+    if (unit)
+        EndUnitValuesUpdateCache();
 
     ClearUpdateMask(false);
 }
@@ -4046,7 +4187,7 @@ void WorldObject::AddToUpdate()
 {
     if (!m_currMap)
     {
-        TC_LOG_ERROR("shitlog", "WorldObject::AddToUpdate - NULL in m_currMap (typeId {}, entry {}, guid " "{}" ")",
+        TC_LOG_ERROR("shitlog", "WorldObject::AddToUpdate - NULL in m_currMap (typeId %u, entry %u, guid " UI64FMTD ")",
             GetTypeId(), GetEntry(), GetGUID().GetRawValue());
         return;
     }
@@ -4059,7 +4200,7 @@ void WorldObject::RemoveFromUpdate()
 {
     if (!m_currMap)
     {
-        TC_LOG_ERROR("shitlog", "WorldObject::RemoveFromUpdate - NULL in m_currMap (typeId {}, entry {}, guid " "{}" ")",
+        TC_LOG_ERROR("shitlog", "WorldObject::RemoveFromUpdate - NULL in m_currMap (typeId %u, entry %u, guid " UI64FMTD ")",
             GetTypeId(), GetEntry(), GetGUID().GetRawValue());
         return;
     }

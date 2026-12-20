@@ -55,24 +55,24 @@ class OutdoorPvPSI : public OutdoorPvP
 {
     public:
 
-        OutdoorPvPSI(Map* map);
+        OutdoorPvPSI();
 
-        bool SetupOutdoorPvP() override;
+        bool SetupOutdoorPvP();
 
-        void HandlePlayerEnterZone(Player* player, uint32 zone) override;
-        void HandlePlayerLeaveZone(Player* player, uint32 zone) override;
+        void HandlePlayerEnterZone(Player* player, uint32 zone);
+        void HandlePlayerLeaveZone(Player* player, uint32 zone);
 
-        void Update(uint32 diff) override;
+        bool Update(uint32 diff);
 
-        void FillInitialWorldStates(WorldStateBuilder& builder) override;
+        void FillInitialWorldStates(WorldStateBuilder& builder);
 
-        void SendRemoveWorldStates(Player* player) override;
+        void SendRemoveWorldStates(Player* player);
 
         bool HandleAreaTrigger(Player* player, uint32 trigger, bool entered) override;
 
-        bool HandleDropFlag(Player* player, uint32 spellId) override;
+        bool HandleDropFlag(Player* player, uint32 spellId);
 
-        bool HandleCustomSpell(Player* player, uint32 spellId, GameObject* go) override;
+        bool HandleCustomSpell(Player* player, uint32 spellId, GameObject* go);
 
         void UpdateWorldState();
 

@@ -1,5 +1,5 @@
 /*
-* This file is part of the Legends of Azeroth Pandaria Project. See THANKS file for Copyright information
+* This file is part of the Pandaria 5.4.8 Project. See THANKS file for Copyright information
 *
 * This program is free software; you can redistribute it and/or modify it
 * under the terms of the GNU General Public License as published by the
@@ -16,7 +16,6 @@
 */
 
 #include "ScriptPCH.h"
-#include "GameObjectAI.h"
 #include "zulaman.h"
 #include "Random.h"
 
@@ -159,15 +158,15 @@ class npc_zulaman_forest_frog : public CreatureScript
                 }
             }
 
-            void SpellHit(WorldObject* caster, const SpellInfo* spell) override
+            void SpellHit(Unit* caster, const SpellInfo* spell) override
             {
                 if (spell->Id == SPELL_REMOVE_AMANI_CURSE && caster->GetTypeId() == TYPEID_PLAYER && me->GetEntry() == NPC_FOREST_FROG)
                 {
-                    if (roll_chance(6))
+                    if (roll_chance_i(6))
                     {
-                        if (!caster->ToPlayer()->HasItemCount(33993) && !caster->ToUnit()->HasSpell(43918))
+                        if (!caster->ToPlayer()->HasItemCount(33993) && !caster->HasSpell(43918))
                         {
-                            DoCast(caster->ToUnit(), SPELL_PUSH_MOJO, true);
+                            DoCast(caster, SPELL_PUSH_MOJO, true);
                             me->DespawnOrUnsummon();
                         }
                         else
@@ -190,26 +189,12 @@ class go_strange_gong : public GameObjectScript
     public:
         go_strange_gong() : GameObjectScript("go_strange_gong") { }
         
-    
-
-        struct go_strange_gongAI : public GameObjectAI
+        bool OnGossipHello(Player* /*player*/, GameObject* go) override
         {
-            go_strange_gongAI(GameObject* go) : GameObjectAI(go) { }
+            if (InstanceScript* instance = go->GetInstanceScript())
+                instance->SetData(DATA_MAIN_GATE, 1);
 
-            bool OnGossipHello(Player* player, bool isUse) override
-            {
-
-                        if (InstanceScript* instance = me->GetInstanceScript())
-                            instance->SetData(DATA_MAIN_GATE, 1);
-
-                        return false;
-        
-            }
-        };
-
-        GameObjectAI* GetAI(GameObject* go) const override
-        {
-            return new go_strange_gongAI(go);
+            return false;
         }
 };
 

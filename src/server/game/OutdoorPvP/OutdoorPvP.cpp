@@ -30,7 +30,7 @@
 #include "CellImpl.h"
 
 OPvPCapturePoint::OPvPCapturePoint(OutdoorPvP* pvp):
-    m_capturePointGUID(), m_capturePoint(nullptr), m_maxValue(0.0f), m_minValue(0.0f), m_maxSpeed(0),
+    m_capturePointGUID(), m_capturePoint(NULL), m_maxValue(0.0f), m_minValue(0.0f), m_maxSpeed(0),
     m_value(0), m_team(TEAM_NEUTRAL), m_OldState(OBJECTIVESTATE_NEUTRAL),
     m_State(OBJECTIVESTATE_NEUTRAL), m_neutralValuePct(0), m_PvP(pvp)
 { }
@@ -116,13 +116,13 @@ bool OPvPCapturePoint::AddCreature(uint32 type, uint32 entry, uint32 team, uint3
 
 bool OPvPCapturePoint::SetCapturePointData(uint32 entry, uint32 map, float x, float y, float z, float o, float rotation0, float rotation1, float rotation2, float rotation3)
 {
-    TC_LOG_DEBUG("outdoorpvp", "Creating capture point {}", entry);
+    TC_LOG_DEBUG("outdoorpvp", "Creating capture point %u", entry);
 
     // check info existence
     GameObjectTemplate const* goinfo = sObjectMgr->GetGameObjectTemplate(entry);
     if (!goinfo || goinfo->type != GAMEOBJECT_TYPE_CAPTURE_POINT)
     {
-        TC_LOG_ERROR("outdoorpvp", "OutdoorPvP: GO {} is not capture point!", entry);
+        TC_LOG_ERROR("outdoorpvp", "OutdoorPvP: GO %u is not capture point!", entry);
         return false;
     }
 
@@ -143,7 +143,7 @@ bool OPvPCapturePoint::DelCreature(uint32 type)
 {
     if (!m_Creatures[type])
     {
-        TC_LOG_DEBUG("outdoorpvp", "opvp creature type {} was already deleted", type);
+        TC_LOG_DEBUG("outdoorpvp", "opvp creature type %u was already deleted", type);
         return false;
     }
 
@@ -161,7 +161,7 @@ bool OPvPCapturePoint::DelCreature(uint32 type)
         m_Creatures[type].Clear();
         return false;
     }
-    TC_LOG_DEBUG("outdoorpvp", "deleting opvp creature type {}", type);
+    TC_LOG_DEBUG("outdoorpvp", "deleting opvp creature type %u", type);
     uint32 guid = cr->GetDBTableGUIDLow();
     // Don't save respawn time
     cr->SetRespawnTime(0);
@@ -239,11 +239,14 @@ void OPvPCapturePoint::DeleteSpawns()
 void OutdoorPvP::DeleteSpawns()
 {
     for (OPvPCapturePointMap::iterator itr = m_capturePoints.begin(); itr != m_capturePoints.end(); ++itr)
+    {
         itr->second->DeleteSpawns();
+        delete itr->second;
+    }
     m_capturePoints.clear();
 }
 
-OutdoorPvP::OutdoorPvP(Map* map) : m_sendUpdate(true), m_map(map) { }
+OutdoorPvP::OutdoorPvP() : m_sendUpdate(true) { }
 
 OutdoorPvP::~OutdoorPvP()
 {
@@ -264,21 +267,26 @@ void OutdoorPvP::HandlePlayerLeaveZone(Player* player, uint32 /*zone*/)
     if (!player->GetSession()->PlayerLogout())
         SendRemoveWorldStates(player);
     m_players[player->GetTeamId()].erase(player->GetGUID());
-    TC_LOG_DEBUG("outdoorpvp", "Player {} left an outdoorpvp zone", player->GetName().c_str());
+    TC_LOG_DEBUG("outdoorpvp", "Player %s left an outdoorpvp zone", player->GetName().c_str());
 }
 
 void OutdoorPvP::HandlePlayerResurrects(Player* /*player*/, uint32 /*zone*/) { }
 
-void OutdoorPvP::Update(uint32 diff)
+bool OutdoorPvP::Update(uint32 diff)
 {
+    bool objective_changed = false;
     for (OPvPCapturePointMap::iterator itr = m_capturePoints.begin(); itr != m_capturePoints.end(); ++itr)
-        itr->second->Update(diff);
+    {
+        if (itr->second->Update(diff))
+            objective_changed = true;
+    }
+    return objective_changed;
 }
 
-void OPvPCapturePoint::Update(uint32 diff)
+bool OPvPCapturePoint::Update(uint32 diff)
 {
     if (!m_capturePoint)
-        return;
+        return false;
 
     float radius = (float)m_capturePoint->GetGOInfo()->capturePoint.radius;
 
@@ -313,7 +321,7 @@ void OPvPCapturePoint::Update(uint32 diff)
     // get the difference of numbers
     float fact_diff = ((float)m_activePlayers[0].size() - (float)m_activePlayers[1].size()) * diff / OUTDOORPVP_OBJECTIVE_UPDATE_INTERVAL;
     if (!fact_diff)
-        return;
+        return false;
 
     uint32 Challenger = 0;
     float maxDiff = m_maxSpeed * diff;
@@ -322,7 +330,7 @@ void OPvPCapturePoint::Update(uint32 diff)
     {
         // horde is in majority, but it's already horde-controlled -> no change
         if (m_State == OBJECTIVESTATE_HORDE && m_value <= -m_maxValue)
-            return;
+            return false;
 
         if (fact_diff < -maxDiff)
             fact_diff = -maxDiff;
@@ -333,7 +341,7 @@ void OPvPCapturePoint::Update(uint32 diff)
     {
         // ally is in majority, but it's already ally-controlled -> no change
         if (m_State == OBJECTIVESTATE_ALLIANCE && m_value >= m_maxValue)
-            return;
+            return false;
 
         if (fact_diff > maxDiff)
             fact_diff = maxDiff;
@@ -387,14 +395,14 @@ void OPvPCapturePoint::Update(uint32 diff)
 
     if (m_OldState != m_State)
     {
-        //TC_LOG_ERROR("outdoorpvp", "{}->{}", m_OldState, m_State);
+        //TC_LOG_ERROR("outdoorpvp", "%u->%u", m_OldState, m_State);
         if (oldTeam != m_team)
             ChangeTeam(oldTeam);
         ChangeState();
-        return;
+        return true;
     }
 
-    return;
+    return false;
 }
 
 void OutdoorPvP::SendUpdateWorldState(uint32 field, uint32 value)
@@ -442,7 +450,7 @@ void OutdoorPvP::HandleKill(Player* killer, Unit* killed)
 {
     if (Group* group = killer->GetGroup())
     {
-        for (GroupReference* itr = group->GetFirstMember(); itr != nullptr; itr = itr->next())
+        for (GroupReference* itr = group->GetFirstMember(); itr != NULL; itr = itr->next())
         {
             Player* groupGuy = itr->GetSource();
 
@@ -627,22 +635,5 @@ void OutdoorPvP::OnGameObjectRemove(GameObject* go)
         return;
 
     if (OPvPCapturePoint *cp = GetCapturePoint(go->GetDBTableGUIDLow()))
-        cp->m_capturePoint = nullptr;
-}
-
-void OutdoorPvP::SendDefenseMessage(uint32 zoneId, uint32 id)
-{
-    std::string text = sOutdoorPvPMgr->GetDefenseMessage(zoneId, id, DEFAULT_LOCALE);
-    if (text.empty())
-        return;
-
-    WorldPacket data(SMSG_DEFENSE_MESSAGE, 4 + text.size() + 1);
-    data << zoneId;
-    data << text;
-
-    for (uint32 team = 0; team < 2; ++team)
-        for (PlayerSet::const_iterator itr = m_players[team].begin(); itr != m_players[team].end(); ++itr)
-            if (Player* player = ObjectAccessor::FindPlayer(*itr))
-                if (player->GetZoneId() == zoneId)
-                    player->GetSession()->SendPacket(&data);
+        cp->m_capturePoint = NULL;
 }

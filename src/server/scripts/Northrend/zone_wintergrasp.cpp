@@ -116,12 +116,55 @@ class npc_wg_demolisher_engineer : public CreatureScript
     public:
         npc_wg_demolisher_engineer() : CreatureScript("npc_wg_demolisher_engineer") { }
 
-    
+        bool OnGossipHello(Player* player, Creature* creature) override
+        {
+            if (creature->IsQuestGiver())
+                player->PrepareQuestMenu(creature->GetGUID());
 
-    
+            if (CanBuild(creature))
+            {
+                if (player->HasAura(SPELL_CORPORAL))
+                    player->ADD_GOSSIP_ITEM(GOSSIP_ICON_CHAT, GOSSIP_HELLO_DEMO1, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF);
+                else if (player->HasAura(SPELL_LIEUTENANT))
+                {
+                    player->ADD_GOSSIP_ITEM(GOSSIP_ICON_CHAT, GOSSIP_HELLO_DEMO1, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF);
+                    player->ADD_GOSSIP_ITEM(GOSSIP_ICON_CHAT, GOSSIP_HELLO_DEMO2, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 1);
+                    player->ADD_GOSSIP_ITEM(GOSSIP_ICON_CHAT, GOSSIP_HELLO_DEMO3, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 2);
+                }
+            }
+            else
+                player->ADD_GOSSIP_ITEM(GOSSIP_ICON_CHAT, GOSSIP_HELLO_DEMO4, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 9);
+
+            player->SEND_GOSSIP_MENU(player->GetGossipTextId(creature), creature->GetGUID());
+            return true;
+        }
+
+        bool OnGossipSelect(Player* player, Creature* creature, uint32 /*sender*/, uint32 action) override
+        {
+            player->CLOSE_GOSSIP_MENU();
+
+            if (CanBuild(creature))
+            {
+                switch (action - GOSSIP_ACTION_INFO_DEF)
+                {
+                    case 0:
+                        creature->CastSpell(player, SPELL_BUILD_CATAPULT_FORCE, true);
+                        break;
+                    case 1:
+                        creature->CastSpell(player, SPELL_BUILD_DEMOLISHER_FORCE, true);
+                        break;
+                    case 2:
+                        creature->CastSpell(player, player->GetTeamId() == TEAM_ALLIANCE ? SPELL_BUILD_SIEGE_VEHICLE_FORCE_ALLIANCE : SPELL_BUILD_SIEGE_VEHICLE_FORCE_HORDE, true);
+                        break;
+                }
+                if (Creature* controlArms = creature->FindNearestCreature(NPC_WINTERGRASP_CONTROL_ARMS, 30.0f, true))
+                    creature->CastSpell(controlArms, SPELL_ACTIVATE_CONTROL_ARMS, true);
+            }
+            return true;
+        }
 
     private:
-        static bool CanBuild(Creature* creature)
+        bool CanBuild(Creature* creature)
         {
             Battlefield* wintergrasp = sBattlefieldMgr->GetBattlefieldByBattleId(BATTLEFIELD_BATTLEID_WG);
             if (!wintergrasp)
@@ -137,67 +180,6 @@ class npc_wg_demolisher_engineer : public CreatureScript
                     return false;
             }
         }
-
-        struct npc_wg_demolisher_engineerAI : public ScriptedAI
-        {
-            npc_wg_demolisher_engineerAI(Creature* creature) : ScriptedAI(creature) { }
-
-            bool OnGossipHello(Player* player) override
-            {
-
-                        if (me->IsQuestGiver())
-                            player->PrepareQuestMenu(me->GetGUID());
-
-                        if (CanBuild(me))
-                        {
-                            if (player->HasAura(SPELL_CORPORAL))
-                                player->ADD_GOSSIP_ITEM(GOSSIP_ICON_CHAT, GOSSIP_HELLO_DEMO1, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF);
-                            else if (player->HasAura(SPELL_LIEUTENANT))
-                            {
-                                player->ADD_GOSSIP_ITEM(GOSSIP_ICON_CHAT, GOSSIP_HELLO_DEMO1, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF);
-                                player->ADD_GOSSIP_ITEM(GOSSIP_ICON_CHAT, GOSSIP_HELLO_DEMO2, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 1);
-                                player->ADD_GOSSIP_ITEM(GOSSIP_ICON_CHAT, GOSSIP_HELLO_DEMO3, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 2);
-                            }
-                        }
-                        else
-                            player->ADD_GOSSIP_ITEM(GOSSIP_ICON_CHAT, GOSSIP_HELLO_DEMO4, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 9);
-
-                        player->SEND_GOSSIP_MENU(player->GetGossipTextId(me), me->GetGUID());
-                        return true;
-        
-            }
-        
-            bool OnGossipSelect(Player* player, uint32 sender, uint32 action) override
-            {
-
-                        player->CLOSE_GOSSIP_MENU();
-
-                        if (CanBuild(me))
-                        {
-                            switch (action - GOSSIP_ACTION_INFO_DEF)
-                            {
-                                case 0:
-                                    me->CastSpell(player, SPELL_BUILD_CATAPULT_FORCE, true);
-                                    break;
-                                case 1:
-                                    me->CastSpell(player, SPELL_BUILD_DEMOLISHER_FORCE, true);
-                                    break;
-                                case 2:
-                                    me->CastSpell(player, player->GetTeamId() == TEAM_ALLIANCE ? SPELL_BUILD_SIEGE_VEHICLE_FORCE_ALLIANCE : SPELL_BUILD_SIEGE_VEHICLE_FORCE_HORDE, true);
-                                    break;
-                            }
-                            if (Creature* controlArms = me->FindNearestCreature(NPC_WINTERGRASP_CONTROL_ARMS, 30.0f, true))
-                                me->CastSpell(controlArms, SPELL_ACTIVATE_CONTROL_ARMS, true);
-                        }
-                        return true;
-        
-            }
-};
-
-        CreatureAI* GetAI(Creature* creature) const override
-        {
-            return new npc_wg_demolisher_engineerAI(creature);
-        }
 };
 
 class npc_wg_spirit_guide : public CreatureScript
@@ -205,9 +187,39 @@ class npc_wg_spirit_guide : public CreatureScript
     public:
         npc_wg_spirit_guide() : CreatureScript("npc_wg_spirit_guide") { }
 
-    
+        bool OnGossipHello(Player* player, Creature* creature) override
+        {
+            if (creature->IsQuestGiver())
+                player->PrepareQuestMenu(creature->GetGUID());
 
-    
+            Battlefield* wintergrasp = sBattlefieldMgr->GetBattlefieldByBattleId(BATTLEFIELD_BATTLEID_WG);
+            if (!wintergrasp)
+                return true;
+
+            GraveyardVect graveyard = wintergrasp->GetGraveyardVector();
+            for (uint8 i = 0; i < graveyard.size(); i++)
+                if (graveyard[i]->GetControlTeamId() == player->GetTeamId())
+                    player->ADD_GOSSIP_ITEM(GOSSIP_ICON_CHAT, sObjectMgr->GetTrinityStringForDBCLocale(((BfGraveyardWG*)graveyard[i])->GetTextId()), GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + i);
+
+            player->SEND_GOSSIP_MENU(player->GetGossipTextId(creature), creature->GetGUID());
+            return true;
+        }
+
+        bool OnGossipSelect(Player* player, Creature* /*creature*/, uint32 /*sender*/, uint32 action) override
+        {
+            player->CLOSE_GOSSIP_MENU();
+
+            Battlefield* wintergrasp = sBattlefieldMgr->GetBattlefieldByBattleId(BATTLEFIELD_BATTLEID_WG);
+            if (wintergrasp)
+            {
+                GraveyardVect gy = wintergrasp->GetGraveyardVector();
+                for (uint8 i = 0; i < gy.size(); i++)
+                    if (action - GOSSIP_ACTION_INFO_DEF == i && gy[i]->GetControlTeamId() == player->GetTeamId())
+                        if (WorldSafeLocsEntry const* safeLoc = sWorldSafeLocsStore.LookupEntry(gy[i]->GetGraveyardId()))
+                            player->TeleportTo(safeLoc->map_id, safeLoc->x, safeLoc->y, safeLoc->z, 0);
+            }
+            return true;
+        }
 
         struct npc_wg_spirit_guideAI : public ScriptedAI
         {
@@ -218,45 +230,7 @@ class npc_wg_spirit_guide : public CreatureScript
                 if (!me->HasUnitState(UNIT_STATE_CASTING))
                     DoCast(me, SPELL_CHANNEL_SPIRIT_HEAL);
             }
-        
-            bool OnGossipHello(Player* player) override
-            {
-
-                        if (me->IsQuestGiver())
-                            player->PrepareQuestMenu(me->GetGUID());
-
-                        Battlefield* wintergrasp = sBattlefieldMgr->GetBattlefieldByBattleId(BATTLEFIELD_BATTLEID_WG);
-                        if (!wintergrasp)
-                            return true;
-
-                        GraveyardVect graveyard = wintergrasp->GetGraveyardVector();
-                        for (uint8 i = 0; i < graveyard.size(); i++)
-                            if (graveyard[i]->GetControlTeamId() == player->GetTeamId())
-                                player->ADD_GOSSIP_ITEM(GOSSIP_ICON_CHAT, sObjectMgr->GetTrinityStringForDBCLocale(((BfGraveyardWG*)graveyard[i])->GetTextId()), GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + i);
-
-                        player->SEND_GOSSIP_MENU(player->GetGossipTextId(me), me->GetGUID());
-                        return true;
-        
-            }
-
-            bool OnGossipSelect(Player* player, uint32 sender, uint32 action) override
-            {
-
-                        player->CLOSE_GOSSIP_MENU();
-
-                        Battlefield* wintergrasp = sBattlefieldMgr->GetBattlefieldByBattleId(BATTLEFIELD_BATTLEID_WG);
-                        if (wintergrasp)
-                        {
-                            GraveyardVect gy = wintergrasp->GetGraveyardVector();
-                            for (uint8 i = 0; i < gy.size(); i++)
-                                if (action - GOSSIP_ACTION_INFO_DEF == i && gy[i]->GetControlTeamId() == player->GetTeamId())
-                                    if (WorldSafeLocsEntry const* safeLoc = sWorldSafeLocsStore.LookupEntry(gy[i]->GetGraveyardId()))
-                                        player->TeleportTo(safeLoc->map_id, safeLoc->x, safeLoc->y, safeLoc->z, 0);
-                        }
-                        return true;
-        
-            }
-};
+        };
 
         CreatureAI* GetAI(Creature* creature) const override
         {
@@ -269,70 +243,52 @@ class npc_wg_queue : public CreatureScript
     public:
         npc_wg_queue() : CreatureScript("npc_wg_queue") { }
 
-    
-
-    
-
-        struct npc_wg_queueAI : public ScriptedAI
+        bool OnGossipHello(Player* player, Creature* creature) override
         {
-            npc_wg_queueAI(Creature* creature) : ScriptedAI(creature) { }
+            if (creature->IsQuestGiver())
+                player->PrepareQuestMenu(creature->GetGUID());
 
-            bool OnGossipHello(Player* player) override
+            Battlefield* wintergrasp = sBattlefieldMgr->GetBattlefieldByBattleId(BATTLEFIELD_BATTLEID_WG);
+            if (!wintergrasp)
+                return true;
+
+            if (wintergrasp->IsWarTime())
             {
-
-                        if (me->IsQuestGiver())
-                            player->PrepareQuestMenu(me->GetGUID());
-
-                        Battlefield* wintergrasp = sBattlefieldMgr->GetBattlefieldByBattleId(BATTLEFIELD_BATTLEID_WG);
-                        if (!wintergrasp)
-                            return true;
-
-                        if (wintergrasp->IsWarTime())
-                        {
-                            player->ADD_GOSSIP_ITEM(GOSSIP_ICON_CHAT, sObjectMgr->GetTrinityStringForDBCLocale(WG_NPCQUEUE_TEXTOPTION_JOIN), GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF);
-                            player->SEND_GOSSIP_MENU(wintergrasp->GetDefenderTeam() ? WG_NPCQUEUE_TEXT_H_WAR : WG_NPCQUEUE_TEXT_A_WAR, me->GetGUID());
-                        }
-                        else
-                        {
-                            uint32 timer = wintergrasp->GetTimer() / 1000;
-                            player->SendUpdateWorldState(4354, time(NULL) + timer);
-                            if (timer < 15 * MINUTE)
-                            {
-                                player->ADD_GOSSIP_ITEM(GOSSIP_ICON_CHAT, sObjectMgr->GetTrinityStringForDBCLocale(WG_NPCQUEUE_TEXTOPTION_JOIN), GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF);
-                                player->SEND_GOSSIP_MENU(wintergrasp->GetDefenderTeam() ? WG_NPCQUEUE_TEXT_H_QUEUE : WG_NPCQUEUE_TEXT_A_QUEUE, me->GetGUID());
-                            }
-                            else
-                                player->SEND_GOSSIP_MENU(wintergrasp->GetDefenderTeam() ? WG_NPCQUEUE_TEXT_H_NOWAR : WG_NPCQUEUE_TEXT_A_NOWAR, me->GetGUID());
-                        }
-                        return true;
-        
+                player->ADD_GOSSIP_ITEM(GOSSIP_ICON_CHAT, sObjectMgr->GetTrinityStringForDBCLocale(WG_NPCQUEUE_TEXTOPTION_JOIN), GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF);
+                player->SEND_GOSSIP_MENU(wintergrasp->GetDefenderTeam() ? WG_NPCQUEUE_TEXT_H_WAR : WG_NPCQUEUE_TEXT_A_WAR, creature->GetGUID());
             }
-        
-            bool OnGossipSelect(Player* player, uint32 sender, uint32 action) override
+            else
             {
-
-                        player->CLOSE_GOSSIP_MENU();
-
-                        Battlefield* wintergrasp = sBattlefieldMgr->GetBattlefieldByBattleId(BATTLEFIELD_BATTLEID_WG);
-                        if (!wintergrasp)
-                            return true;
-
-                        if (wintergrasp->IsWarTime())
-                            wintergrasp->InvitePlayerToWar(player);
-                        else
-                        {
-                            uint32 timer = wintergrasp->GetTimer() / 1000;
-                            if (timer < 15 * MINUTE)
-                                wintergrasp->InvitePlayerToQueue(player);
-                        }
-                        return true;
-        
+                uint32 timer = wintergrasp->GetTimer() / 1000;
+                player->SendUpdateWorldState(4354, time(NULL) + timer);
+                if (timer < 15 * MINUTE)
+                {
+                    player->ADD_GOSSIP_ITEM(GOSSIP_ICON_CHAT, sObjectMgr->GetTrinityStringForDBCLocale(WG_NPCQUEUE_TEXTOPTION_JOIN), GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF);
+                    player->SEND_GOSSIP_MENU(wintergrasp->GetDefenderTeam() ? WG_NPCQUEUE_TEXT_H_QUEUE : WG_NPCQUEUE_TEXT_A_QUEUE, creature->GetGUID());
+                }
+                else
+                    player->SEND_GOSSIP_MENU(wintergrasp->GetDefenderTeam() ? WG_NPCQUEUE_TEXT_H_NOWAR : WG_NPCQUEUE_TEXT_A_NOWAR, creature->GetGUID());
             }
-};
+            return true;
+        }
 
-        CreatureAI* GetAI(Creature* creature) const override
+        bool OnGossipSelect(Player* player, Creature* /*creature*/, uint32 /*sender*/, uint32 /*action*/) override
         {
-            return new npc_wg_queueAI(creature);
+            player->CLOSE_GOSSIP_MENU();
+
+            Battlefield* wintergrasp = sBattlefieldMgr->GetBattlefieldByBattleId(BATTLEFIELD_BATTLEID_WG);
+            if (!wintergrasp)
+                return true;
+
+            if (wintergrasp->IsWarTime())
+                wintergrasp->InvitePlayerToWar(player);
+            else
+            {
+                uint32 timer = wintergrasp->GetTimer() / 1000;
+                if (timer < 15 * MINUTE)
+                    wintergrasp->InvitePlayerToQueue(player);
+            }
+            return true;
         }
 };
 
@@ -377,118 +333,104 @@ class npc_wg_quest_giver : public CreatureScript
     public:
         npc_wg_quest_giver() : CreatureScript("npc_wg_quest_giver") { }
 
-    
-
-        struct npc_wg_quest_giverAI : public ScriptedAI
+        bool OnGossipHello(Player* player, Creature* creature) override
         {
-            npc_wg_quest_giverAI(Creature* creature) : ScriptedAI(creature) { }
+            Battlefield* wintergrasp = sBattlefieldMgr->GetBattlefieldByBattleId(BATTLEFIELD_BATTLEID_WG);
+            if (!wintergrasp)
+                return true;
 
-            bool OnGossipHello(Player* player) override
+            if (creature->IsVendor())
             {
-
-                        Battlefield* wintergrasp = sBattlefieldMgr->GetBattlefieldByBattleId(BATTLEFIELD_BATTLEID_WG);
-                        if (!wintergrasp)
-                            return true;
-
-                        if (me->IsVendor())
-                        {
-                            player->ADD_GOSSIP_ITEM_DB(Player::GetDefaultGossipMenuForSource(me), 0, GOSSIP_SENDER_MAIN, GOSSIP_OPTION_VENDOR);
-                            player->PlayerTalkClass->GetGossipMenu().AddGossipMenuItemData(0, 0, 0);
-                        }
-
-                        /// @todo: move this to conditions or something else
-
-                        // Player::PrepareQuestMenu(guid)
-                        if (me->IsQuestGiver())
-                        {
-                            QuestRelationResult objectQR = sObjectMgr->GetCreatureQuestRelations(me->GetEntry());
-                            QuestRelationResult objectQIR = sObjectMgr->GetCreatureQuestInvolvedRelations(me->GetEntry());
-
-                            QuestMenu& qm = player->PlayerTalkClass->GetQuestMenu();
-                            qm.ClearMenu();
-
-                            for (uint32 questId : objectQIR)
-                            {
-                                QuestStatus status = player->GetQuestStatus(questId);
-                                if (status == QUEST_STATUS_COMPLETE)
-                                    qm.AddMenuItem(questId, 4);
-                                else if (status == QUEST_STATUS_INCOMPLETE)
-                                    qm.AddMenuItem(questId, 4);
-                                //else if (status == QUEST_STATUS_AVAILABLE)
-                                //    qm.AddMenuItem(quest_id, 2);
-                            }
-
-                            for (uint32 questId : objectQR)
-                            {
-                                Quest const* quest = sObjectMgr->GetQuestTemplate(questId);
-                                if (!quest)
-                                    continue;
-
-                                if (!player->CanTakeQuest(quest, false))
-                                    continue;
-
-                                switch (questId)
-                                {
-                                    // Horde attacker
-                                    case QUEST_BONES_AND_ARROWS_HORDE_ATT:
-                                    case QUEST_JINXING_THE_WALLS_HORDE_ATT:
-                                    case QUEST_SLAY_THEM_ALL_HORDE_ATT:
-                                    case QUEST_FUELING_THE_DEMOLISHERS_HORDE_ATT:
-                                    case QUEST_HEALING_WITH_ROSES_HORDE_ATT:
-                                    case QUEST_DEFEND_THE_SIEGE_HORDE_ATT:
-                                        if (wintergrasp->GetAttackerTeam() != TEAM_HORDE)
-                                            continue;
-                                        break;
-                                    // Horde defender
-                                    case QUEST_BONES_AND_ARROWS_HORDE_DEF:
-                                    case QUEST_WARDING_THE_WALLS_HORDE_DEF:
-                                    case QUEST_SLAY_THEM_ALL_HORDE_DEF:
-                                    case QUEST_FUELING_THE_DEMOLISHERS_HORDE_DEF:
-                                    case QUEST_HEALING_WITH_ROSES_HORDE_DEF:
-                                    case QUEST_TOPPLING_THE_TOWERS_HORDE_DEF:
-                                    case QUEST_STOP_THE_SIEGE_HORDE_DEF:
-                                        if (wintergrasp->GetDefenderTeam() != TEAM_HORDE)
-                                            continue;
-                                        break;
-                                    // Alliance attacker
-                                    case QUEST_BONES_AND_ARROWS_ALLIANCE_ATT:
-                                    case QUEST_WARDING_THE_WARRIORS_ALLIANCE_ATT:
-                                    case QUEST_NO_MERCY_FOR_THE_MERCILESS_ALLIANCE_ATT:
-                                    case QUEST_DEFEND_THE_SIEGE_ALLIANCE_ATT:
-                                    case QUEST_A_RARE_HERB_ALLIANCE_ATT:
-                                        if (wintergrasp->GetAttackerTeam() != TEAM_ALLIANCE)
-                                            continue;
-                                        break;
-                                    // Alliance defender
-                                    case QUEST_BONES_AND_ARROWS_ALLIANCE_DEF:
-                                    case QUEST_WARDING_THE_WARRIORS_ALLIANCE_DEF:
-                                    case QUEST_NO_MERCY_FOR_THE_MERCILESS_ALLIANCE_DEF:
-                                    case QUEST_SHOUTHERN_SABOTAGE_ALLIANCE_DEF:
-                                    case QUEST_STOP_THE_SIEGE_ALLIANCE_DEF:
-                                    case QUEST_A_RARE_HERB_ALLIANCE_DEF:
-                                        if (wintergrasp->GetDefenderTeam() != TEAM_ALLIANCE)
-                                            continue;
-                                        break;
-                                    default:
-                                        break;
-                                }
-
-                                if (quest->IsTurnIn())
-                                    qm.AddMenuItem(questId, 4);
-                                else if (player->GetQuestStatus(questId) == QUEST_STATUS_NONE)
-                                    qm.AddMenuItem(questId, 2);
-                            }
-                        }
-
-                        player->SEND_GOSSIP_MENU(player->GetGossipTextId(me), me->GetGUID());
-                        return true;
-        
+                player->ADD_GOSSIP_ITEM_DB(Player::GetDefaultGossipMenuForSource(creature), 0, GOSSIP_SENDER_MAIN, GOSSIP_OPTION_VENDOR);
+                player->PlayerTalkClass->GetGossipMenu().AddGossipMenuItemData(0, 0, 0);
             }
-        };
 
-        CreatureAI* GetAI(Creature* creature) const override
-        {
-            return new npc_wg_quest_giverAI(creature);
+            /// @todo: move this to conditions or something else
+
+            // Player::PrepareQuestMenu(guid)
+            if (creature->IsQuestGiver())
+            {
+                QuestRelationResult objectQR = sObjectMgr->GetCreatureQuestRelations(creature->GetEntry());
+                QuestRelationResult objectQIR = sObjectMgr->GetCreatureQuestInvolvedRelations(creature->GetEntry());
+
+                QuestMenu& qm = player->PlayerTalkClass->GetQuestMenu();
+                qm.ClearMenu();
+
+                for (uint32 questId : objectQIR)
+                {
+                    QuestStatus status = player->GetQuestStatus(questId);
+                    if (status == QUEST_STATUS_COMPLETE)
+                        qm.AddMenuItem(questId, 4);
+                    else if (status == QUEST_STATUS_INCOMPLETE)
+                        qm.AddMenuItem(questId, 4);
+                    //else if (status == QUEST_STATUS_AVAILABLE)
+                    //    qm.AddMenuItem(quest_id, 2);
+                }
+
+                for (uint32 questId : objectQR)
+                {
+                    Quest const* quest = sObjectMgr->GetQuestTemplate(questId);
+                    if (!quest)
+                        continue;
+
+                    if (!player->CanTakeQuest(quest, false))
+                        continue;
+
+                    switch (questId)
+                    {
+                        // Horde attacker
+                        case QUEST_BONES_AND_ARROWS_HORDE_ATT:
+                        case QUEST_JINXING_THE_WALLS_HORDE_ATT:
+                        case QUEST_SLAY_THEM_ALL_HORDE_ATT:
+                        case QUEST_FUELING_THE_DEMOLISHERS_HORDE_ATT:
+                        case QUEST_HEALING_WITH_ROSES_HORDE_ATT:
+                        case QUEST_DEFEND_THE_SIEGE_HORDE_ATT:
+                            if (wintergrasp->GetAttackerTeam() != TEAM_HORDE)
+                                continue;
+                            break;
+                        // Horde defender
+                        case QUEST_BONES_AND_ARROWS_HORDE_DEF:
+                        case QUEST_WARDING_THE_WALLS_HORDE_DEF:
+                        case QUEST_SLAY_THEM_ALL_HORDE_DEF:
+                        case QUEST_FUELING_THE_DEMOLISHERS_HORDE_DEF:
+                        case QUEST_HEALING_WITH_ROSES_HORDE_DEF:
+                        case QUEST_TOPPLING_THE_TOWERS_HORDE_DEF:
+                        case QUEST_STOP_THE_SIEGE_HORDE_DEF:
+                            if (wintergrasp->GetDefenderTeam() != TEAM_HORDE)
+                                continue;
+                            break;
+                        // Alliance attacker
+                        case QUEST_BONES_AND_ARROWS_ALLIANCE_ATT:
+                        case QUEST_WARDING_THE_WARRIORS_ALLIANCE_ATT:
+                        case QUEST_NO_MERCY_FOR_THE_MERCILESS_ALLIANCE_ATT:
+                        case QUEST_DEFEND_THE_SIEGE_ALLIANCE_ATT:
+                        case QUEST_A_RARE_HERB_ALLIANCE_ATT:
+                            if (wintergrasp->GetAttackerTeam() != TEAM_ALLIANCE)
+                                continue;
+                            break;
+                        // Alliance defender
+                        case QUEST_BONES_AND_ARROWS_ALLIANCE_DEF:
+                        case QUEST_WARDING_THE_WARRIORS_ALLIANCE_DEF:
+                        case QUEST_NO_MERCY_FOR_THE_MERCILESS_ALLIANCE_DEF:
+                        case QUEST_SHOUTHERN_SABOTAGE_ALLIANCE_DEF:
+                        case QUEST_STOP_THE_SIEGE_ALLIANCE_DEF:
+                        case QUEST_A_RARE_HERB_ALLIANCE_DEF:
+                            if (wintergrasp->GetDefenderTeam() != TEAM_ALLIANCE)
+                                continue;
+                            break;
+                        default:
+                            break;
+                    }
+
+                    if (quest->IsTurnIn())
+                        qm.AddMenuItem(questId, 4);
+                    else if (player->GetQuestStatus(questId) == QUEST_STATUS_NONE)
+                        qm.AddMenuItem(questId, 2);
+                }
+            }
+
+            player->SEND_GOSSIP_MENU(player->GetGossipTextId(creature), creature->GetGUID());
+            return true;
         }
 };
 
@@ -529,6 +471,17 @@ class spell_wintergrasp_force_building : public SpellScriptLoader
         }
 };
 
+// #207: Kezan's Hot Rod (quest 14071 "Rolling with my Homies"). File-local so no shared
+// header - and therefore no core-wide rebuild - is needed for the two-file contract below.
+namespace
+{
+    uint32 const HOT_ROD_CREATURE = 34840;
+
+    // CreatureAI::DoAction carries no arguments, so the wire format is the number itself.
+    // Must stay equal to ACTION_GRAB_PASSENGER in src/server/scripts/Maelstrom/zone_kezan.cpp.
+    int32 const ACTION_GRAB_PASSENGER = 2;
+}
+
 class spell_wintergrasp_grab_passenger : public SpellScriptLoader
 {
     public:
@@ -538,10 +491,42 @@ class spell_wintergrasp_grab_passenger : public SpellScriptLoader
         {
             PrepareSpellScript(spell_wintergrasp_grab_passenger_SpellScript);
 
-            void HandleScript(SpellEffIndex /*effIndex*/)
+            void HandleScript(SpellEffIndex effIndex)
             {
-                if (Player* target = GetHitPlayer())
-                    target->CastSpell(GetCaster(), SPELL_RIDE_WG_VEHICLE, false);
+                Unit* hit = GetHitUnit();
+                Unit* caster = GetCaster();
+
+                if (!hit)
+                    return;
+
+                // Wintergrasp siege vehicles grab a player. Unchanged.
+                if (Player* target = hit->ToPlayer())
+                {
+                    target->CastSpell(caster, SPELL_RIDE_WG_VEHICLE, false);
+                    return;
+                }
+
+                // #207: Kezan's Hot Rod (34840, quest 14071) carries this spell on the
+                // driver's vehicle bar as "Grab a passenger and pull them inside"
+                // (creature_template.spell2 -> Player::SendVehicleSpellInitialize). The
+                // old `GetCaster()->GetEntry() == 34840` early return played a horn sound
+                // and swallowed the cast, and the generic path tested GetHitPlayer(), which
+                // can never match a homie: Ace 34892 / Izzy 34890 / Gobber 34954 are
+                // Creatures. Hand the grab to the homie's own script instead - the in-world
+                // homie must not be seated itself, because the objective is credited by its
+                // SUMMON-flagged copy (npc_homies -> npc_homies_summon, zone_kezan.cpp),
+                // and that copy is what takes a rear seat.
+                // The car's real horn is 66298, a plain creature spell needing no script.
+                // spell_script_names allows one script per spell and 61178 is bound here, so
+                // the stale `spell_klaxon` row is a DB fix, not a code fix.
+                Unit* source = caster->IsVehicle() ? caster : caster->GetVehicleBase();
+                if (source && source->GetEntry() == HOT_ROD_CREATURE)
+                {
+                    Creature* homie = hit->ToCreature();
+                    CreatureAI* ai = homie ? homie->AI() : nullptr;
+                    if (ai)
+                        ai->DoAction(ACTION_GRAB_PASSENGER);
+                }
             }
 
             void Register() override

@@ -229,6 +229,13 @@ Battleground::Battleground()
 
 Battleground::~Battleground()
 {
+    // #766: unlink the BG raid groups. At shutdown the battlegrounds are deleted before the GroupMgr static destructor,
+    // and Group::~Group (Group.cpp:75) then read m_bgGroup->GetBgRaid on the freed battleground (w30 shutdown crash,
+    // Crashes/Archive_worldserver.exe_[10-10_9-24-47].txt). AC's ~Group is the same; AC's BG raids are gone before then.
+    for (uint8 i = 0; i < BG_TEAMS_COUNT; ++i)
+        if (Group* raid = m_BgRaids[i])
+            raid->SetBattlegroundGroup(nullptr);
+
     // remove objects and creatures
     // (this is done automatically in mapmanager update, when the instance is reset after the reset time)
     uint32 size = uint32(BgCreatures.size());
@@ -253,6 +260,20 @@ Battleground::~Battleground()
 
     for (BattlegroundScoreMap::const_iterator itr = PlayerScores.begin(); itr != PlayerScores.end(); ++itr)
         delete itr->second;
+}
+
+// #305: AC Battleground.h:343-348
+bool Battleground::IsMaxLevel() const
+{
+    uint32 maxPlayerLevel = sWorld->getIntConfig(CONFIG_MAX_PLAYER_LEVEL);
+    return GetMinLevel() <= maxPlayerLevel && maxPlayerLevel <= GetMaxLevel();
+}
+
+// #305: AC Battleground.cpp:248-252. A real low-level-bracket battleground uses the override when it is set.
+uint32 Battleground::GetMinPlayersPerTeam() const
+{
+    uint32 lowLevelsOverride = sBattlegroundMgr->GetLowLevelsMinPlayersOverride(GetTypeID());
+    return (lowLevelsOverride && !IsTemplate() && !IsMaxLevel() && !IsArena()) ? lowLevelsOverride : m_MinPlayersPerTeam;
 }
 
 void Battleground::Update(uint32 diff)
@@ -326,7 +347,7 @@ void Battleground::CheckSafePositions(uint32 diff)
                 GetTeamStartLoc(player->GetBGTeam(), x, y, z, o);
                 if (pos.GetExactDistSq(x, y, z) > maxDist)
                 {
-                    TC_LOG_DEBUG("bg.battleground", "BATTLEGROUND: Sending {} back to start location (map: {}) (possible exploit)", player->GetName().c_str(), GetMapId());
+                    TC_LOG_DEBUG("bg.battleground", "BATTLEGROUND: Sending %s back to start location (map: %u) (possible exploit)", player->GetName().c_str(), GetMapId());
                     player->TeleportTo(GetMapId(), x, y, z, o);
                 }
             }
@@ -352,20 +373,20 @@ void Battleground::UpdateDumpenning(uint32 diff)
 
         ++m_DampeningCounter;
 
-        for (auto&& team : m_arenaTeams)
+        // #774: iterate the arena's players, not m_arenaTeams. A skirmish has no ArenaTeam (the pointers are only set for
+        // rated matches, BattlegroundQueue.cpp:1133/1669), so `*team` dereferenced null once a skirmish lasted the 5 min
+        // dampening delay (w31 crash: Blade's Edge 2v2 skirmish). Same loop shape as the door-open block below.
+        for (auto const& itr : GetPlayers())
         {
-            for (auto&& it : *team)
+            Player* player = ObjectAccessor::FindPlayer(itr.first);
+            if (player && player->GetMap() == GetBgMap())
             {
-                Player* player = ObjectAccessor::FindPlayer(it->Guid);
-                if (player && player->GetMap() == GetBgMap())
-                {
-                    ApplyDampening(player, m_DampeningCounter);
-                    if (Pet* pet = player->GetPet())
-                        ApplyDampening(pet, m_DampeningCounter);
-                    for (auto&& summon : player->GetSummons())
-                        if (summon->IsGuardian())
-                            ApplyDampening(summon, m_DampeningCounter);
-                }
+                ApplyDampening(player, m_DampeningCounter);
+                if (Pet* pet = player->GetPet())
+                    ApplyDampening(pet, m_DampeningCounter);
+                for (auto&& summon : player->GetSummons())
+                    if (summon->IsGuardian())
+                        ApplyDampening(summon, m_DampeningCounter);
             }
         }
     }
@@ -610,12 +631,19 @@ void Battleground::ProcessJoin(uint32 diff)
     // Send packet every 10 seconds until the 2nd field reach 0
     if (m_CountdownTimer >= 10000)
     {
-        uint32 countdownMaxForBGType = IsArena() || GetTypeID() == BATTLEGROUND_SA ? ARENA_COUNTDOWN_MAX : BATTLEGROUND_COUNTDOWN_MAX;
-        uint32 timer = countdownMaxForBGType - (GetElapsedTime() / 1000);
+        // #736 (owner 2026-10-08): Strand of the Ancients has the 2 min preparation of every battleground again (AC
+        // Battleground.cpp:515-517; BattlegroundSA's 1 min "temp hack for ships" is gone), so no arena countdown for it
+        uint32 countdownMaxForBGType = IsArena() ? ARENA_COUNTDOWN_MAX : BATTLEGROUND_COUNTDOWN_MAX;
+        // SotA round 2 sets STATUS_WAIT_JOIN again (BattlegroundSA::ResetObjs) long after this countdown ran out: no
+        // wrapped (uint32) timer then - BattlegroundSA::SendRoundTwoStartTimer sends that warm-up's own countdown
+        if (GetElapsedTime() / 1000 < countdownMaxForBGType)
+        {
+            uint32 timer = countdownMaxForBGType - (GetElapsedTime() / 1000);
 
-        for (BattlegroundPlayerMap::const_iterator itr = GetPlayers().begin(); itr != GetPlayers().end(); ++itr)
-            if (Player* player = ObjectAccessor::FindPlayer(itr->first))
-                player->SendStartTimer(timer, countdownMaxForBGType, TIMER_PVP);
+            for (BattlegroundPlayerMap::const_iterator itr = GetPlayers().begin(); itr != GetPlayers().end(); ++itr)
+                if (Player* player = ObjectAccessor::FindPlayer(itr->first))
+                    player->SendStartTimer(timer, countdownMaxForBGType, TIMER_PVP);
+        }
 
         m_CountdownTimer = 0;
     }
@@ -626,7 +654,7 @@ void Battleground::ProcessJoin(uint32 diff)
 
         if (!FindBgMap())
         {
-            TC_LOG_ERROR("bg.battleground", "Battleground::_ProcessJoin: map (map id: {}, instance id: {}) is not created!", m_MapId, m_InstanceID);
+            TC_LOG_ERROR("bg.battleground", "Battleground::_ProcessJoin: map (map id: %u, instance id: %u) is not created!", m_MapId, m_InstanceID);
             EndNow();
             return;
         }
@@ -786,7 +814,7 @@ inline Player* Battleground::_GetPlayer(ObjectGuid guid, bool offlineRemove, cha
     {
         player = ObjectAccessor::FindPlayer(guid);
         if (!player)
-            TC_LOG_ERROR("bg.battleground", "Battleground::{}: player (GUID: {}) not found for BG (map: {}, instance id: {})!",
+            TC_LOG_ERROR("bg.battleground", "Battleground::%s: player (GUID: %u) not found for BG (map: %u, instance id: %u)!",
                 context, guid.GetCounter(), m_MapId, m_InstanceID);
     }
     return player;
@@ -1004,14 +1032,14 @@ void Battleground::EndBattleground(uint32 winner)
                 case ARENA_NORMAL:
                     winnerMatchmakerChange = winnerArenaTeam->WonAgainst(winnerMatchmakerRating, loserMatchmakerRating, winnerChange);
                     loserMatchmakerChange = loserArenaTeam->LostAgainst(loserMatchmakerRating, winnerMatchmakerRating, loserChange);
-                    TC_LOG_DEBUG("bg.arena", "match Type: {} --- Winner: old rating: {}, rating gain: {}, old MMR: {}, MMR gain: {} --- Loser: old rating: {}, rating loss: {}, old MMR: {}, MMR loss: {} ---", m_ArenaType, winnerTeamRating, winnerChange, winnerMatchmakerRating,
+                    TC_LOG_DEBUG("bg.arena", "match Type: %u --- Winner: old rating: %u, rating gain: %d, old MMR: %u, MMR gain: %d --- Loser: old rating: %u, rating loss: %d, old MMR: %u, MMR loss: %d ---", m_ArenaType, winnerTeamRating, winnerChange, winnerMatchmakerRating,
                         winnerMatchmakerChange, loserTeamRating, loserChange, loserMatchmakerRating, loserMatchmakerChange);
                     if (sWorld->getBoolConfig(CONFIG_ARENA_LOG_EXTENDED_INFO))
                     {
                         for (Battleground::BattlegroundScoreMap::const_iterator itr = GetPlayerScoresBegin(); itr != GetPlayerScoresEnd(); ++itr)
                             if (Player* player = ObjectAccessor::FindPlayer(itr->first))
                             {
-                                TC_LOG_DEBUG("bg.arena", "Statistics match Type: {} for {} (GUID: " "{}" ", IP: {}): {} damage, {} healing, {} killing blows",
+                                TC_LOG_DEBUG("bg.arena", "Statistics match Type: %u for %s (GUID: " UI64FMTD ", IP: %s): %u damage, %u healing, %u killing blows",
                                     m_ArenaType, player->GetName().c_str(), itr->first.GetRawValue(), player->GetSession()->GetRemoteAddress().c_str(), itr->second->DamageDone, itr->second->HealingDone,
                                     itr->second->KillingBlows);
                             }
@@ -1484,7 +1512,7 @@ void Battleground::RemovePlayerAtLeave(ObjectGuid guid, bool Transport, bool Sen
         if (Transport)
             player->TeleportToBGEntryPoint();
 
-        TC_LOG_DEBUG("bg.battleground", "Removed player {} from Battleground.", player->GetName().c_str());
+        TC_LOG_DEBUG("bg.battleground", "Removed player %s from Battleground.", player->GetName().c_str());
     }
 
     //battleground object will be deleted next Battleground::Update() call
@@ -1501,7 +1529,7 @@ void Battleground::Reset()
     m_Events = 0;
 
     if (m_InvitedAlliance > 0 || m_InvitedHorde > 0)
-        TC_LOG_ERROR("bg.battleground", "Battleground::Reset: one of the counters is not 0 (alliance: {}, horde: {}) for BG (map: {}, instance id: {})!",
+        TC_LOG_ERROR("bg.battleground", "Battleground::Reset: one of the counters is not 0 (alliance: %u, horde: %u) for BG (map: %u, instance id: %u)!",
             m_InvitedAlliance, m_InvitedHorde, m_MapId, m_InstanceID);
 
     m_InvitedAlliance = 0;
@@ -1610,9 +1638,13 @@ void Battleground::AddPlayer(Player* player)
         {
             player->CastSpell(player, SPELL_PREPARATION, true);   // reduces all mana cost of spells.
 
-            uint32 countdownMaxForBGType = IsArena() || GetTypeID() == BATTLEGROUND_SA ? ARENA_COUNTDOWN_MAX : BATTLEGROUND_COUNTDOWN_MAX;
-            uint32 timer = countdownMaxForBGType - (GetElapsedTime() / 1000);
-            player->SendStartTimer(timer, countdownMaxForBGType, TIMER_PVP);
+            // #736: SotA counts down its 2 min like every battleground; none after it ran out (SotA round 2)
+            uint32 countdownMaxForBGType = BATTLEGROUND_COUNTDOWN_MAX;
+            if (GetElapsedTime() / 1000 < countdownMaxForBGType)
+            {
+                uint32 timer = countdownMaxForBGType - (GetElapsedTime() / 1000);
+                player->SendStartTimer(timer, countdownMaxForBGType, TIMER_PVP);
+            }
         }
         if (IsRatedBG() || sWorld->getBoolConfig(CONFIG_BATTLEGROUND_IGNORE_FACTION))
         {
@@ -1853,7 +1885,7 @@ void Battleground::UpdatePlayerScore(Player* Source, uint32 type, uint32 value, 
             itr->second->SpellsPrecast += value;
             break;
         default:
-            TC_LOG_ERROR("bg.battleground", "Battleground::UpdatePlayerScore: unknown score type ({}) for BG (map: {}, instance id: {})!",
+            TC_LOG_ERROR("bg.battleground", "Battleground::UpdatePlayerScore: unknown score type (%u) for BG (map: %u, instance id: %u)!",
                 type, m_MapId, m_InstanceID);
             break;
     }
@@ -1938,9 +1970,9 @@ bool Battleground::AddObject(uint32 type, uint32 entry, float x, float y, float 
     GameObject* go = new GameObject;
     if (!go->Create(m_Map->GenerateLowGuid<HighGuid::GameObject>(), entry, GetBgMap(), PHASEMASK_NORMAL, x, y, z, o, rotation, 100, goState))
     {
-        TC_LOG_ERROR("sql.sql", "Battleground::AddObject: cannot create gameobject (entry: {}) for BG (map: {}, instance id: {})!",
+        TC_LOG_ERROR("sql.sql", "Battleground::AddObject: cannot create gameobject (entry: %u) for BG (map: %u, instance id: %u)!",
                 entry, m_MapId, m_InstanceID);
-        TC_LOG_ERROR("bg.battleground", "Battleground::AddObject: cannot create gameobject (entry: {}) for BG (map: {}, instance id: {})!",
+        TC_LOG_ERROR("bg.battleground", "Battleground::AddObject: cannot create gameobject (entry: %u) for BG (map: %u, instance id: %u)!",
                 entry, m_MapId, m_InstanceID);
         delete go;
         return false;
@@ -1994,7 +2026,7 @@ void Battleground::DoorClose(uint32 type)
         }
     }
     else
-        TC_LOG_ERROR("bg.battleground", "Battleground::DoorClose: door gameobject (type: {}, GUID: {}) not found for BG (map: {}, instance id: {})!",
+        TC_LOG_ERROR("bg.battleground", "Battleground::DoorClose: door gameobject (type: %u, GUID: %u) not found for BG (map: %u, instance id: %u)!",
             type, BgObjects[type].GetCounter(), m_MapId, m_InstanceID);
 }
 
@@ -2006,7 +2038,7 @@ void Battleground::DoorOpen(uint32 type)
         obj->SetGoState(GO_STATE_ACTIVE);
     }
     else
-        TC_LOG_ERROR("bg.battleground", "Battleground::DoorOpen: door gameobject (type: {}, GUID: {}) not found for BG (map: {}, instance id: {})!",
+        TC_LOG_ERROR("bg.battleground", "Battleground::DoorOpen: door gameobject (type: %u, GUID: %u) not found for BG (map: %u, instance id: %u)!",
             type, BgObjects[type].GetCounter(), m_MapId, m_InstanceID);
 }
 
@@ -2014,7 +2046,7 @@ GameObject* Battleground::GetBGObject(uint32 type)
 {
     GameObject* obj = GetBgMap()->GetGameObject(BgObjects[type]);
     if (!obj)
-        TC_LOG_ERROR("bg.battleground", "Battleground::GetBGObject: gameobject (type: {}, GUID: {}) not found for BG (map: {}, instance id: {})!",
+        TC_LOG_ERROR("bg.battleground", "Battleground::GetBGObject: gameobject (type: %u, GUID: %u) not found for BG (map: %u, instance id: %u)!",
             type, BgObjects[type].GetCounter(), m_MapId, m_InstanceID);
     return obj;
 }
@@ -2023,7 +2055,7 @@ Creature* Battleground::GetBGCreature(uint32 type)
 {
     Creature* creature = GetBgMap()->GetCreature(BgCreatures[type]);
     if (!creature)
-        TC_LOG_ERROR("bg.battleground", "Battleground::GetBGCreature: creature (type: {}, GUID: {}) not found for BG (map: {}, instance id: {})!",
+        TC_LOG_ERROR("bg.battleground", "Battleground::GetBGCreature: creature (type: %u, GUID: %u) not found for BG (map: %u, instance id: %u)!",
             type, BgCreatures[type].GetCounter(), m_MapId, m_InstanceID);
     return creature;
 }
@@ -2065,9 +2097,9 @@ Creature* Battleground::AddCreature(uint32 entry, uint32 type, uint32 teamval, f
     }
 
     Creature* creature = new Creature;
-    if (!creature->Create(map->GenerateLowGuid<HighGuid::Unit>(), map, PHASEMASK_NORMAL, entry, 0, teamval, x, y, z, o, nullptr, true))
+    if (!creature->Create(map->GenerateLowGuid<HighGuid::Unit>(), map, PHASEMASK_NORMAL, entry, 0, teamval, x, y, z, o))
     {
-        TC_LOG_ERROR("bg.battleground", "Battleground::AddCreature: cannot create creature (entry: {}) for BG (map: {}, instance id: {})!",
+        TC_LOG_ERROR("bg.battleground", "Battleground::AddCreature: cannot create creature (entry: %u) for BG (map: %u, instance id: %u)!",
             entry, m_MapId, m_InstanceID);
         delete creature;
         return NULL;
@@ -2078,7 +2110,7 @@ Creature* Battleground::AddCreature(uint32 entry, uint32 type, uint32 teamval, f
     CreatureTemplate const* cinfo = sObjectMgr->GetCreatureTemplate(entry);
     if (!cinfo)
     {
-        TC_LOG_ERROR("bg.battleground", "Battleground::AddCreature: creature template (entry: {}) does not exist for BG (map: {}, instance id: {})!",
+        TC_LOG_ERROR("bg.battleground", "Battleground::AddCreature: creature template (entry: %u) does not exist for BG (map: %u, instance id: %u)!",
             entry, m_MapId, m_InstanceID);
         delete creature;
         return NULL;
@@ -2116,7 +2148,7 @@ bool Battleground::DelCreature(uint32 type)
         return true;
     }
 
-    TC_LOG_ERROR("bg.battleground", "Battleground::DelCreature: creature (type: {}, GUID: {}) not found for BG (map: {}, instance id: {})!",
+    TC_LOG_ERROR("bg.battleground", "Battleground::DelCreature: creature (type: %u, GUID: %u) not found for BG (map: %u, instance id: %u)!",
         type, BgCreatures[type].GetCounter(), m_MapId, m_InstanceID);
     BgCreatures[type].Clear();
     return false;
@@ -2140,7 +2172,7 @@ bool Battleground::DelObject(uint32 type)
         BgObjects[type].Clear();
         return true;
     }
-    TC_LOG_ERROR("bg.battleground", "Battleground::DelObject: gameobject (type: {}, GUID: {}) not found for BG (map: {}, instance id: {})!",
+    TC_LOG_ERROR("bg.battleground", "Battleground::DelObject: gameobject (type: %u, GUID: %u) not found for BG (map: %u, instance id: %u)!",
         type, BgObjects[type].GetCounter(), m_MapId, m_InstanceID);
     BgObjects[type].Clear();
     return false;
@@ -2167,7 +2199,7 @@ bool Battleground::AddSpiritGuide(uint32 type, float x, float y, float z, float 
         //creature->CastSpell(creature, SPELL_SPIRIT_HEAL_CHANNEL, true);
         return true;
     }
-    TC_LOG_ERROR("bg.battleground", "Battleground::AddSpiritGuide: cannot create spirit guide (type: {}, entry: {}) for BG (map: {}, instance id: {})!",
+    TC_LOG_ERROR("bg.battleground", "Battleground::AddSpiritGuide: cannot create spirit guide (type: %u, entry: %u) for BG (map: %u, instance id: %u)!",
         type, entry, m_MapId, m_InstanceID);
     EndNow();
     return false;
@@ -2458,7 +2490,7 @@ void Battleground::HandleTriggerBuff(ObjectGuid go_guid)
         index--;
     if (index < 0)
     {
-        TC_LOG_ERROR("bg.battleground", "Battleground::HandleTriggerBuff: cannot find buff gameobject (GUID: {}, entry: {}, type: {}) in internal data for BG (map: {}, instance id: {})!",
+        TC_LOG_ERROR("bg.battleground", "Battleground::HandleTriggerBuff: cannot find buff gameobject (GUID: %u, entry: %u, type: %u) in internal data for BG (map: %u, instance id: %u)!",
             go_guid.GetCounter(), obj->GetEntry(), obj->GetGoType(), m_MapId, m_InstanceID);
         return;
     }
@@ -2582,7 +2614,7 @@ int32 Battleground::GetObjectType(ObjectGuid guid)
     for (uint32 i = 0; i < BgObjects.size(); ++i)
         if (BgObjects[i] == guid)
             return i;
-    TC_LOG_ERROR("bg.battleground", "Battleground::GetObjectType: player used gameobject (GUID: {}) which is not in internal data for BG (map: {}, instance id: {}), cheating?",
+    TC_LOG_ERROR("bg.battleground", "Battleground::GetObjectType: player used gameobject (GUID: %u) which is not in internal data for BG (map: %u, instance id: %u), cheating?",
         guid.GetCounter(), m_MapId, m_InstanceID);
     return -1;
 }
@@ -2647,19 +2679,19 @@ uint32 Battleground::GetTeamScore(uint32 teamId) const
     if (teamId == TEAM_ALLIANCE || teamId == TEAM_HORDE)
         return m_TeamScores[teamId];
 
-    TC_LOG_ERROR("bg.battleground", "GetTeamScore with wrong Team {} for BG {}", teamId, GetTypeID());
+    TC_LOG_ERROR("bg.battleground", "GetTeamScore with wrong Team %u for BG %u", teamId, GetTypeID());
     return 0;
 }
 
 void Battleground::HandleAreaTrigger(Player* player, uint32 trigger, bool /*entered*/)
 {
-    TC_LOG_DEBUG("bg.battleground", "Unhandled AreaTrigger {} in Battleground {}. Player coords (x: {}, y: {}, z: {})",
+    TC_LOG_DEBUG("bg.battleground", "Unhandled AreaTrigger %u in Battleground %u. Player coords (x: %f, y: %f, z: %f)",
                    trigger, player->GetMapId(), player->GetPositionX(), player->GetPositionY(), player->GetPositionZ());
 }
 
 bool Battleground::CheckAchievementCriteriaMeet(uint32 criteriaId, Player const* /*source*/, Unit const* /*target*/, uint32 /*miscvalue1*/)
 {
-    TC_LOG_ERROR("bg.battleground", "Battleground::CheckAchievementCriteriaMeet: No implementation for criteria {}", criteriaId);
+    TC_LOG_ERROR("bg.battleground", "Battleground::CheckAchievementCriteriaMeet: No implementation for criteria %u", criteriaId);
     return false;
 }
 

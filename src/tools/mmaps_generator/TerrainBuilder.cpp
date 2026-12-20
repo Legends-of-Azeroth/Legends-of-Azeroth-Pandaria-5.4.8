@@ -800,14 +800,22 @@ namespace MMAP
                         vertsY = tilesY + 1;
                         uint8* flags = liquid->GetFlagsStorage();
                         float* data = liquid->GetHeightStorage();
-                        uint8 type = NAV_AREA_EMPTY;
+                        uint8 type = NAV_EMPTY;
 
-                        // convert liquid type to NavTerrain
+                        // AC parity (AC TerrainBuilder.cpp:753-765): poly.area == poly.flags == NavTerrain
+                        // at runtime (PathGenerator.cpp CreateFilter), so this must emit the literal
+                        // NAV_WATER/NAV_MAGMA/NAV_SLIME values instead of the old TC-7 "priority" area ids
+                        // (NAV_AREA_WATER=9, NAV_AREA_MAGMA_SLIME=8), which the final area->flags pass in
+                        // MapBuilder.cpp used to reinterpret as the wrong runtime terrain. Water and magma/slime are no longer
+                        // collapsed together, matching the terrain (ADT MH2O) liquid handling a few dozen
+                        // lines above in loadMap(), which already resolves the same way via GetLiquidFlags().
                         uint32 liquidFlags = GetLiquidFlags(liquid->GetType());
                         if ((liquidFlags & (MAP_LIQUID_TYPE_WATER | MAP_LIQUID_TYPE_OCEAN)) != 0)
-                            type = NAV_AREA_WATER;
-                        else if ((liquidFlags & (MAP_LIQUID_TYPE_MAGMA | MAP_LIQUID_TYPE_SLIME)) != 0)
-                            type = NAV_AREA_MAGMA_SLIME;
+                            type = NAV_WATER;
+                        else if ((liquidFlags & MAP_LIQUID_TYPE_MAGMA) != 0)
+                            type = NAV_MAGMA;
+                        else if ((liquidFlags & MAP_LIQUID_TYPE_SLIME) != 0)
+                            type = NAV_SLIME;
 
                         // indexing is weird...
                         // after a lot of trial and error, this is what works:

@@ -93,462 +93,562 @@ enum Whitemane_Yells
 
 const Position Whitemane_intro = { 740.48f, 606.35f, 15.027f, 6.26f };
 
-struct boss_commander_durandAI : public BossAI
+class boss_commander_durand : public CreatureScript
 {
-    boss_commander_durandAI(Creature* creature) : BossAI(creature, BOSS_DURAND) 
-    { 
-        Initialize();
-    }
+    public:
+        boss_commander_durand() : CreatureScript("boss_commander_durand") { }
 
-    void Initialize()
-    {
-        phases = PHASE_ONE;
-        _flashcount = 0;
-        _dashingcount = 0;
-        _dashingcheck = false;
-        _fakedeath = false;
-        _restore = false;
-    }
-
-    void Reset() override
-    {
-        _Reset();
-        events.Reset();
-        me->setRegeneratingHealth(true);
-        me->SetReactState(REACT_AGGRESSIVE);
-        me->SetStandState(UNIT_STAND_STATE_STAND);
-        if (instance)
-            instance->SetData(BOSS_DURAND, NOT_STARTED);
-        phases = PHASE_ONE;
-        _flashcount = 0;
-        _dashingcount = 0;
-        _dashingcheck = false;
-        _fakedeath = false;
-        _restore = false;
-        me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE);
-        me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE);
-        // instance->HandleGameObject(ObjectGuid::Empty, false, ObjectAccessor::GetGameObject(*me, instance->GetGuidData(GO_WHITEMANE_ENTRANCE)));
-    }
-
-    void JustDied(Unit* killer) override
-    {
-        _JustDied();
-        if (instance)
+        struct boss_commander_durandAI : public BossAI
         {
-            instance->SetData(BOSS_DURAND, DONE);
-            instance->SendEncounterUnit(ENCOUNTER_FRAME_DISENGAGE, me);
-            instance->HandleGameObject(ObjectGuid::Empty, true, ObjectAccessor::GetGameObject(*me, instance->GetGuidData(GO_WHITEMANE_ENTRANCE)));
-        }
-    }
-
-    void DamageTaken(Unit* /*attacker*/, uint32& damage) override
-    {
-        if (me->GetHealth() <= damage && !_fakedeath)
-        {
-            instance->HandleGameObject(ObjectGuid::Empty, true, ObjectAccessor::GetGameObject(*me, instance->GetGuidData(GO_WHITEMANE_ENTRANCE)));
-            //On first death, fake death and open door, as well as initiate whitemane if exist
-            if (Creature* Whitemane = Unit::GetCreature(*me, instance->GetGuidData(BOSS_WHITEMANE)))
-            {
-                damage = 0;
-                Whitemane->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE);
-                Whitemane->AI()->DoAction(ACTION_INTRO);
-                instance->SetBossState(BOSS_WHITEMANE, IN_PROGRESS);
-                DoZoneInCombat(Whitemane);
+            boss_commander_durandAI(Creature* creature) : BossAI(creature, BOSS_DURAND) 
+            { 
+                Initialize();
             }
 
-            if (me->IsNonMeleeSpellCasted(false))
-                me->InterruptNonMeleeSpells(false);
-
-            me->ClearComboPointHolders();
-            me->RemoveAllAuras();
-            me->ClearAllReactives();
-            _fakedeath = true;
-            _restore = true;
-            me->SetHealth(IsHeroic() ? 1000000 : 5000);
-            me->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE);
-            me->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE);
-            me->SetReactState(REACT_PASSIVE);
-            me->SetStandState(UNIT_STAND_STATE_DEAD);
-            me->AttackStop();
-            events.Reset();
-        }
-
-        if (_dashingcheck)
-            damage = 0;
-    }
-
-    void DoAction(int32 actionId) override
-    {
-        if (actionId == ACTION_DURAND)
-            BossAI::EnterEvadeMode();
-    }
-
-    void EnterEvadeMode(EvadeReason why = EVADE_REASON_OTHER) override
-    {
-        BossAI::EnterEvadeMode();
-        if (instance)
-        {
-            instance->SendEncounterUnit(ENCOUNTER_FRAME_DISENGAGE, me);
-            instance->SetData(BOSS_DURAND, FAIL);
-        }
-        summons.DespawnAll();
-    }
-
-    void JustEngagedWith(Unit* /*who*/) override
-    {
-        _JustEngagedWith();
-        if (instance)
-        {
-            instance->SetData(BOSS_DURAND, IN_PROGRESS);
-            instance->SendEncounterUnit(ENCOUNTER_FRAME_ENGAGE, me);
-        }
-        Talk(DURAND_TALK_INTRO);
-        events.ScheduleEvent(EVENT_FLASH_OF_STEEL, 9000);
-        events.ScheduleEvent(EVENT_DASHING_STRIKE, urand(24000, 25000));
-        me->CallForHelp(VISIBLE_RANGE);
-    }
-
-    void UpdateAI(uint32 diff) override
-    {
-        events.Update(diff);
-
-        if (!UpdateVictim())
-            return;
-
-        if (me->HasUnitState(UNIT_STATE_CASTING))
-            return;
-
-        if (_restore && me->GetHealthPct() >= 50)
-        {
-            _restore = false;
-            events.ScheduleEvent(EVENT_FLASH_OF_STEEL, 9000);
-            events.ScheduleEvent(EVENT_DASHING_STRIKE, urand(24000, 25000));
-            if (Unit* target = SelectTarget(SELECT_TARGET_TOPAGGRO))
+            void Initialize()
             {
-                me->Attack(target, true);
-                me->GetMotionMaster()->MoveChase(target);
+                phases = PHASE_ONE;
+                _flashcount = 0;
+                _dashingcount = 0;
+                _dashingcheck = false;
+                _fakedeath = false;
+                _restore = false;
             }
-        }
 
-        while (uint32 eventId = events.ExecuteEvent())
-        {
-            switch (eventId)
+            void Reset() override
             {
-                case EVENT_FLASH_OF_STEEL:
-                    if (_flashcount < 6)
-                    {
-                        _flashcount++;
-                        if (Unit* player = SelectTarget(SELECT_TARGET_FARTHEST))
-                            me->CastSpell(player, SPELL_FLASH_OF_STEEL, false);
-                        events.ScheduleEvent(EVENT_FLASH_OF_STEEL, urand(500, 1000));
-                    }
-                    else
-                    {
-                        _flashcount = 0;
-                        events.ScheduleEvent(EVENT_DASHING_STRIKE, urand(21000, 26000));
-                    }
-                    break;
-                case EVENT_DASHING_STRIKE:
-                    if (_dashingcount < 6)
-                    {
-                        if (!_dashingcheck)
-                        {
-                            me->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE);
-                            DoCast(me, SPELL_DASHING_STRIKE_INVISIBLE);
-                            _dashingcheck = true;
-                            Talk(DURAND_TALK_SLAY);
-                        }
-                        _dashingcount++;
-                        if (Unit* player = SelectTarget(SELECT_TARGET_RANDOM))
-                        {
-                            DoCastAOE(SPELL_DASHING_STRIKE_TARGET);
-                            DoCast(me, SPELL_DASHING_STRIKE_AURA);
-                            me->CastSpell(player, SPELL_DASHING_STRIKE, false);
-                        }
-                        events.ScheduleEvent(EVENT_DASHING_STRIKE, urand(500, 1000));
-                    }
-                    else
-                    {
-                        _dashingcount = 0;
-                        _dashingcheck = false;
-                        events.ScheduleEvent(EVENT_DASHING_STRIKE, urand(24000, 25000));
-                        me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE);
-                    }
-                    break;
-                default:
-                    break;
-            }
-        }
-
-        DoMeleeAttackIfReady();
-    }
-
-private:
-    ePhases phases;
-    uint32 _flashcount;
-    uint32 _dashingcount;
-    bool _dashingcheck;
-    bool _fakedeath;
-    bool _restore;
-};
-
-struct boss_high_inquisitor_whitemaneAI : public BossAI
-{
-    boss_high_inquisitor_whitemaneAI(Creature* creature) : BossAI(creature, BOSS_WHITEMANE) { }
-
-    bool _switch, InRessurection;
-
-    void InitializeAI() override
-    {
-        SetCombatMovement(false);
-        IsHeroic() ? me->SetMaxPower(POWER_MANA, 120000) : me->SetMaxPower(POWER_MANA, 6415);
-        me->SetPower(POWER_MANA, me->GetMaxPower(POWER_MANA));
-        _switch = false;
-        InRessurection = false;
-
-        // InitializeAI replaces the base hook: retain its living-spawn
-        // Reset so Durand activates a passive boss, even on the first pull.
-        BossAI::InitializeAI();
-    }
-
-    void DoAction(int32 actionId) override
-    {
-        switch (actionId)
-        {
-            case ACTION_INTRO:
-                me->GetMotionMaster()->MovePoint(0, Whitemane_intro);
-                events.ScheduleEvent(EVENT_INTRO, me->GetSplineDuration());
-                break;
-            case ACTION_LAST_PHASE:
-                InRessurection = false;
+                _Reset();
+                events.Reset();
+                me->setRegeneratingHealth(true);
                 me->SetReactState(REACT_AGGRESSIVE);
-                instance->SetBossState(BOSS_DURAND, SPECIAL);
-                events.ScheduleEvent(EVENT_HEAL, urand(15000, 16000));
-                events.ScheduleEvent(EVENT_MASS_RESURRETION, 10 * IN_MILLISECONDS);
-                events.ScheduleEvent(EVENT_SMITE, 0.5 * IN_MILLISECONDS);
+                me->SetStandState(UNIT_STAND_STATE_STAND);
+                if (instance)
+                    instance->SetData(BOSS_DURAND, NOT_STARTED);
+                phases = PHASE_ONE;
+                _flashcount = 0;
+                _dashingcount = 0;
+                _dashingcheck = false;
+                _fakedeath = false;
+                _restore = false;
+                me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE);
+                me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE);
+                // instance->HandleGameObject(ObjectGuid::Empty, false, ObjectAccessor::GetGameObject(*me, instance->GetGuidData(GO_WHITEMANE_ENTRANCE)));
+            }
 
-                instance->DoRemoveAurasDueToSpellOnPlayers(SPELL_DEEP_SLEEP);
-
-                if (Player* itr = me->FindNearestPlayer(80.0f))
-                    me->AI()->AttackStart(itr);
-                break;
-            default:
-                break;
-        }
-    }
-
-    void DamageTaken(Unit* /*attacker*/, uint32& damage) override
-    {
-        if (InRessurection && damage >= me->GetHealth())
-            damage = 0;
-
-        if (me->HealthBelowPctDamaged(50, damage) && !_switch)
-        {
-            damage = 0;
-            _switch = true;
-            events.Reset();
-            scheduler.CancelAll();
-            me->InterruptNonMeleeSpells(true);
-            me->SetReactState(REACT_PASSIVE);
-            me->AttackStop();
-            DoCastAOE(SPELL_DEEP_SLEEP);
-            DoCast(me, SPELL_POWER_WORD_SHIELD);
-            InRessurection = true;
-
-            if (Unit* Durand = ObjectAccessor::GetUnit(*me, instance->GetGuidData(BOSS_DURAND)))
-                me->GetMotionMaster()->MovePoint(1, Durand->GetPositionX() + frand(-1.5f, 1.5f), Durand->GetPositionY() + frand(-0.8f, 0.8f), Durand->GetPositionZ(), Durand->GetOrientation());
-
-            // sometimes it stuck, and she doesn`t appear to durand near (stuck on half of path if distance too long, in result MovementInForm not called)
-            scheduler
-                .Schedule(Milliseconds(me->GetSplineDuration()), [this](TaskContext context) // blizzlike
+            void JustDied(Unit* killer) override
             {
-                Talk(WHITEMANE_TALK_RESSURETION);
-
-                if (Unit* Durand = Unit::GetCreature(*me, instance->GetGuidData(BOSS_DURAND)))
+                _JustDied();
+                if (instance)
                 {
-                    me->SetFacingTo(me->GetAngle(Durand));
-                    DoCast(Durand, SPELL_REVIVE);
+                    instance->SetData(BOSS_DURAND, DONE);
+                    instance->SendEncounterUnit(ENCOUNTER_FRAME_DISENGAGE, me);
+                    instance->HandleGameObject(ObjectGuid::Empty, true, ObjectAccessor::GetGameObject(*me, instance->GetGuidData(GO_WHITEMANE_ENTRANCE)));
                 }
-            });
-        }
-    }
+            }
 
-    void Reset() override
-    {
-        _Reset();
-        events.Reset();
-        me->setRegeneratingHealth(true);
-        if (instance)
-            instance->SetData(BOSS_WHITEMANE, NOT_STARTED);
-        _switch = false;
-        InRessurection = false;
-        me->SetReactState(REACT_PASSIVE);
-        me->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE);
-        me->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE);
-    }
-
-    void JustDied(Unit* killer) override
-    {
-        Talk(WHITEMANE_TALK_DEATH);
-        _JustDied();
-        if (instance)
-        {
-            instance->SetData(BOSS_WHITEMANE, DONE);
-            instance->SendEncounterUnit(ENCOUNTER_FRAME_DISENGAGE, me);
-            // instance->HandleGameObject(ObjectGuid::Empty, true, ObjectAccessor::GetGameObject(*me, instance->GetGuidData(GO_WHITEMANE_ENTRANCE)));
-       
-            // Quest Object
-            DoCast(me, SPELL_WHITEMANE_CORPSE_SPELL_FOCUS);
-            DoCast(me, SPELL_SUMMON_WHITEMANE_SOUL_TARGET);
-            DoCast(me, SPELL_SUMMON_UNQUENCHABLE);
-            DoCast(me, SPELL_SUMMON_HAND_OF_PROVIDENCE);
-            DoCast(me, SPELL_SUMMON_SOUL_MISSILE);
-
-            // Quest Ender
-            if (Creature* HoodedCrusader = ObjectAccessor::GetCreature(*me, instance->GetGuidData(NPC_HOODED_CRUSADER_OUTRO)))
+            void DamageTaken(Unit* /*attacker*/, uint32& damage) override
             {
-                HoodedCrusader->AI()->DoAction(ACTION_QUEST_EVENT);
-            } 
+                if (me->GetHealth() <= damage && !_fakedeath)
+                {
+                    instance->HandleGameObject(ObjectGuid::Empty, true, ObjectAccessor::GetGameObject(*me, instance->GetGuidData(GO_WHITEMANE_ENTRANCE)));
+                    //On first death, fake death and open door, as well as initiate whitemane if exist
+                    if (Creature* Whitemane = Unit::GetCreature(*me, instance->GetGuidData(BOSS_WHITEMANE)))
+                    {
+                        damage = 0;
+                        Whitemane->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE);
+                        Whitemane->AI()->DoAction(ACTION_INTRO);
+                        instance->SetBossState(BOSS_WHITEMANE, IN_PROGRESS);
+                        DoZoneInCombat(Whitemane);
+                    }
 
-            // Quest credit is awarded by the blades' DBC send-events
-            // (33000/33001), after the player uses the provided item.
-        }
-    }
+                    if (me->IsNonMeleeSpellCasted(false))
+                        me->InterruptNonMeleeSpells(false);
 
-    void EnterEvadeMode(EvadeReason why = EVADE_REASON_OTHER) override
-    {
-        BossAI::EnterEvadeMode();
-        if (instance)
-        {
-            instance->SendEncounterUnit(ENCOUNTER_FRAME_DISENGAGE, me);
-            instance->SetData(BOSS_WHITEMANE, FAIL);
-        }
-        summons.DespawnAll();
-        scheduler.CancelAll();
-    }
+                    me->ClearComboPointHolders();
+                    me->RemoveAllAuras();
+                    me->ClearAllReactives();
+                    _fakedeath = true;
+                    _restore = true;
+                    me->SetHealth(IsHeroic() ? 1000000 : 5000);
+                    me->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE);
+                    me->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE);
+                    me->SetReactState(REACT_PASSIVE);
+                    me->SetStandState(UNIT_STAND_STATE_DEAD);
+                    me->AttackStop();
+                    events.Reset();
+                }
 
-    void AttackStart(Unit* target) override
-    {
-        if (!target)
-            return;
+                if (_dashingcheck)
+                    damage = 0;
+            }
 
-        if (me->Attack(target, false))
-            DoStartNoMovement(target);
-    }
+            void DoAction(int32 actionId) override
+            {
+                if (actionId == ACTION_DURAND)
+                    BossAI::EnterEvadeMode();
+            }
 
-    void CastInterrupted(SpellInfo const* spell) override
-    {
-        events.RescheduleEvent(EVENT_SMITE, 6 * IN_MILLISECONDS);
-
-        if (Unit* vict = me->GetVictim())
-            me->GetMotionMaster()->MoveChase(vict);
-    }
-
-    void JustEngagedWith(Unit* /*who*/) override
-    {
-        _JustEngagedWith();
-        if (instance)
-        {
-            instance->SetData(BOSS_WHITEMANE, IN_PROGRESS);
-            instance->SendEncounterUnit(ENCOUNTER_FRAME_ENGAGE, me);
-        }
-
-        Talk(WHITEMANE_TALK_AGGRO);
-        events.ScheduleEvent(EVENT_MASS_RESURRETION, 20 * IN_MILLISECONDS);
-    }
-
-    void MovementInform(uint32 type, uint32 pointId) override
-    {
-        if (type != POINT_MOTION_TYPE)
-            return;
-
-        if (pointId == 0)
-        {
-            me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE);
-            me->SetReactState(REACT_AGGRESSIVE);
-            if (Player* _player = me->FindNearestPlayer(VISIBLE_RANGE))
-                me->AI()->AttackStart(_player);
-            else
+            void EnterEvadeMode(EvadeReason why = EVADE_REASON_OTHER) override
             {
                 BossAI::EnterEvadeMode();
-                if (Unit* Whitemane = Unit::GetCreature(*me, instance->GetGuidData(BOSS_WHITEMANE)))
-                    Whitemane->GetAI()->DoAction(ACTION_DURAND);
-            }
-        }
-    }
-
-    void UpdateAI(uint32 diff) override
-    {
-        scheduler.Update(diff);
-        events.Update(diff);
-
-        if (!UpdateVictim())
-            return;
-
-        if (me->HasUnitState(UNIT_STATE_CASTING))
-            return;
-
-        while (uint32 eventId = events.ExecuteEvent())
-        {
-            switch (eventId)
-            {
-                case EVENT_INTRO:
-                    events.ScheduleEvent(EVENT_SMITE, 0.5 * IN_MILLISECONDS);
-                    events.ScheduleEvent(EVENT_HEAL, urand(9000, 13000));
-                    break;
-                case EVENT_SMITE:
-                    me->StopMoving();
-                    me->GetMotionMaster()->MovementExpired();
-
-                    if (Unit* vict = me->GetVictim())
-                    {
-                        if (me->GetExactDist2d(vict) > 30.0f)
-                            DoStartMovement(vict);
-                        else
-                            DoStartNoMovement(vict);
-                    }
-
-                    if (Unit* target = me->GetVictim())
-                        if (!InRessurection)
-                            DoCast(target, SPELL_SMITE);
-
-                    events.ScheduleEvent(EVENT_SMITE, urand(2.6 * IN_MILLISECONDS, 3 * IN_MILLISECONDS));
-                    break;
-                case EVENT_HEAL:
+                if (instance)
                 {
-                    if (me->HasUnitState(UNIT_STATE_CASTING) && me->GetCurrentSpell(CURRENT_GENERIC_SPELL) && (me->GetCurrentSpell(CURRENT_GENERIC_SPELL)->m_spellInfo->Id == SPELL_REVIVE || me->GetCurrentSpell(CURRENT_GENERIC_SPELL)->m_spellInfo->Id == SPELL_MASS_RESURRETION))
-                        return;
+                    instance->SendEncounterUnit(ENCOUNTER_FRAME_DISENGAGE, me);
+                    instance->SetData(BOSS_DURAND, FAIL);
+                }
+                summons.DespawnAll();
+            }
 
-                    me->InterruptNonMeleeSpells(true);
-                    uint32 result = urand(1, 2);
-                    switch (result)
+            void JustEngagedWith(Unit* /*who*/) override
+            {
+                _JustEngagedWith();
+                if (instance)
+                {
+                    instance->SetData(BOSS_DURAND, IN_PROGRESS);
+                    instance->SendEncounterUnit(ENCOUNTER_FRAME_ENGAGE, me);
+                }
+                Talk(DURAND_TALK_INTRO);
+                events.ScheduleEvent(EVENT_FLASH_OF_STEEL, 9000);
+                events.ScheduleEvent(EVENT_DASHING_STRIKE, urand(24000, 25000));
+                // #800: no CallForHelp(VISIBLE_RANGE) here. That call (166 yd) pulled every idle friendly in line of sight,
+                // i.e. the 14 Scarlet Judicators of the south transept (faction 67, instance_scarlet_monastery.cpp:105-107),
+                // into the boss fight. Wowpedia "High Inquisitor Whitemane (tactics)" (MediaWiki API, fetched 2026-10-14):
+                // "it is not necessary to clear the room before engaging the boss, as the trash is not linked with Durand".
+                // The core's normal creature assistance (CreatureFamilyAssistanceRadius) still applies.
+            }
+
+            void UpdateAI(uint32 diff) override
+            {
+                events.Update(diff);
+
+                if (!UpdateVictim())
+                    return;
+
+                if (me->HasUnitState(UNIT_STATE_CASTING))
+                    return;
+
+                if (_restore && me->GetHealthPct() >= 50)
+                {
+                    _restore = false;
+                    events.ScheduleEvent(EVENT_FLASH_OF_STEEL, 9000);
+                    events.ScheduleEvent(EVENT_DASHING_STRIKE, urand(24000, 25000));
+                    if (Unit* target = SelectTarget(SELECT_TARGET_TOPAGGRO))
                     {
-                        case 1:
-                            me->CastSpell(me, SPELL_HEAL, false);
+                        me->Attack(target, true);
+                        me->GetMotionMaster()->MoveChase(target);
+                    }
+                }
+
+                while (uint32 eventId = events.ExecuteEvent())
+                {
+                    switch (eventId)
+                    {
+                        case EVENT_FLASH_OF_STEEL:
+                            if (_flashcount < 6)
+                            {
+                                _flashcount++;
+                                if (Unit* player = SelectTarget(SELECT_TARGET_FARTHEST))
+                                    me->CastSpell(player, SPELL_FLASH_OF_STEEL, false);
+                                events.ScheduleEvent(EVENT_FLASH_OF_STEEL, urand(500, 1000));
+                            }
+                            else
+                            {
+                                _flashcount = 0;
+                                events.ScheduleEvent(EVENT_DASHING_STRIKE, urand(21000, 26000));
+                            }
                             break;
-                        case 2:
-                            if (Unit* Durand = Unit::GetCreature(*me, instance->GetGuidData(BOSS_DURAND)))
-                                me->CastSpell(Durand, SPELL_HEAL, false);
+                        case EVENT_DASHING_STRIKE:
+                            if (_dashingcount < 6)
+                            {
+                                if (!_dashingcheck)
+                                {
+                                    me->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE);
+                                    DoCast(me, SPELL_DASHING_STRIKE_INVISIBLE);
+                                    _dashingcheck = true;
+                                    Talk(DURAND_TALK_SLAY);
+                                }
+                                _dashingcount++;
+                                if (Unit* player = SelectTarget(SELECT_TARGET_RANDOM))
+                                {
+                                    DoCastAOE(SPELL_DASHING_STRIKE_TARGET);
+                                    DoCast(me, SPELL_DASHING_STRIKE_AURA);
+                                    me->CastSpell(player, SPELL_DASHING_STRIKE, false);
+                                }
+                                events.ScheduleEvent(EVENT_DASHING_STRIKE, urand(500, 1000));
+                            }
+                            else
+                            {
+                                _dashingcount = 0;
+                                _dashingcheck = false;
+                                events.ScheduleEvent(EVENT_DASHING_STRIKE, urand(24000, 25000));
+                                me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE);
+                            }
                             break;
                         default:
                             break;
                     }
-                    events.ScheduleEvent(EVENT_HEAL, urand(9000, 13000));
-                    break;
                 }
-                case EVENT_MASS_RESURRETION:
-                    if (me->HasUnitState(UNIT_STATE_CASTING) && me->GetCurrentSpell(CURRENT_GENERIC_SPELL) && me->GetCurrentSpell(CURRENT_GENERIC_SPELL)->m_spellInfo->Id == SPELL_REVIVE)
-                        return;
 
-                    me->InterruptNonMeleeSpells(true);
-                    DoCast(me, SPELL_MASS_RESURRETION);
-                    events.ScheduleEvent(EVENT_MASS_RESURRETION, 20 * IN_MILLISECONDS);
-                    break;
+                DoMeleeAttackIfReady();
             }
-        }
 
-        DoMeleeAttackIfReady();
-    }
+            private:
+                ePhases phases;
+                uint32 _flashcount;
+                uint32 _dashingcount;
+                bool _dashingcheck;
+                bool _fakedeath;
+                bool _restore;
+
+        };
+
+        CreatureAI* GetAI(Creature* creature) const override
+        {
+            return new boss_commander_durandAI(creature);
+        }
+};
+
+class boss_high_inqusitior_whitemane : public CreatureScript
+{
+    public:
+        boss_high_inqusitior_whitemane() : CreatureScript("boss_high_inqusitior_whitemane") { }
+
+        struct boss_high_inqusitior_whitemaneAI : public BossAI
+        {
+            boss_high_inqusitior_whitemaneAI(Creature* creature) : BossAI(creature, BOSS_WHITEMANE) { }
+
+            bool _switch, InRessurection;
+            bool _resurrectionTalked = false; // #684: the resurrection yell once per resurrection, not once per retry
+
+            void InitializeAI() override
+            {
+                SetCombatMovement(false);
+                IsHeroic() ? me->SetMaxPower(POWER_MANA, 120000) : me->SetMaxPower(POWER_MANA, 6415);
+                me->SetPower(POWER_MANA, me->GetMaxPower(POWER_MANA));
+                _switch = false;
+                InRessurection = false;
+                _resurrectionTalked = false;
+            }
+
+            void DoAction(int32 actionId) override
+            {
+                switch (actionId)
+                {
+                    case ACTION_INTRO:
+                        me->GetMotionMaster()->MovePoint(0, Whitemane_intro);
+                        events.ScheduleEvent(EVENT_INTRO, me->GetSplineDuration());
+                        break;
+                    case ACTION_LAST_PHASE:
+                        InRessurection = false;
+                        SetResurrectionUninterruptible(false);
+                        me->SetReactState(REACT_AGGRESSIVE);
+                        instance->SetBossState(BOSS_DURAND, SPECIAL);
+                        events.ScheduleEvent(EVENT_HEAL, urand(15000, 16000));
+                        events.ScheduleEvent(EVENT_MASS_RESURRETION, 10 * IN_MILLISECONDS);
+                        events.ScheduleEvent(EVENT_SMITE, 0.5 * IN_MILLISECONDS);
+
+                        instance->DoRemoveAurasDueToSpellOnPlayers(SPELL_DEEP_SLEEP);
+
+                        if (Player* itr = me->FindNearestPlayer(80.0f))
+                            me->AI()->AttackStart(itr);
+                        break;
+                    default:
+                        break;
+                }
+            }
+
+            void DamageTaken(Unit* /*attacker*/, uint32& damage) override
+            {
+                if (InRessurection && damage >= me->GetHealth())
+                    damage = 0;
+
+                if (me->HealthBelowPctDamaged(50, damage) && !_switch)
+                {
+                    damage = 0;
+                    _switch = true;
+                    events.Reset();
+                    scheduler.CancelAll();
+                    me->InterruptNonMeleeSpells(true);
+                    me->SetReactState(REACT_PASSIVE);
+                    me->AttackStop();
+                    DoCastAOE(SPELL_DEEP_SLEEP);
+                    DoCast(me, SPELL_POWER_WORD_SHIELD);
+                    InRessurection = true;
+                    _resurrectionTalked = false;
+                    // #684: Wowpedia "High Inquisitor Whitemane (tactics)" (MediaWiki API, fetched 2026-10-14): "Scarlet
+                    // Resurrection ... 2 sec cast. Uninterruptible." The 5.4.8 SpellInterrupts row of 9232 has InterruptFlags
+                    // 0x1f (kickable), so she is immune to interrupt effects from here until the resurrection has landed
+                    // (ACTION_LAST_PHASE). Silence / stun are already in her mechanic_immune_mask.
+                    SetResurrectionUninterruptible(true);
+
+                    if (Unit* Durand = ObjectAccessor::GetUnit(*me, instance->GetGuidData(BOSS_DURAND)))
+                        me->GetMotionMaster()->MovePoint(1, Durand->GetPositionX() + frand(-1.5f, 1.5f), Durand->GetPositionY() + frand(-0.8f, 0.8f), Durand->GetPositionZ(), Durand->GetOrientation());
+
+                    // sometimes it stuck, and she doesn`t appear to durand near (stuck on half of path if distance too long, in result MovementInForm not called)
+                    // #684: the old one-shot task never retried, so a resurrection that did not land (interrupted, failed
+                    // cast, stuck path) left her immortal (InRessurection) and Durand fake-dead for good. The task now repeats
+                    // every second until spell_sc_scarlet_ressurection::HandleAfterCast has run ACTION_LAST_PHASE.
+                    scheduler
+                        .Schedule(Milliseconds(me->GetSplineDuration()), [this](TaskContext context) // blizzlike
+                    {
+                        if (!InRessurection)
+                            return; // the resurrection landed: ACTION_LAST_PHASE ran
+
+                        Creature* Durand = ObjectAccessor::GetCreature(*me, instance->GetGuidData(BOSS_DURAND));
+                        if (!Durand || !Durand->IsAlive())
+                        {
+                            // nobody left to resurrect: end her immortality and fight on alone
+                            DoAction(ACTION_LAST_PHASE);
+                            return;
+                        }
+
+                        if (me->FindCurrentSpellBySpellId(SPELL_REVIVE))
+                        {
+                            context.Repeat(Seconds(1)); // casting: HandleAfterCast ends the phase
+                            return;
+                        }
+
+                        if (me->GetExactDist2d(Durand) > 25.0f || !me->IsWithinLOSInMap(Durand))
+                        {
+                            if (!me->isMoving())
+                                me->GetMotionMaster()->MovePoint(1, Durand->GetPositionX() + frand(-1.5f, 1.5f), Durand->GetPositionY() + frand(-0.8f, 0.8f), Durand->GetPositionZ(), Durand->GetOrientation());
+                            context.Repeat(Seconds(1));
+                            return;
+                        }
+
+                        if (!_resurrectionTalked)
+                        {
+                            Talk(WHITEMANE_TALK_RESSURETION);
+                            _resurrectionTalked = true;
+                        }
+
+                        me->StopMoving();
+                        me->SetFacingTo(me->GetAngle(Durand));
+                        DoCast(Durand, SPELL_REVIVE);
+                        context.Repeat(Seconds(1));
+                    });
+                }
+            }
+
+            // #684: interrupt-effect (kick, pummel, counterspell, ...) and interrupt-mechanic immunity for the resurrection window
+            void SetResurrectionUninterruptible(bool apply)
+            {
+                me->ApplySpellImmune(0, IMMUNITY_EFFECT, SPELL_EFFECT_INTERRUPT_CAST, apply);
+                me->ApplySpellImmune(0, IMMUNITY_MECHANIC, MECHANIC_INTERRUPT, apply);
+            }
+
+            void Reset() override
+            {
+                _Reset();
+                events.Reset();
+                me->setRegeneratingHealth(true);
+                if (instance)
+                    instance->SetData(BOSS_WHITEMANE, NOT_STARTED);
+                _switch = false;
+                InRessurection = false;
+                _resurrectionTalked = false;
+                SetResurrectionUninterruptible(false);
+                me->SetReactState(REACT_PASSIVE);
+                me->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE);
+                me->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE);
+            }
+
+            void JustDied(Unit* killer) override
+            {
+                Talk(WHITEMANE_TALK_DEATH);
+                _JustDied();
+                if (instance)
+                {
+                    instance->SetData(BOSS_WHITEMANE, DONE);
+                    instance->SendEncounterUnit(ENCOUNTER_FRAME_DISENGAGE, me);
+                    // instance->HandleGameObject(ObjectGuid::Empty, true, ObjectAccessor::GetGameObject(*me, instance->GetGuidData(GO_WHITEMANE_ENTRANCE)));
+               
+                    // Quest Object
+                    DoCast(me, SPELL_WHITEMANE_CORPSE_SPELL_FOCUS);
+                    DoCast(me, SPELL_SUMMON_WHITEMANE_SOUL_TARGET);
+                    DoCast(me, SPELL_SUMMON_UNQUENCHABLE);
+                    DoCast(me, SPELL_SUMMON_HAND_OF_PROVIDENCE);
+                    DoCast(me, SPELL_SUMMON_SOUL_MISSILE);
+                    DoCastAOE(SPELL_WHITEMANE_KILL_CREDIT); // wrong spell
+
+                    // Quest Ender
+                    if (Creature* HoodedCrusader = ObjectAccessor::GetCreature(*me, instance->GetGuidData(NPC_HOODED_CRUSADER_OUTRO)))
+                    {
+                        HoodedCrusader->AI()->DoAction(ACTION_QUEST_EVENT);
+                    } 
+
+                    // Hackfix for quest 31514 and 31516
+                    float radius = 50.0f;
+                    std::list<Player*> players;
+                    Trinity::AnyPlayerInObjectRangeCheck checker(me, radius);
+                    Trinity::PlayerListSearcher<Trinity::AnyPlayerInObjectRangeCheck> searcher(me, players, checker);
+                    me->VisitNearbyWorldObject(radius, searcher);
+
+                    for (std::list<Player*>::const_iterator itr = players.begin(); itr != players.end(); ++itr)
+                    {
+                        if (!IsHeroic() && (*itr)->GetQuestStatus(31514) == QUEST_STATUS_INCOMPLETE)
+                        {
+                            (*itr)->KilledMonsterCredit(NPC_Q31514_KILL_CREDIT, ObjectGuid::Empty);
+                        }
+                        if (IsHeroic() && (*itr)->GetQuestStatus(31516) == QUEST_STATUS_INCOMPLETE)
+                        {
+                            (*itr)->KilledMonsterCredit(NPC_Q31516_KILL_CREDIT, ObjectGuid::Empty);
+                        }                        
+                    }
+
+                }
+            }
+
+            void EnterEvadeMode(EvadeReason why = EVADE_REASON_OTHER) override
+            {
+                BossAI::EnterEvadeMode();
+                if (instance)
+                {
+                    instance->SendEncounterUnit(ENCOUNTER_FRAME_DISENGAGE, me);
+                    instance->SetData(BOSS_WHITEMANE, FAIL);
+                }
+                summons.DespawnAll();
+                scheduler.CancelAll();
+            }
+
+            void AttackStart(Unit* target) override
+            {
+                if (!target)
+                    return;
+
+                if (me->Attack(target, false))
+                    DoStartNoMovement(target);
+            }
+
+            void CastInterrupted(SpellInfo const* spell) override
+            {
+                // #684: during the resurrection window the repeating task in DamageTaken recasts Scarlet Resurrection;
+                // EVENT_SMITE / MoveChase here would stop her walk to Durand (EVENT_SMITE calls StopMoving).
+                if (InRessurection)
+                    return;
+
+                events.RescheduleEvent(EVENT_SMITE, 6 * IN_MILLISECONDS);
+
+                if (Unit* vict = me->GetVictim())
+                    me->GetMotionMaster()->MoveChase(vict);
+            }
+
+            void JustEngagedWith(Unit* /*who*/) override
+            {
+                _JustEngagedWith();
+                if (instance)
+                {
+                    instance->SetData(BOSS_WHITEMANE, IN_PROGRESS);
+                    instance->SendEncounterUnit(ENCOUNTER_FRAME_ENGAGE, me);
+                }
+
+                Talk(WHITEMANE_TALK_AGGRO);
+                events.ScheduleEvent(EVENT_MASS_RESURRETION, 20 * IN_MILLISECONDS);
+            }
+
+            void MovementInform(uint32 type, uint32 pointId) override
+            {
+                if (type != POINT_MOTION_TYPE)
+                    return;
+
+                if (pointId == 0)
+                {
+                    me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE);
+                    me->SetReactState(REACT_AGGRESSIVE);
+                    if (Player* _player = me->FindNearestPlayer(VISIBLE_RANGE))
+                        me->AI()->AttackStart(_player);
+                    else
+                    {
+                        BossAI::EnterEvadeMode();
+                        // #684: reset DURAND (his DoAction(ACTION_DURAND) = evade). This used to look up Whitemane herself, so
+                        // Durand stayed fake-dead and unattackable after she evaded.
+                        if (Creature* Durand = ObjectAccessor::GetCreature(*me, instance->GetGuidData(BOSS_DURAND)))
+                            Durand->AI()->DoAction(ACTION_DURAND);
+                    }
+                }
+            }
+
+            void UpdateAI(uint32 diff) override
+            {
+                scheduler.Update(diff);
+                events.Update(diff);
+
+                if (!UpdateVictim())
+                    return;
+
+                if (me->HasUnitState(UNIT_STATE_CASTING))
+                    return;
+
+                while (uint32 eventId = events.ExecuteEvent())
+                {
+                    switch (eventId)
+                    {
+                        case EVENT_INTRO:
+                            events.ScheduleEvent(EVENT_SMITE, 0.5 * IN_MILLISECONDS);
+                            // Heal starts only after Durand is resurrected (ACTION_LAST_PHASE). Wowpedia "High Inquisitor
+                            // Whitemane (tactics)" (fetched 2026-10-14): "She start to use it after Durand has been resurrected."
+                            // A heal on the fake-dead Durand could also lift him over 50% and start his _restore branch while
+                            // he is still NOT_SELECTABLE | NON_ATTACKABLE.
+                            break;
+                        case EVENT_SMITE:
+                            me->StopMoving();
+                            me->GetMotionMaster()->MovementExpired();
+
+                            if (Unit* vict = me->GetVictim())
+                            {
+                                if (me->GetExactDist2d(vict) > 30.0f)
+                                    DoStartMovement(vict);
+                                else
+                                    DoStartNoMovement(vict);
+                            }
+
+                            if (Unit* target = me->GetVictim())
+                                if (!InRessurection)
+                                    DoCast(target, SPELL_SMITE);
+
+                            events.ScheduleEvent(EVENT_SMITE, urand(2.6 * IN_MILLISECONDS, 3 * IN_MILLISECONDS));
+                            break;
+                        case EVENT_HEAL:
+                        {
+                            if (me->HasUnitState(UNIT_STATE_CASTING) && me->GetCurrentSpell(CURRENT_GENERIC_SPELL) && (me->GetCurrentSpell(CURRENT_GENERIC_SPELL)->m_spellInfo->Id == SPELL_REVIVE || me->GetCurrentSpell(CURRENT_GENERIC_SPELL)->m_spellInfo->Id == SPELL_MASS_RESURRETION))
+                                return;
+
+                            me->InterruptNonMeleeSpells(true);
+                            uint32 result = urand(1, 2);
+                            switch (result)
+                            {
+                                case 1:
+                                    me->CastSpell(me, SPELL_HEAL, false);
+                                    break;
+                                case 2:
+                                    if (Unit* Durand = Unit::GetCreature(*me, instance->GetGuidData(BOSS_DURAND)))
+                                        me->CastSpell(Durand, SPELL_HEAL, false);
+                                    break;
+                                default:
+                                    break;
+                            }
+                            events.ScheduleEvent(EVENT_HEAL, urand(9000, 13000));
+                            break;
+                        }
+                        case EVENT_MASS_RESURRETION:
+                            if (me->HasUnitState(UNIT_STATE_CASTING) && me->GetCurrentSpell(CURRENT_GENERIC_SPELL) && me->GetCurrentSpell(CURRENT_GENERIC_SPELL)->m_spellInfo->Id == SPELL_REVIVE)
+                                return;
+
+                            me->InterruptNonMeleeSpells(true);
+                            DoCast(me, SPELL_MASS_RESURRETION);
+                            events.ScheduleEvent(EVENT_MASS_RESURRETION, 20 * IN_MILLISECONDS);
+                            break;
+                    }
+                }
+
+                DoMeleeAttackIfReady();
+            }
+        };
+
+        CreatureAI* GetAI(Creature* creature) const override
+        {
+            return new boss_high_inqusitior_whitemaneAI(creature);
+        }
 };
 
 // Scarlet Ressurection 9232
@@ -614,51 +714,6 @@ class spell_sc_mass_ressurection : public SpellScript
     }
 };
 
-// Blades of the Anointed (87388/87390): validate before the cast item is consumed.
-class spell_sc_blades_of_the_anointed : public SpellScript
-{
-    PrepareSpellScript(spell_sc_blades_of_the_anointed);
-
-    SpellCastResult CheckCast()
-    {
-        Player* player = GetCaster()->ToPlayer();
-        if (!player || player->GetMapId() != 1004)
-            return SPELL_FAILED_BAD_TARGETS;
-
-        bool heroic = GetSpellInfo()->Id == 126843;
-        if (player->GetMap()->GetDifficulty() != (heroic ? DUNGEON_DIFFICULTY_HEROIC : DUNGEON_DIFFICULTY_NORMAL) ||
-            player->GetQuestStatus(heroic ? 31516 : 31514) != QUEST_STATUS_INCOMPLETE)
-            return SPELL_FAILED_CANT_DO_THAT_RIGHT_NOW;
-
-        InstanceScript* instance = player->GetInstanceScript();
-        if (!instance || instance->GetBossState(BOSS_WHITEMANE) != DONE)
-            return SPELL_FAILED_BAD_TARGETS;
-
-        Creature* corpse = ObjectAccessor::GetCreature(*player, instance->GetGuidData(BOSS_WHITEMANE));
-        if (!corpse || corpse->GetEntry() != NPC_HIGH_INQUISITOR_WHITEMANE || !corpse->isDead())
-            return SPELL_FAILED_BAD_TARGETS;
-
-        // These DBC spells use a nearby target and can discard the explicit
-        // unit target. Also check the player's selection: Durand's corpse must
-        // not consume the blades merely because Whitemane's focus is nearby.
-        ObjectGuid target = GetExplTargetUnit() ? GetExplTargetUnit()->GetGUID() : player->GetTarget();
-        if (!target.IsEmpty() && target != corpse->GetGUID())
-            return SPELL_FAILED_BAD_TARGETS;
-
-        if (!player->IsWithinDistInMap(corpse, 10.0f))
-            return SPELL_FAILED_OUT_OF_RANGE;
-
-        // The core additionally requires corpse spell focus 1780. The existing
-        // SEND_EVENT handler awards this user's quest credit after a valid cast.
-        return SPELL_CAST_OK;
-    }
-
-    void Register() override
-    {
-        OnCheckCast += SpellCheckCastFn(spell_sc_blades_of_the_anointed::CheckCast);
-    }
-};
-
 // Quest ender for 31514 and 31516
 // RP event https://wowpedia.fandom.com/wiki/Unto_Dust_Thou_Shalt_Return
 // Hooded Crusader says: It is done. You did it, <name>!
@@ -681,8 +736,7 @@ struct npc_hooded_crusader_c64842 : public ScriptedAI
 
     void Reset() override
     {
-        // A completed instance can be revisited after using the blades.
-        me->SetVisible(instance && instance->GetBossState(BOSS_WHITEMANE) == DONE);
+        me->SetVisible(false);
         _events.Reset();
     }
 
@@ -768,10 +822,9 @@ struct npc_hooded_crusader_c64842 : public ScriptedAI
 
 void AddSC_boss_whitemane_and_durand()
 {
-    RegisterCreatureAI(boss_commander_durandAI);
-    RegisterCreatureAI(boss_high_inquisitor_whitemaneAI);
-    RegisterSpellScript(spell_sc_scarlet_ressurection);
-    RegisterSpellScript(spell_sc_mass_ressurection);
-    RegisterSpellScript(spell_sc_blades_of_the_anointed);
+    new boss_commander_durand();
+    new boss_high_inqusitior_whitemane();
+    new spell_script<spell_sc_scarlet_ressurection>("spell_sc_scarlet_ressurection");
+    new spell_script<spell_sc_mass_ressurection>("spell_sc_mass_ressurection");
     RegisterCreatureAI(npc_hooded_crusader_c64842);
 }

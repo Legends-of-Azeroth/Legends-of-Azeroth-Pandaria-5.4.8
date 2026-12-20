@@ -19,21 +19,27 @@
 #include "WorldSession.h"
 #include "Player.h"
 
-void WorldSession::HandleSceneTriggerEvent(WorldPackets::Scene::SceneTriggerEvent& packet)
+void WorldSession::HandleSceneTriggerEvent(WorldPacket& recvData)
 {
-    std::string event = packet.Event;
-    uint32 sceneInstanceID = packet.SceneInstanceID;
+    recvData.ReadBit();
+    uint32 len = recvData.ReadBits(6);
+    std::string event = recvData.ReadString(len);
+    uint32 sceneInstanceID = recvData.read<uint32>();
     GetPlayer()->GetSceneMgr().OnSceneTrigger(sceneInstanceID, event);
 }
 
-void WorldSession::HandleScenePlaybackComplete(WorldPackets::Scene::ScenePlaybackComplete& packet)
+void WorldSession::HandleScenePlaybackComplete(WorldPacket& recvData)
 {
-    uint32 sceneInstanceID = packet.SceneInstanceID;
+    uint32 sceneInstanceID = 0;
+    if (!recvData.ReadBit())
+        recvData >> sceneInstanceID;
     GetPlayer()->GetSceneMgr().OnSceneComplete(sceneInstanceID);
 }
 
-void WorldSession::HandleScenePlaybackCanceled(WorldPackets::Scene::ScenePlaybackCanceled& packet)
+void WorldSession::HandleScenePlaybackCanceled(WorldPacket& recvData)
 {
-    uint32 sceneInstanceID = packet.SceneInstanceID;
+    uint32 sceneInstanceID = 0;
+    if (!recvData.ReadBit())
+        recvData >> sceneInstanceID;
     GetPlayer()->GetSceneMgr().OnSceneCancel(sceneInstanceID);
 }

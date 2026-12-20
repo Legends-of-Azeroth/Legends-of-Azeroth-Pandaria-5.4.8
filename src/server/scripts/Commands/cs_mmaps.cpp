@@ -389,7 +389,7 @@ public:
                 if (entry != -1)
                     skip = (sWorld->getBoolConfig(CONFIG_ENABLE_MMAPS) && !DisableMgr::IsDisabledFor(DISABLE_TYPE_MMAP_MAP, entry, nullptr)) != disable;
                 if (MapEntry const* map = sMapStore.LookupEntry(entry))
-                    ss << "Map - " << map->name[DEFAULT_LOCALE];
+                    ss << "Map - " << map->name;
                 break;
             case DISABLE_TYPE_MMAP_ZONE:
                 if (!entry)
@@ -397,7 +397,7 @@ public:
                 if (entry)
                     skip = (sWorld->getBoolConfig(CONFIG_ENABLE_MMAPS) && !DisableMgr::IsDisabledFor(DISABLE_TYPE_MMAP_ZONE, entry, nullptr)) != disable;
                 if (AreaTableEntry const* area = sAreaTableStore.LookupEntry(entry))
-                    ss << "Area - " << area->area_name[DEFAULT_LOCALE];
+                    ss << "Area - " << area->area_name;
                 break;
             case DISABLE_TYPE_MMAP_AREA:
                 if (!entry)
@@ -405,7 +405,7 @@ public:
                 if (entry)
                     skip = (sWorld->getBoolConfig(CONFIG_ENABLE_MMAPS) && !DisableMgr::IsDisabledFor(DISABLE_TYPE_MMAP_AREA, entry, nullptr)) != disable;
                 if (AreaTableEntry const* zone = sAreaTableStore.LookupEntry(entry))
-                    ss << "Area - " << zone->area_name[DEFAULT_LOCALE];
+                    ss << "Area - " << zone->area_name;
                 break;
             case DISABLE_TYPE_MMAP_CREATURE:
                 if (!entry)
@@ -450,10 +450,7 @@ public:
             index += 2;
         }
 
-        if (disable)
-            WorldDatabase.PExecute("INSERT INTO disables (sourceType, entry, `comment`) VALUES ({}, {}, \"{}\")", uint32(type), entry, comment.c_str());
-        else
-            WorldDatabase.PExecute("DELETE FROM disables WHERE sourceType={} AND entry={}", uint32(type), entry);
+        WorldDatabase.PExecute(disable ? "INSERT INTO disables (sourceType, entry, `comment`) VALUES (%u, %u, \"%s\")" : "DELETE FROM disables WHERE sourceType=%u AND entry=%u", uint32(type), entry, comment.c_str());
         handler->PSendSysMessage("%sabled pathfinding for %s %u", disable ? "Dis" : "En", name, entry);
         DisableMgr::LoadDisables();
         return true;

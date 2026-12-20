@@ -216,12 +216,16 @@ bool Pet::LoadPetFromDB(PetLoadMode mode, uint32 param, Position const* pos)
 
     if (!IsPositionValid())
     {
-        TC_LOG_ERROR("entities.pet", "Pet (guidlow {}, entry {}) not loaded. Suggested coordinates isn't valid (X: {} Y: {})",
+        TC_LOG_ERROR("entities.pet", "Pet (guidlow %d, entry %d) not loaded. Suggested coordinates isn't valid (X: %f Y: %f)",
             GetGUID().GetCounter(), GetEntry(), GetPositionX(), GetPositionY());
         return false;
     }
 
     AddToTransportIfNeeded(owner->GetTransport());
+
+    // #202: no #221 pet lift here (AC places the pet with GetClosePoint/Relocate only). Lifting from MAX_HEIGHT
+    // put pets summoned indoors/underground on the terrain surface, beyond visibility, and the next
+    // Player::Update dismissed them (Call Pet loop).
 
     for (auto itr : owner->GetPhases())
         SetPhased(itr, false, true);
@@ -267,7 +271,7 @@ bool Pet::LoadPetFromDB(PetLoadMode mode, uint32 param, Position const* pos)
             break;
         default:
             if (!IsPetGhoul())
-                TC_LOG_ERROR("entities.pet", "Pet have incorrect type ({}) for pet loading.", getPetType());
+                TC_LOG_ERROR("entities.pet", "Pet have incorrect type (%u) for pet loading.", getPetType());
             break;
     }
 
@@ -558,7 +562,7 @@ void Pet::Update(uint32 diff)
             {
                 if (owner->GetPetGUID() != GetGUID())
                 {
-                    TC_LOG_ERROR("entities.pet", "Pet {} is not pet of owner {}, removed", GetEntry(), GetOwner()->GetName().c_str());
+                    TC_LOG_ERROR("entities.pet", "Pet %u is not pet of owner %s, removed", GetEntry(), GetOwner()->GetName().c_str());
                     Remove(PET_REMOVE_DISMISS, PET_REMOVE_FLAG_RESET_CURRENT);
                     return;
                 }
@@ -624,7 +628,7 @@ bool Pet::CreateBaseAtCreature(Creature* creature)
 
     if (!IsPositionValid())
     {
-        TC_LOG_ERROR("entities.pet", "Pet (guidlow {}, entry {}) not created base at creature. Suggested coordinates isn't valid (X: {} Y: {})",
+        TC_LOG_ERROR("entities.pet", "Pet (guidlow %d, entry %d) not created base at creature. Suggested coordinates isn't valid (X: %f Y: %f)",
             GetGUID().GetCounter(), GetEntry(), GetPositionX(), GetPositionY());
         return false;
     }
@@ -711,7 +715,7 @@ bool Guardian::InitStatsForLevel(uint8 petlevel)
                 m_unitTypeMask |= UNIT_MASK_HUNTER_PET;
                 break;
             default:
-                TC_LOG_ERROR("entities.pet", "Unknown type pet {} is summoned by player class {}", GetEntry(), GetOwner()->GetClass());
+                TC_LOG_ERROR("entities.pet", "Unknown type pet %u is summoned by player class %u", GetEntry(), GetOwner()->GetClass());
                 break;
         }
     }
@@ -922,7 +926,7 @@ uint32 Pet::GetCurrentFoodBenefitLevel(uint32 itemlevel) const
 
 void Pet::_LoadAuras(uint32 timediff)
 {
-    TC_LOG_DEBUG("entities.pet", "Loading auras for pet {}", GetGUID().GetCounter());
+    TC_LOG_DEBUG("entities.pet", "Loading auras for pet %u", GetGUID().GetCounter());
 
     CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_SEL_PET_AURAS);
     stmt->setUInt32(0, m_charmInfo->GetPetNumber());
@@ -982,7 +986,7 @@ void Pet::_LoadAuras(uint32 timediff)
             SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(spellid);
             if (!spellInfo)
             {
-                TC_LOG_ERROR("entities.pet", "Unknown aura (spellid {}), ignore.", spellid);
+                TC_LOG_ERROR("entities.pet", "Unknown aura (spellid %u), ignore.", spellid);
                 continue;
             }
 
@@ -1025,7 +1029,7 @@ void Pet::_LoadAuras(uint32 timediff)
 
                 aura->SetLoadedState(maxduration, remaintime, remaincharges, stackcount, recalculatemask, &damage[0]);
                 aura->ApplyForTargets();
-                TC_LOG_INFO("entities.pet", "Added aura spellid {}, effectmask {}", spellInfo->Id, effMask);
+                TC_LOG_INFO("entities.pet", "Added aura spellid %u, effectmask %u", spellInfo->Id, effMask);
             }
         } while (result->NextRow());
     }
@@ -1120,10 +1124,34 @@ void Pet::_SaveAuras(CharacterDatabaseTransaction trans)
 
     for (AuraMap::const_iterator itr = m_ownedAuras.begin(); itr != m_ownedAuras.end(); ++itr)
     {
-        if (!itr->second->CanBeSaved())
+        // check if the aura has to be saved (AC Pet::_SaveAuras filter)
+        if (!itr->second->CanBeSaved() || IsPetAura(itr->second))
             continue;
 
         Aura* aura = itr->second;
+        if (aura->GetDuration() < 60 * IN_MILLISECONDS)
+            continue;
+
+        // don't save infinite negative auras (lavas, transformations etc)
+        if (aura->IsPermanent() && !aura->GetSpellInfo()->IsPositive())
+            continue;
+
+        // don't save auras that cannot be cancelled
+        if (aura->GetSpellInfo()->HasAttribute(SPELL_ATTR0_CANT_CANCEL))
+            continue;
+
+        // don't save hidden auras
+        if (aura->GetSpellInfo()->HasAttribute(SPELL_ATTR1_DONT_DISPLAY_IN_AURA_BAR))
+            continue;
+
+        // don't save auras with a model change
+        if (aura->GetSpellInfo()->HasAura(SPELL_AURA_TRANSFORM))
+            continue;
+
+        // don't save auras removed on map change
+        if (aura->GetSpellInfo()->HasAuraInterruptFlag(AURA_INTERRUPT_FLAG_CHANGE_MAP))
+            continue;
+
         auto aurApp = GetAuraApplication(aura->GetId(), aura->GetCasterGUID(), aura->GetCastItemGUID());
         if (!aurApp)
             continue;
@@ -1174,7 +1202,7 @@ bool Pet::AddSpell(uint32 spellId, ActiveStates active /*= ACT_DECIDE*/)
     SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(spellId);
     if (!spellInfo)
     {
-        TC_LOG_ERROR("entities.pet", "Pet::AddSpell: Non-existed in SpellStore spell #{} request.", spellId);
+        TC_LOG_ERROR("entities.pet", "Pet::AddSpell: Non-existed in SpellStore spell #%u request.", spellId);
         return false;
     }
 

@@ -112,7 +112,7 @@ class CharacterBooster
         void _SendMail(CharacterDatabaseTransaction trans, PreparedItemsMap items) const;
         void _LearnVeteranBonuses(CharacterDatabaseTransaction trans, uint8 const classId) const;
         void LearnNonExistedSpell(CharacterDatabaseTransaction trans, uint32 spell) const;
-        void LearnNonExistedSkill(CharacterDatabaseTransaction trans, uint32 skill) const;
+        void LearnNonExistedSkill(CharacterDatabaseTransaction trans, uint32 skill, uint32 rank = 600) const;
         WorldSession* GetSession() const { return m_session; }
 
         CharacterBoostData m_charBoostInfo;

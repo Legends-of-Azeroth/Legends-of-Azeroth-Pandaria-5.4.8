@@ -24,11 +24,13 @@ EndScriptData */
 
 #include "Chat.h"
 #include "Config.h"
+#include "GitRevision.h"
 #include "Language.h"
 #include "ObjectAccessor.h"
 #include "Player.h"
 #include "ScriptMgr.h"
 #include "SystemConfig.h"
+#include "UpdateTime.h"
 #include "MapManager.h"
 #include "MapInstanced.h"
 #include "Group.h"
@@ -124,7 +126,7 @@ public:
         if (maxActiveClientsNum > sWorld->getIntConfig(CONFIG_MAX_ICORE))
             maxActiveClientsNum = (maxActiveClientsNum * sWorld->getRate(RATE_MAX_MODW));
 
-        handler->PSendSysMessage("-=Project=- " REV_DATE " |cffff0000 Update Pack 3 (11.06.2019)");
+        handler->PSendSysMessage("%s", GitRevision::GetFullVersion()); // as AC's .server info: release tag, commit, date and branch
         handler->PSendSysMessage(LANG_CONNECTED_USERS, playersNum, maxActiveClientsNum, queuedClientsNum, maxQueuedClientsNum);
         handler->PSendSysMessage(LANG_UPTIME, uptime.c_str());
 
@@ -138,6 +140,16 @@ public:
             handler->PSendSysMessage(LANG_DIFF_NORMAL, updateTime);
         else
             handler->PSendSysMessage(LANG_DIFF_GOOD, updateTime);
+
+        // #912: AC's server info diff summary, same text as AC (cs_server.cpp HandleServerInfoCommand), so the #650 tracker
+        // reads the same last-500-diffs statistics on both cores
+        handler->PSendSysMessage("Update time diff: %ums. Last %u diffs summary:", sWorldUpdateTime.GetLastUpdateTime(), sWorldUpdateTime.GetDatasetSize());
+        handler->PSendSysMessage("|- Mean: %ums", sWorldUpdateTime.GetAverageUpdateTime());
+        handler->PSendSysMessage("|- Median: %ums", sWorldUpdateTime.GetPercentile(50));
+        handler->PSendSysMessage("|- Percentiles (95, 99, max): %ums, %ums, %ums",
+                                 sWorldUpdateTime.GetPercentile(95),
+                                 sWorldUpdateTime.GetPercentile(99),
+                                 sWorldUpdateTime.GetPercentile(100));
 
         if (handler->GetSession())
             for (auto&& bonusRate : sWorld->GetBonusRates())

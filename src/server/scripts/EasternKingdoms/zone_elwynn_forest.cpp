@@ -1,5 +1,5 @@
 /*
-* This file is part of the Legends of Azeroth Pandaria Project. See THANKS file for Copyright information
+* This file is part of the Pandaria 5.4.8 Project. See THANKS file for Copyright information
 *
 * This program is free software; you can redistribute it and/or modify it
 * under the terms of the GNU General Public License as published by the
@@ -363,7 +363,7 @@ struct npc_brother_paxton : public ScriptedAI
         {
             if (p_Who && p_Who->GetTypeId() == TYPEID_PLAYER && !p_Who->HasAura(ElwynnForest::SPELL_FORTITUDE) && !_cooldown)
             {
-               if (roll_chance(30))
+               if (roll_chance_i(30))
                {
                     _cooldown = true;
                     me->CastSpell(p_Who, ElwynnForest::SPELL_FORTITUDE);
@@ -568,7 +568,7 @@ struct npc_blackrock_spy : public ScriptedAI
     void JustEngagedWith(Unit* who) override
     {
         if (who && who->GetTypeId() == TypeID::TYPEID_PLAYER)
-            if (roll_chance(50))
+            if (roll_chance_i(50))
                 Talk(ElwynnForest::TEXT_BLACKROCK_SPY_COMBAT, who);
     }
 
@@ -590,7 +590,7 @@ struct npc_blackrock_invader : public ScriptedAI
     void JustEngagedWith(Unit* who) override
     {
         if (who && who->GetTypeId() == TypeID::TYPEID_PLAYER)
-            if (roll_chance(50))
+            if (roll_chance_i(50))
                 Talk(ElwynnForest::TEXT_BLACKROCK_INVADER_COMBAT, who);
     }
 
@@ -614,7 +614,7 @@ struct npc_goblin_assassin : public ScriptedAI
     void JustEngagedWith(Unit* who) override
     {
         if (who && who->GetTypeId() == TypeID::TYPEID_PLAYER)
-            if (roll_chance(50))
+            if (roll_chance_i(50))
                 Talk(ASSASSIN_SAY_COMBAT, who);
     }
 
@@ -633,7 +633,13 @@ class npc_king_varian_wrynn : public CreatureScript
     public:
         npc_king_varian_wrynn() : CreatureScript("npc_king_varian_wrynn") { }
 
-        
+        bool OnQuestAccept(Player* player, Creature* creature, Quest const* quest) override
+        {
+            if (quest->GetQuestId() == QUEST_ALLIANCE_WAY)
+                player->CastSpell(creature, SPELL_SUMMON_VARIAN, true);
+
+            return false;
+        }
 
         struct npc_king_varian_wrynnAI : public SmartAI
         {
@@ -647,15 +653,6 @@ class npc_king_varian_wrynn : public CreatureScript
             void UpdateAI(uint32 diff) override
             {
                 SmartAI::UpdateAI(diff);
-            }
-                    void OnQuestAccept(Player* player, Quest const* quest) override
-            {
-
-                if (quest->GetQuestId() == QUEST_ALLIANCE_WAY)
-                    player->CastSpell(me, SPELL_SUMMON_VARIAN, true);
-
-                return;
-        
             }
         };
 
@@ -671,7 +668,13 @@ class npc_varian_wrynn_alliance_way_quest : public CreatureScript
     public:
         npc_varian_wrynn_alliance_way_quest() : CreatureScript("npc_varian_wrynn_alliance_way_quest") { }
 
-        
+        bool OnQuestAccept(Player* player, Creature* creature, Quest const* quest) override
+        {
+            if (quest->GetQuestId() == QUEST_AN_OLD_PIT_FIGHTER)
+                player->CastSpell(creature, SPELL_SUMMON_VARIAN, true);
+
+            return false;
+        }
 
         struct npc_varian_wrynn_alliance_way_questAI : public ScriptedAI
         {
@@ -715,7 +718,7 @@ class npc_varian_wrynn_alliance_way_quest : public CreatureScript
                             delay = 0;
                             owner->m_Events.Schedule(delay += 1000, 1, [owner]()
                             {
-                                owner->SetPhaseMask(1, true);
+                                owner->GetPhaseMgr().SetCustomPhase(0); // #511: back to the zone's own phases
                             });
                         }
                     });
@@ -855,7 +858,7 @@ class npc_varian_wrynn_alliance_way_quest : public CreatureScript
                         me->m_Events.Schedule(delay += me->GetSplineDuration(), 27, [this]()
                         {
                             if (Player* owner = ObjectAccessor::GetPlayer(*me, summonerGUID))
-                                owner->SetPhaseMask(1, true);
+                                owner->GetPhaseMgr().SetCustomPhase(0); // #511: back to the zone's own phases
 
                             me->DespawnOrUnsummon();
                         });
@@ -867,15 +870,6 @@ class npc_varian_wrynn_alliance_way_quest : public CreatureScript
             {
                 damage = 0;
                 me->HandleEmoteCommand(EMOTE_ONESHOT_DODGE);
-            }
-                    void OnQuestAccept(Player* player, Quest const* quest) override
-            {
-
-                if (quest->GetQuestId() == QUEST_AN_OLD_PIT_FIGHTER)
-                    player->CastSpell(me, SPELL_SUMMON_VARIAN, true);
-
-                return;
-        
             }
         };
 
@@ -1006,8 +1000,13 @@ class spell_summ_varian_alliance_way : public SpellScript
     {
         if (Player* pCaster = GetCaster()->ToPlayer())
         {
-            pCaster->SetPhaseMask(3, true);
-            pCaster->CastSpell(pCaster, SPELL_SUMMON_AYSA_AND_JOJO, true);
+            // #516: 120352 effect 1 (SPELL_EFFECT_FORCE_PLAYER_INTERACTION, trigger 120344) already makes the player
+            // cast Summon Aysa (+ 120345 Summon Jojo); casting it again here summoned a second Aysa and Jojo.
+            // #511: a plain SetPhaseMask(3) is overwritten by PhaseMgr on the next zone update (every teleport ack calls
+            // Player::UpdateZone, MovementHandler.cpp:308): Stormwind 1519 has 6 unconditional phase_definitions, so
+            // PhaseData::SendPhaseMaskToPlayer reset the player to 8065 (no bit 2) and the phase-2 Varian/Aysa/Jojo
+            // vanished mid-walk (t445 A2 wave 9: 'Yes. Go on.' heard, then nothing). A custom phase survives it.
+            pCaster->GetPhaseMgr().SetCustomPhase(3);
         }
     }
 

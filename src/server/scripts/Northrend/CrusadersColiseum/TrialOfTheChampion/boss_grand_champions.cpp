@@ -253,14 +253,10 @@ class npc_faction_champion_toc5 : public CreatureScript
                 ScriptedAI::EnterEvadeMode();
             }
 
-            void SpellHit(WorldObject* caster, SpellInfo const* spell) override
+            void SpellHit(Unit* caster, SpellInfo const* spell) override
             {
-                Unit* unitCaster = caster ? caster->ToUnit() : nullptr;
-                if (!unitCaster)
-                    return;
-
                 if (spell->Id == SPELL_CHARGE_TRIGGERED)
-                    unitCaster->CastSpell(me, SPELL_CHARGE_DMG, true);
+                    caster->CastSpell(me, SPELL_CHARGE_DMG, true);
             }
 
             void UpdateAI(uint32 diff) override
@@ -553,37 +549,29 @@ class boss_grand_champion_toc5 : public CreatureScript
                 ScriptedAI::EnterEvadeMode();
             }
 
-            void SpellHit(WorldObject* caster, SpellInfo const* spell) override
+            void SpellHit(Unit* caster, SpellInfo const* spell) override
             {
-                Unit* unitCaster = caster ? caster->ToUnit() : nullptr;
-                if (!unitCaster)
-                    return;
-
                 switch (spell->Id)
                 {
                     case SPELL_TRAMPLE:
-                        if ((_phase == 2 || _phase == 4) && !me->HasAura(SPELL_STUNNED) && unitCaster->IsCharmed())
+                        if ((_phase == 2 || _phase == 4) && !me->HasAura(SPELL_STUNNED) && caster->IsCharmed())
                         {
                             // temporary stop motion
                             me->GetMotionMaster()->MovementExpired();
                             me->GetMotionMaster()->MoveIdle();
-                            unitCaster->CastSpell(me, SPELL_STUNNED, true);
+                            caster->CastSpell(me, SPELL_STUNNED, true);
                         }
                         break;
                     case SPELL_CHARGE_TRIGGERED:
-                        unitCaster->CastSpell(me, SPELL_CHARGE_DMG, true);
+                        caster->CastSpell(me, SPELL_CHARGE_DMG, true);
                         break;
                 }
             }
 
-            void SpellHitTarget(WorldObject* target, SpellInfo const* spell) override
+            void SpellHitTarget(Unit* target, SpellInfo const* spell) override
             {
-                Unit* unitTarget = target ? target->ToUnit() : nullptr;
-                if (!unitTarget)
-                    return;
-
                 if (spell->Id == SPELL_FAN_OF_KNIVES)
-                    DoCast(unitTarget, SPELL_DEADLY_POISON, true);
+                    DoCast(target, SPELL_DEADLY_POISON, true);
             }
 
             void UpdateAI(uint32 diff) override

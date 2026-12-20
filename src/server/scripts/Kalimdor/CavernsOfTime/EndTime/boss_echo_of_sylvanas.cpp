@@ -1,5 +1,5 @@
 /*
-* This file is part of the Legends of Azeroth Pandaria Project. See THANKS file for Copyright information
+* This file is part of the Pandaria 5.4.8 Project. See THANKS file for Copyright information
 *
 * This program is free software; you can redistribute it and/or modify it
 * under the terms of the GNU General Public License as published by the
@@ -222,6 +222,13 @@ class boss_echo_of_sylvanas : public CreatureScript
                     float x = me->GetPositionX() + cosf(angleOffset + spawnAngle * i) * spawnDist;
                     float y = me->GetPositionY() + sinf(angleOffset + spawnAngle * i) * spawnDist;
                     float z = me->GetMap()->GetHeight(x, y, me->GetPositionZ(), false);
+                    // #694: the south slot (3839.42,878.45) is an ADT hole over a WMO floor (players stand there at z 55.9), so
+                    // the terrain-only height is INVALID (-200000) and Creature::Create() refused the ghoul on every Call: the ring
+                    // had 7 ghouls and its two neighbours were linked across the gap. Ask the vmaps there, then keep Sylvanas' z.
+                    if (z <= INVALID_HEIGHT)
+                        z = me->GetMap()->GetHeight(x, y, me->GetPositionZ() + 2.0f, true);
+                    if (z <= INVALID_HEIGHT)
+                        z = me->GetPositionZ();
                     if (Creature* summon = me->SummonCreature(entry, x, y, z, me->GetAngle(x, y) + M_PI))
                     {
                         if (entry == NPC_RISEN_GHOUL)
@@ -601,7 +608,7 @@ class npc_echo_of_sylvanas_blighted_arrows : public CreatureScript
                 SetCombatMovement(false);
             }
 
-            void SpellHit(WorldObject* caster, const SpellInfo* spell) override
+            void SpellHit(Unit* caster, const SpellInfo* spell) override
             {
                 if (spell->Id != SPELL_BLIGHTED_ARROWS)
                     return;

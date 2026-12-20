@@ -20,7 +20,9 @@
 #include "InstanceScript.h"
 #include "blackrock_depths.h"
 
-#define TIMER_TOMBOFTHESEVEN    15000
+#define TIMER_TOMBOFTHESEVEN    30000
+#define TIMER_TOMB_START        1000
+#define TIMER_TOMB_RESET        15000
 #define MAX_ENCOUNTER           6
 
 enum Creatures
@@ -41,11 +43,21 @@ enum Creatures
     NPC_HIGH_EXECUTIONER_NEZRAK = 45823,
     NPC_GALAMAV_MARKSMAN        = 45839,
     NPC_THALTRAK_PROUDTUSK      = 45821,
+    NPC_LEXLORT                 = 45818,
+    NPC_THEODORA_MULVADANIA     = 45817,
+    NPC_THUNDERHEART            = 45824,
+    NPC_WARLORD_GORETOOTH       = 45840,
 
     // Quests:: Alliance
     NPC_MORGAN                  = 45903,
     NPC_ORALIUS                 = 45891,
     NPC_JALINDA_SPRIG           = 45892,
+    NPC_KEVIN_DAWSON            = 45898,
+    NPC_MAYARA_BRIGHTWING       = 45888,
+    NPC_MOUNTAINEER_ORFUS       = 45899,
+    NPC_MARSHAL_MAXWELL         = 45890,
+
+    NPC_GRIMSTONE               = 10096,
 };
 
 enum GameObjects
@@ -121,10 +133,13 @@ public:
         uint32 BarAleCount;
         uint32 GhostKillCount;
         ObjectGuid TombBossGUIDs[7];
-        ObjectGuid TombEventStarterGUID;
+        uint32 tombResetTimer;
         uint32 TombTimer;
         uint32 TombEventCounter;
         uint32 teamInInstance;
+        time_t timeRingFail;
+        uint8 arenaMobsToSpawn;
+        uint8 arenaBossToSpawn;
 
         void Initialize() override
         {
@@ -134,9 +149,13 @@ public:
 
             BarAleCount = 0;
             GhostKillCount = 0;
-            TombEventStarterGUID.Clear();
-            TombTimer = TIMER_TOMBOFTHESEVEN;
+            TombTimer = TIMER_TOMB_START;
             TombEventCounter = 0;
+            tombResetTimer = 0;
+            timeRingFail = 0;
+            // linked to the dungeon, not to how many times the arena started
+            arenaMobsToSpawn = urand(0, 5);
+            arenaBossToSpawn = urand(0, 5);
 
             for (uint8 i = 0; i < 7; ++i)
                 TombBossGUIDs[i].Clear();
@@ -163,13 +182,13 @@ public:
                 case NPC_EMPEROR: EmperorGUID = creature->GetGUID(); break;
                 case NPC_PHALANX: PhalanxGUID = creature->GetGUID(); break;
                 case NPC_MOIRA: MoiraGUID = creature->GetGUID(); break;
-                case NPC_DOOMREL: TombBossGUIDs[0] = creature->GetGUID(); break;
-                case NPC_DOPEREL: TombBossGUIDs[1] = creature->GetGUID(); break;
-                case NPC_HATEREL: TombBossGUIDs[2] = creature->GetGUID(); break;
-                case NPC_VILEREL: TombBossGUIDs[3] = creature->GetGUID(); break;
-                case NPC_SEETHREL: TombBossGUIDs[4] = creature->GetGUID(); break;
-                case NPC_GLOOMREL: TombBossGUIDs[5] = creature->GetGUID(); break;
-                case NPC_ANGERREL: TombBossGUIDs[6] = creature->GetGUID(); break;
+                case NPC_DOOMREL: TombBossGUIDs[6] = creature->GetGUID(); break;
+                case NPC_DOPEREL: TombBossGUIDs[2] = creature->GetGUID(); break;
+                case NPC_HATEREL: TombBossGUIDs[5] = creature->GetGUID(); break;
+                case NPC_VILEREL: TombBossGUIDs[4] = creature->GetGUID(); break;
+                case NPC_SEETHREL: TombBossGUIDs[1] = creature->GetGUID(); break;
+                case NPC_GLOOMREL: TombBossGUIDs[3] = creature->GetGUID(); break;
+                case NPC_ANGERREL: TombBossGUIDs[0] = creature->GetGUID(); break;
                 case NPC_MAGMUS:
                     MagmusGUID = creature->GetGUID();
                     if (!creature->IsAlive())
@@ -186,6 +205,22 @@ public:
                 case NPC_THALTRAK_PROUDTUSK:
                     if (teamInInstance == ALLIANCE)
                         creature->UpdateEntry(NPC_JALINDA_SPRIG, ALLIANCE);
+                    break;
+                case NPC_LEXLORT:
+                    if (teamInInstance == ALLIANCE)
+                        creature->UpdateEntry(NPC_KEVIN_DAWSON, ALLIANCE);
+                    break;
+                case NPC_THEODORA_MULVADANIA:
+                    if (teamInInstance == ALLIANCE)
+                        creature->UpdateEntry(NPC_MAYARA_BRIGHTWING, ALLIANCE);
+                    break;
+                case NPC_THUNDERHEART:
+                    if (teamInInstance == ALLIANCE)
+                        creature->UpdateEntry(NPC_MOUNTAINEER_ORFUS, ALLIANCE);
+                    break;
+                case NPC_WARLORD_GORETOOTH:
+                    if (teamInInstance == ALLIANCE)
+                        creature->UpdateEntry(NPC_MARSHAL_MAXWELL, ALLIANCE);
                     break;
             }
         }
@@ -224,30 +259,39 @@ public:
             }
         }
 
-        void SetGuidData(uint32 type, ObjectGuid data) override
+        void OnUnitDeath(Unit* unit) override
         {
-            TC_LOG_DEBUG("scripts", "Instance Blackrock Depths: SetData64 update (Type: {} Data {})", type, data.ToString().c_str());
-
-            switch (type)
+            switch (unit->GetEntry())
             {
-                case DATA_EVENSTARTER:
-                    TombEventStarterGUID = data;
-                    if (!TombEventStarterGUID)
-                        TombOfSevenReset();//reset
-                    else
-                        TombOfSevenStart();//start
+                case NPC_ANGERREL:
+                case NPC_SEETHREL:
+                case NPC_DOPEREL:
+                case NPC_GLOOMREL:
+                case NPC_VILEREL:
+                case NPC_HATEREL:
+                case NPC_DOOMREL:
+                    ++GhostKillCount;
+                    if (GhostKillCount >= 7)
+                        SetData(TYPE_TOMB_OF_SEVEN, DONE);
                     break;
             }
         }
 
         void SetData(uint32 type, uint32 data) override
         {
-            TC_LOG_DEBUG("scripts", "Instance Blackrock Depths: SetData update (Type: {} Data {})", type, data);
+            TC_LOG_DEBUG("scripts", "Instance Blackrock Depths: SetData update (Type: %u Data %u)", type, data);
 
             switch (type)
             {
                 case TYPE_RING_OF_LAW:
                     encounter[0] = data;
+                    if (data == IN_PROGRESS)
+                        instance->SummonCreature(NPC_GRIMSTONE, Position(625.559f, -205.618f, -52.735f, 2.609f));
+                    else if (data == FAIL)
+                    {
+                        timeRingFail = time(nullptr);
+                        encounter[0] = NOT_STARTED;
+                    }
                     break;
                 case TYPE_VAULT:
                     encounter[1] = data;
@@ -260,15 +304,28 @@ public:
                     break;
                 case TYPE_TOMB_OF_SEVEN:
                     encounter[3] = data;
+                    if (data == IN_PROGRESS)
+                    {
+                        HandleGameObject(GoTombExitGUID, false);
+                        HandleGameObject(GoTombEnterGUID, false);
+                    }
+                    else if (data == DONE)
+                    {
+                        DoRespawnGameObject(GoChestGUID, DAY);
+                        HandleGameObject(GoTombExitGUID, true);
+                        HandleGameObject(GoTombEnterGUID, true);
+                    }
                     break;
                 case TYPE_LYCEUM:
                     encounter[4] = data;
+                    if (data == DONE)
+                    {
+                        HandleGameObject(GoGolemNGUID, true);
+                        HandleGameObject(GoGolemSGUID, true);
+                    }
                     break;
                 case TYPE_IRON_HALL:
                     encounter[5] = data;
-                    break;
-                case DATA_GHOSTKILL:
-                    GhostKillCount += data;
                     break;
             }
 
@@ -308,11 +365,17 @@ public:
                     return encounter[5];
                 case DATA_GHOSTKILL:
                     return GhostKillCount;
+                case DATA_TIME_RING_FAIL:
+                    return uint32(timeRingFail);
+                case DATA_ARENA_MOBS:
+                    return arenaMobsToSpawn;
+                case DATA_ARENA_BOSS:
+                    return arenaBossToSpawn;
             }
             return 0;
         }
 
-        uint64 GetData64(uint32 data) const override
+        ObjectGuid GetGuidData(uint32 data) const override
         {
             switch (data)
             {
@@ -336,8 +399,6 @@ public:
                     return GoBarKegTrapGUID;
                 case DATA_GO_BAR_DOOR:
                     return GoBarDoorGUID;
-                case DATA_EVENSTARTER:
-                    return TombEventStarterGUID;
                 case DATA_SF_BRAZIER_N:
                     return GoSFNGUID;
                 case DATA_SF_BRAZIER_S:
@@ -351,7 +412,7 @@ public:
                 case DATA_GO_CHALICE:
                     return GoSpectralChaliceGUID;
             }
-            return 0;
+            return ObjectGuid::Empty;
         }
 
         std::string GetSaveData() override
@@ -386,14 +447,21 @@ public:
 
         void TombOfSevenEvent()
         {
-            if (GhostKillCount < 7 && TombBossGUIDs[TombEventCounter])
+            if (GhostKillCount < 7 && TombEventCounter < 7 && TombBossGUIDs[TombEventCounter])
             {
                 if (Creature* boss = instance->GetCreature(TombBossGUIDs[TombEventCounter]))
                 {
+                    ++TombEventCounter;
                     boss->SetFaction(FACTION_HOSTILE);
                     boss->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_IMMUNE_TO_PC);
-                    if (Unit* target = boss->SelectNearestTarget(500))
+
+                    Player* target = boss->SelectNearestPlayer(130.0f);
+                    if (target && boss->CanCreatureAttack(target, true))
+                    {
                         boss->AI()->AttackStart(target);
+                        boss->AI()->DoZoneInCombat();
+                        tombResetTimer = TIMER_TOMB_RESET;
+                    }
                 }
             }
         }
@@ -402,6 +470,11 @@ public:
         {
             HandleGameObject(GoTombExitGUID, false);//event reseted, close exit door
             HandleGameObject(GoTombEnterGUID, true);//event reseted, open entrance door
+            GhostKillCount = 0;
+            TombEventCounter = 0;
+            TombTimer = TIMER_TOMB_START;
+            SetData(TYPE_TOMB_OF_SEVEN, NOT_STARTED);
+
             for (uint8 i = 0; i < 7; ++i)
             {
                 if (Creature* boss = instance->GetCreature(TombBossGUIDs[i]))
@@ -418,54 +491,55 @@ public:
                         boss->SetLootRecipient(NULL);
                     }
                     boss->SetFaction(FACTION_FRIEND);
+                    boss->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_IMMUNE_TO_PC);
+                    if (i == 6) // Doom'rel gets his gossip back
+                        boss->AI()->Reset();
                 }
             }
-            GhostKillCount = 0;
-            TombEventStarterGUID.Clear();
-            TombEventCounter = 0;
-            TombTimer = TIMER_TOMBOFTHESEVEN;
-            SetData(TYPE_TOMB_OF_SEVEN, NOT_STARTED);
         }
 
-        void TombOfSevenStart()
+        // No boss of the running event fights for TIMER_TOMB_RESET: the group wiped or left
+        bool CheckTombReset(uint32 diff)
         {
-            HandleGameObject(GoTombExitGUID, false);//event started, close exit door
-            HandleGameObject(GoTombEnterGUID, false);//event started, close entrance door
-            SetData(TYPE_TOMB_OF_SEVEN, IN_PROGRESS);
+            bool anyBossAlive = false;
+            for (uint8 i = 0; i < TombEventCounter; ++i)
+            {
+                if (Creature* boss = instance->GetCreature(TombBossGUIDs[i]))
+                {
+                    anyBossAlive |= boss->IsAlive();
+                    if (boss->IsAlive() && boss->IsInCombat())
+                    {
+                        tombResetTimer = TIMER_TOMB_RESET;
+                        return false;
+                    }
+                }
+            }
+
+            if (!anyBossAlive)
+                tombResetTimer = TIMER_TOMB_RESET;
+
+            if (tombResetTimer <= diff)
+                return true;
+
+            tombResetTimer -= diff;
+            return false;
         }
 
-        void TombOfSevenEnd()
-        {
-            DoRespawnGameObject(GoChestGUID, DAY);
-            HandleGameObject(GoTombExitGUID, true);//event done, open exit door
-            HandleGameObject(GoTombEnterGUID, true);//event done, open entrance door
-            TombEventStarterGUID.Clear();
-            SetData(TYPE_TOMB_OF_SEVEN, DONE);
-        }
         void Update(uint32 diff) override
         {
-            if (TombEventStarterGUID && GhostKillCount < 7)
+            if (GetData(TYPE_TOMB_OF_SEVEN) != IN_PROGRESS || GhostKillCount >= 7)
+                return;
+
+            if (TombTimer <= diff)
             {
-                if (TombTimer <= diff)
-                {
-                    TombTimer = TIMER_TOMBOFTHESEVEN;
-                    ++TombEventCounter;
-                    TombOfSevenEvent();
-                    // Check Killed bosses
-                    for (uint8 i = 0; i < 7; ++i)
-                    {
-                        if (Creature* boss = instance->GetCreature(TombBossGUIDs[i]))
-                        {
-                            if (!boss->IsAlive())
-                            {
-                                GhostKillCount = i+1;
-                             }
-                        }
-                    }
-                } else TombTimer -= diff;
+                TombTimer = TIMER_TOMBOFTHESEVEN;
+                TombOfSevenEvent();
             }
-            if (GhostKillCount >= 7 && TombEventStarterGUID)
-                TombOfSevenEnd();
+            else
+                TombTimer -= diff;
+
+            if (CheckTombReset(diff))
+                TombOfSevenReset();
         }
     };
 };

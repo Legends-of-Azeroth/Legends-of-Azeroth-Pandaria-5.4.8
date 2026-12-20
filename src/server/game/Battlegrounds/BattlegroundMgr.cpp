@@ -16,7 +16,6 @@
 */
 
 #include "Common.h"
-#include "Map.h"
 #include "ObjectMgr.h"
 #include "World.h"
 #include "WorldPacket.h"
@@ -42,6 +41,7 @@
 #include "BattlegroundTTP.h"
 #include "BattlegroundTV.h"
 #include "Chat.h"
+#include "Config.h"
 #include "Map.h"
 #include "MapInstanced.h"
 #include "MapManager.h"
@@ -51,6 +51,8 @@
 #include "Formulas.h"
 #include "DisableMgr.h"
 #include "Opcodes.h"
+#include "BattlegroundAnyLevel.h"  // #702 P4 (#831): Battleground.AnyLevel.* (off by default)
+#include "ArenaAnyLevel.h"         // #702 P5 (#832): Arena.AnyLevel.* (off by default)
 
 /*********************************************************/
 /***            BATTLEGROUND MANAGER                   ***/
@@ -62,6 +64,7 @@ BattlegroundMgr::BattlegroundMgr() :
     for (uint8 i = 0; i < BATTLEGROUND_QUEUE_SOLO; i++)
         m_battlegroundQueues[i].reset(new BattlegroundQueue());
     m_battlegroundQueues[BATTLEGROUND_QUEUE_SOLO].reset(new SoloQueue);
+    LoadLowLevelsMinPlayersOverrides();
 }
 
 BattlegroundMgr::~BattlegroundMgr()
@@ -90,28 +93,6 @@ void BattlegroundMgr::DeleteAllBattlegrounds()
     }
 
     bgDataStore.clear();
-}
-
-void BattlegroundMgr::DestroyBattlefieldsForMap(Map* map)
-{
-    if (BattlegroundMap* bgMap = dynamic_cast<BattlegroundMap*>(map))
-    {
-        Battleground* bg = bgMap->GetBG();
-        if (bg)
-        {
-            BattlegroundDataContainer::iterator itr = bgDataStore.find(bg->GetTypeID());
-            if (itr != bgDataStore.end())
-            {
-                BattlegroundData& data = itr->second;
-                BattlegroundContainer::iterator bgItr = data.m_Battlegrounds.find(bg->GetInstanceID());
-                if (bgItr != data.m_Battlegrounds.end())
-                {
-                    delete bgItr->second;
-                    data.m_Battlegrounds.erase(bgItr);
-                }
-            }
-        }
-    }
 }
 
 // used to update running battlegrounds, and delete finished ones
@@ -413,7 +394,7 @@ void BattlegroundMgr::BuildPvpLogDataPacket(WorldPacket* data, Battleground* bg)
     {
         if (!bg->IsArena() && !bg->IsPlayerInBattleground(itr->first))
         {
-            TC_LOG_ERROR("network", "Player " "{}" " has scoreboard entry for battleground {} but is not in battleground!", itr->first.GetRawValue(), bg->GetTypeID(true));
+            TC_LOG_ERROR("network", "Player " UI64FMTD " has scoreboard entry for battleground %u but is not in battleground!", itr->first.GetRawValue(), bg->GetTypeID(true));
             continue;
         }
 
@@ -847,6 +828,14 @@ uint32 BattlegroundMgr::CreateClientVisibleInstanceId(BattlegroundTypeId bgTypeI
     return lastId;
 }
 
+// Test-harness arena pin (wave-29 arena legs, #391/#709/#437): `.botscenario - arenapin <bgTypeId>` (mod_playerbots
+// Scenario/BotScenario.cpp) sets it, `arenapin 0` clears it. While it is non-zero, an "All Arenas" draw below returns
+// that arena when it is in the arena pool (weight > 0) and has a PvP bracket for the match level, so a 1:1 leg plays the
+// same map on both cores (AC pins it through its BattlegroundTemplate weights). 0 - the default, and always outside a
+// harness run - leaves the weighted draw untouched. Read and written on the world thread only (SOAP commands and
+// BattlegroundMgr::Update both run there).
+uint32 g_harnessArenaPinTypeId = 0;
+
 template <typename T>
 static Battleground* FromTemplate(Battleground const* bg)
 {
@@ -872,12 +861,62 @@ Battleground* BattlegroundMgr::CreateNewBattleground(BattlegroundTypeId original
             break;
     }
 
+    // #437: "All Arenas" draws from every arena with a selection weight, but Tol'viron (map 980) and Tiger's Peak
+    // (1134) only have a level-90 PvpDifficulty row. A level 10-89 match placed there can never be entered:
+    // HandleBattleFieldPortOpcode drops the accept when the arena's own map has no bracket for the player's level
+    // (BattleGroundHandler.cpp:401-403), so the invite expires and the rated match is lost. Draw again, with the same
+    // weights, among the arenas that do have this bracket's level.
+    if (originalBgTypeId == BATTLEGROUND_AA && bgTypeId != BATTLEGROUND_TYPE_NONE)
+    {
+        // #702 P5 (#832): with Arena.AnyLevel.Enable = 1 an UNRATED match (a skirmish below the maximum level) may be
+        // drawn on every arena of the pool; its players enter with the instance's own bracket (ArenaAnyLevel::
+        // InstanceBracket, BattlegroundAnyLevel::GetBracketByLevel). Off, or a rated match: false, the stock test alone.
+        bool const anyArenaMap = ArenaAnyLevel::AnyArenaMap(isRated);
+        auto enterable = [this, bracketEntry, anyArenaMap](BattlegroundTypeId typeId)
+        {
+            Battleground const* arena = GetBattlegroundTemplate(typeId);
+            return arena && (anyArenaMap || sDBCManager.GetBattlegroundBracketByLevel(arena->GetMapId(), bracketEntry->MinLevel) != nullptr);
+        };
+
+        // Test-harness arena pin (g_harnessArenaPinTypeId above): only an arena the normal draw could pick.
+        if (BattlegroundTypeId const pin = BattlegroundTypeId(g_harnessArenaPinTypeId))
+        {
+            auto const weight = m_ArenaSelectionWeights.find(pin);
+            if (weight != m_ArenaSelectionWeights.end() && weight->second && enterable(pin))
+                bgTypeId = pin;
+        }
+
+        if (!enterable(bgTypeId))
+        {
+            uint32 weight = 0;
+            for (auto&& it : m_ArenaSelectionWeights)
+                if (it.second && enterable(it.first))
+                    weight += it.second;
+
+            if (weight)
+            {
+                uint32 selected = urand(0, weight - 1);
+                for (auto&& it : m_ArenaSelectionWeights)
+                {
+                    if (!it.second || !enterable(it.first))
+                        continue;
+                    if (selected < it.second)
+                    {
+                        bgTypeId = it.first;
+                        break;
+                    }
+                    selected -= it.second;
+                }
+            }
+        }
+    }
+
     // get the template BG
     Battleground* proto = GetBattlegroundTemplate(bgTypeId);
 
     if (!proto)
     {
-        TC_LOG_ERROR("bg.battleground", "Battleground: CreateNewBattleground - bg template not found for {}", bgTypeId);
+        TC_LOG_ERROR("bg.battleground", "Battleground: CreateNewBattleground - bg template not found for %u", bgTypeId);
         return nullptr;
     }
 
@@ -1035,7 +1074,7 @@ void BattlegroundMgr::CreateInitialBattlegrounds(bool reload /*= false*/)
         BattlemasterListEntry const* bl = sBattlemasterListStore.LookupEntry(bgTypeId);
         if (!bl)
         {
-            TC_LOG_ERROR("bg.battleground", "Battleground ID {} not found in BattleMasterList.dbc. Battleground not created.", bgTypeId);
+            TC_LOG_ERROR("bg.battleground", "Battleground ID %u not found in BattleMasterList.dbc. Battleground not created.", bgTypeId);
             continue;
         }
 
@@ -1055,14 +1094,14 @@ void BattlegroundMgr::CreateInitialBattlegrounds(bool reload /*= false*/)
 
         if (data.MaxPlayersPerTeam == 0 || data.MinPlayersPerTeam > data.MaxPlayersPerTeam)
         {
-            TC_LOG_ERROR("sql.sql", "Table `battleground_template` for id {} has bad values for MinPlayersPerTeam ({}) and MaxPlayersPerTeam({})",
+            TC_LOG_ERROR("sql.sql", "Table `battleground_template` for id %u has bad values for MinPlayersPerTeam (%u) and MaxPlayersPerTeam(%u)",
                 data.bgTypeId, data.MinPlayersPerTeam, data.MaxPlayersPerTeam);
             continue;
         }
 
         if (data.LevelMin == 0 || data.LevelMax == 0 || data.LevelMin > data.LevelMax)
         {
-            TC_LOG_ERROR("sql.sql", "Table `battleground_template` for id {} has bad values for LevelMin ({}) and LevelMax({})",
+            TC_LOG_ERROR("sql.sql", "Table `battleground_template` for id %u has bad values for LevelMin (%u) and LevelMax(%u)",
                 data.bgTypeId, data.LevelMin, data.LevelMax);
             continue;
         }
@@ -1090,7 +1129,7 @@ void BattlegroundMgr::CreateInitialBattlegrounds(bool reload /*= false*/)
             }
             else
             {
-                TC_LOG_ERROR("sql.sql", "Table `battleground_template` for id {} have non-existed WorldSafeLocs.dbc id {} in field `AllianceStartLoc`. BG not created.", data.bgTypeId, startId);
+                TC_LOG_ERROR("sql.sql", "Table `battleground_template` for id %u have non-existed WorldSafeLocs.dbc id %u in field `AllianceStartLoc`. BG not created.", data.bgTypeId, startId);
                 continue;
             }
 
@@ -1104,7 +1143,7 @@ void BattlegroundMgr::CreateInitialBattlegrounds(bool reload /*= false*/)
             }
             else
             {
-                TC_LOG_ERROR("sql.sql", "Table `battleground_template` for id {} have non-existed WorldSafeLocs.dbc id {} in field `HordeStartLoc`. BG not created.", data.bgTypeId, startId);
+                TC_LOG_ERROR("sql.sql", "Table `battleground_template` for id %u have non-existed WorldSafeLocs.dbc id %u in field `HordeStartLoc`. BG not created.", data.bgTypeId, startId);
                 continue;
             }
         }
@@ -1156,7 +1195,7 @@ void BattlegroundMgr::CreateInitialBattlegrounds(bool reload /*= false*/)
     }
     while (result->NextRow());
 
-    TC_LOG_INFO("server.loading", ">> Loaded {} battlegrounds in {} ms", count, GetMSTimeDiffToNow(oldMSTime));
+    TC_LOG_INFO("server.loading", ">> Loaded %u battlegrounds in %u ms", count, GetMSTimeDiffToNow(oldMSTime));
 }
 
 void BattlegroundMgr::BuildBattlegroundListPacket(WorldPacket* data, ObjectGuid guid, Player* player, BattlegroundTypeId bgTypeId)
@@ -1168,7 +1207,9 @@ void BattlegroundMgr::BuildBattlegroundListPacket(WorldPacket* data, ObjectGuid 
     if (it == bgDataStore.end())
         return;
 
-    PvPDifficultyEntry const* bracketEntry = sDBCManager.GetBattlegroundBracketByLevel(it->second.m_Battlegrounds.begin()->second->GetMapId(), player->GetLevel());
+    // #702 P4: Battleground.AnyLevel bracket fallback (off by default = the stock lookup)
+    Battleground const* listTemplate = it->second.m_Battlegrounds.begin()->second;
+    PvPDifficultyEntry const* bracketEntry = BattlegroundAnyLevel::GetBracketByLevel(listTemplate, listTemplate->GetMapId(), player->GetLevel());
     if (!bracketEntry)
         return;
 
@@ -1227,11 +1268,11 @@ void BattlegroundMgr::SendToBattleground(Player* player, uint32 instanceId, Batt
         uint32 team = player->GetBGTeam();
 
         bg->GetTeamStartLoc(team, x, y, z, O);
-        TC_LOG_DEBUG("bg.battleground", "BattlegroundMgr::SendToBattleground: Sending {} to map {}, X {}, Y {}, Z {}, O {} (bgType {})", player->GetName().c_str(), mapid, x, y, z, O, bgTypeId);
+        TC_LOG_DEBUG("bg.battleground", "BattlegroundMgr::SendToBattleground: Sending %s to map %u, X %f, Y %f, Z %f, O %f (bgType %u)", player->GetName().c_str(), mapid, x, y, z, O, bgTypeId);
         player->TeleportTo(mapid, x, y, z, O);
     }
     else
-        TC_LOG_ERROR("bg.battleground", "BattlegroundMgr::SendToBattleground: Instance {} (bgType {}) not found while trying to teleport player {}", instanceId, bgTypeId, player->GetName().c_str());
+        TC_LOG_ERROR("bg.battleground", "BattlegroundMgr::SendToBattleground: Instance %u (bgType %u) not found while trying to teleport player %s", instanceId, bgTypeId, player->GetName().c_str());
 }
 
 void BattlegroundMgr::SendAreaSpiritHealerQueryOpcode(Player* player, Battleground* bg, ObjectGuid guid)
@@ -1437,6 +1478,52 @@ uint32 BattlegroundMgr::GetPrematureFinishTime() const
     return sWorld->getIntConfig(CONFIG_BATTLEGROUND_PREMATURE_FINISH_TIMER);
 }
 
+// #305: AC reads these through sWorld (WorldConfig.cpp:433-439, worldserver.conf.dist:3995-4024, all default 0).
+// They are read here once at BattlegroundMgr construction (after the config is loaded), same keys and defaults.
+void BattlegroundMgr::LoadLowLevelsMinPlayersOverrides()
+{
+    auto read = [](char const* key) { return uint32(std::max(0, sConfigMgr->GetIntDefault(key, 0))); };
+    m_lowLevelsMinPlayers   = read("Battleground.Override.LowLevels.MinPlayers");
+    m_lowLevelsMinPlayersAV = read("Battleground.Override.LowLevels.MinPlayers.AV");
+    m_lowLevelsMinPlayersWS = read("Battleground.Override.LowLevels.MinPlayers.WS");
+    m_lowLevelsMinPlayersAB = read("Battleground.Override.LowLevels.MinPlayers.AB");
+    m_lowLevelsMinPlayersEY = read("Battleground.Override.LowLevels.MinPlayers.EY");
+    m_lowLevelsMinPlayersSA = read("Battleground.Override.LowLevels.MinPlayers.SA");
+    m_lowLevelsMinPlayersIC = read("Battleground.Override.LowLevels.MinPlayers.IC");
+}
+
+// #305: AC BattlegroundUtils.cpp:4-20. GetMinLevel()/GetMaxLevel() mean the template's range on a template and
+// the bracket's range on a real battleground, so the template path takes the bracket from the caller.
+uint32 BattlegroundMgr::GetMinPlayersPerTeam(Battleground* bg, PvPDifficultyEntry const* bracketEntry) const
+{
+    if (!bg->IsTemplate() || bg->IsArena())
+        return bg->GetMinPlayersPerTeam();
+
+    uint32 maxPlayerLevel = sWorld->getIntConfig(CONFIG_MAX_PLAYER_LEVEL);
+    bool isMaxLevel = bracketEntry->MinLevel <= maxPlayerLevel && maxPlayerLevel <= bracketEntry->MaxLevel;
+    uint32 lowLevelsOverride = GetLowLevelsMinPlayersOverride(bg->GetTypeID());
+
+    return (lowLevelsOverride && !isMaxLevel) ? lowLevelsOverride : bg->GetMinPlayersPerTeam();
+}
+
+// #305: AC BattlegroundUtils.cpp:22-36. Random BG entries carry BATTLEGROUND_RB as their type, so they always
+// resolve through the global key.
+uint32 BattlegroundMgr::GetLowLevelsMinPlayersOverride(BattlegroundTypeId bgTypeId) const
+{
+    uint32 perBg = 0;
+    switch (bgTypeId)
+    {
+        case BATTLEGROUND_AV: perBg = m_lowLevelsMinPlayersAV; break;
+        case BATTLEGROUND_WS: perBg = m_lowLevelsMinPlayersWS; break;
+        case BATTLEGROUND_AB: perBg = m_lowLevelsMinPlayersAB; break;
+        case BATTLEGROUND_EY: perBg = m_lowLevelsMinPlayersEY; break;
+        case BATTLEGROUND_SA: perBg = m_lowLevelsMinPlayersSA; break;
+        case BATTLEGROUND_IC: perBg = m_lowLevelsMinPlayersIC; break;
+        default: break;
+    }
+    return perBg ? perBg : m_lowLevelsMinPlayers;
+}
+
 void BattlegroundMgr::LoadBattleMastersEntry()
 {
     uint32 oldMSTime = getMSTime();
@@ -1463,7 +1550,7 @@ void BattlegroundMgr::LoadBattleMastersEntry()
         uint32 bgTypeId  = fields[1].GetUInt32();
         if (!sBattlemasterListStore.LookupEntry(bgTypeId))
         {
-            TC_LOG_ERROR("sql.sql", "Table `battlemaster_entry` contain entry {} for not existed battleground type {}, ignored.", entry, bgTypeId);
+            TC_LOG_ERROR("sql.sql", "Table `battlemaster_entry` contain entry %u for not existed battleground type %u, ignored.", entry, bgTypeId);
             continue;
         }
 
@@ -1471,7 +1558,7 @@ void BattlegroundMgr::LoadBattleMastersEntry()
     }
     while (result->NextRow());
 
-    TC_LOG_INFO("server.loading", ">> Loaded {} battlemaster entries in {} ms", count, GetMSTimeDiffToNow(oldMSTime));
+    TC_LOG_INFO("server.loading", ">> Loaded %u battlemaster entries in %u ms", count, GetMSTimeDiffToNow(oldMSTime));
 }
 
 BattlegroundTypeId BattlegroundMgr::WeekendHolidayIdToBGType(HolidayIds holiday)
@@ -1669,9 +1756,9 @@ void BattlegroundMgr::ApplyDeserter(ObjectGuid guid, uint32 duration)
         }
 
         trans->PAppend("SET @MAX_SLOT = 0;");
-        trans->PAppend("SELECT MAX(slot) + 0 INTO @MAX_SLOT FROM character_aura WHERE guid = {}", guidLow);
-        trans->PAppend("INSERT INTO character_aura (guid, slot, caster_guid, item_guid, spell, effect_mask, recalculate_mask, stackcount, maxduration, remaintime, remaincharges) VALUES ({}, IFNULL(@MAX_SLOT + 1, 0), " "{}" ", 0, {}, 1, 1, 1, {}, {}, 0)", guidLow, guid, SPELL_DESERTER, duration, duration);
-        trans->PAppend("INSERT INTO character_aura_effect (guid, slot, effect, base_amount, amount) VALUES ({}, IFNULL(@MAX_SLOT + 1, 0), 0, 0, 0)", guidLow);
+        trans->PAppend("SELECT MAX(slot) + 0 INTO @MAX_SLOT FROM character_aura WHERE guid = %u", guidLow);
+        trans->PAppend("INSERT INTO character_aura (guid, slot, caster_guid, item_guid, spell, effect_mask, recalculate_mask, stackcount, maxduration, remaintime, remaincharges) VALUES (%u, IFNULL(@MAX_SLOT + 1, 0), " UI64FMTD ", 0, %u, 1, 1, 1, %u, %u, 0)", guidLow, guid, SPELL_DESERTER, duration, duration);
+        trans->PAppend("INSERT INTO character_aura_effect (guid, slot, effect, base_amount, amount) VALUES (%u, IFNULL(@MAX_SLOT + 1, 0), 0, 0, 0)", guidLow);
         CharacterDatabase.CommitTransaction(trans);
     }
 }
@@ -1752,7 +1839,7 @@ void BattlegroundMgr::GenerateNewGameStatId()
     //             ScheduleNextGameStat();
     //         });
     //         m_resultQueue.pop_front();
-    //         LoginDatabase.PExecute("DELETE FROM arena_game_id WHERE game_id < {} and realm_id = {}", id, realmID);
+    //         LoginDatabase.PExecute("DELETE FROM arena_game_id WHERE game_id < %u and realm_id = %u", id, realmID);
     //     }
     // });
 }

@@ -16,7 +16,6 @@
 */
 
 #include "ScriptPCH.h"
-#include "GameObjectAI.h"
 #include "MoveSplineInit.h"
 #include "dragon_soul.h"
 
@@ -1656,7 +1655,7 @@ class npc_hagara_the_stormbinder_crystal_conductor : public CreatureScript
                 SetCombatMovement(false);
             }
 
-            void SpellHit(WorldObject* caster, const SpellInfo* spell) override
+            void SpellHit(Unit* caster, const SpellInfo* spell) override
             {
                 if ((spell->Id == SPELL_OVERLOAD_2 || spell->Id == SPELL_LIGHTNING_CONDUIT_DUMMY_1) && !bOverloaded)
                 {
@@ -1673,7 +1672,7 @@ class npc_hagara_the_stormbinder_crystal_conductor : public CreatureScript
                         uint32 chainLength = 0;
                         std::set<Unit*> visitedGuids;
                         std::queue<Unit*> connected;
-                        connected.push(caster->ToUnit());
+                        connected.push(caster);
                         while (connected.size())
                         {
                             Unit* link = connected.front();
@@ -1693,7 +1692,7 @@ class npc_hagara_the_stormbinder_crystal_conductor : public CreatureScript
                                 if (AuraApplication* auraApp = itr->second)
                                     if (auraApp->GetBase()->GetId() == SPELL_LIGHTNING_CONDUIT_DUMMY_1 || auraApp->GetBase()->GetId() == SPELL_LIGHTNING_CONDUIT_DUMMY_2)
                                         if (Unit* caster = auraApp->GetBase()->GetCaster())
-                                            connected.push(caster->ToUnit());
+                                            connected.push(caster);
                         }
                         uint32 reqPlayers = me->GetInstanceScript() ? me->GetInstanceScript()->instance->GetPlayersCountExceptGMs() : 0;
                         achievement = chainLength >= reqPlayers;
@@ -1813,36 +1812,23 @@ class go_hagara_the_stormbinder_the_focusing_iris : public GameObjectScript
     public:
         go_hagara_the_stormbinder_the_focusing_iris() : GameObjectScript("go_hagara_the_stormbinder_the_focusing_iris") { }
 
-        
-        struct go_hagara_the_stormbinder_the_focusing_irisAI : public GameObjectAI
+        bool OnGossipHello(Player* /*player*/, GameObject* go) override
         {
-            go_hagara_the_stormbinder_the_focusing_irisAI(GameObject* go) : GameObjectAI(go) { }
-
-            bool OnGossipHello(Player* player, bool isUse) override
+            if (InstanceScript* instance = go->GetInstanceScript())
             {
-
-                if (InstanceScript* instance = me->GetInstanceScript())
+                if (instance->GetBossState(DATA_ZONOZZ) != DONE || instance->GetBossState(DATA_YORSAHJ) != DONE)
                 {
-                    if (instance->GetBossState(DATA_ZONOZZ) != DONE || instance->GetBossState(DATA_YORSAHJ) != DONE)
-                    {
-                        instance->DoNearTeleportPlayers(portalsPos[0]);
-                        return true;
-                    }
-
-                    if (Creature* pHagara = ObjectAccessor::GetCreature(*me, instance->GetGuidData(DATA_HAGARA)))
-                    {
-                        pHagara->AI()->DoAction(ACTION_START_EVENT);
-                        me->Delete();
-                    }
+                    instance->DoNearTeleportPlayers(portalsPos[0]);
+                    return true;
                 }
-                return true;
-        
-            }
-        };
 
-        GameObjectAI* GetAI(GameObject* go) const override
-        {
-            return new go_hagara_the_stormbinder_the_focusing_irisAI(go);
+                if (Creature* pHagara = ObjectAccessor::GetCreature(*go, instance->GetGuidData(DATA_HAGARA)))
+                {
+                    pHagara->AI()->DoAction(ACTION_START_EVENT);
+                    go->Delete();
+                }
+            }
+            return true;
         }
 };
 

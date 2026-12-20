@@ -21,6 +21,8 @@
 #include "Spline.h"
 #include "MoveSplineInitArgs.h"
 
+class Unit;
+
 namespace Movement
 {
     struct Location : public Vector3
@@ -118,7 +120,6 @@ namespace Movement
         bool isCyclic() const { return splineflags.cyclic; }
         bool isFalling() const { return splineflags.falling; }
         bool HasAnimation() const { return splineflags.animation; }
-        bool IsWalking() { return splineflags.walkmode; }
         bool IsEnteringTransport() { return splineflags.transportEnter; }
         AnimTier GetAnimation() const { return (AnimTier)splineflags.getAnimationId(); }
         Vector3 FinalDestination() const { return Initialized() ? spline.getPoint(spline.last()) : Vector3(); }
@@ -128,6 +129,17 @@ namespace Movement
 
         bool onTransport;
         std::string ToString() const;
+
+        // #747: this spline is announced to observers as client movement status (SMSG_PLAYER_MOVE start / turn /
+        // heartbeat / stop) instead of SMSG_MONSTER_MOVE - see Movement::SendBotMoveStatus (MoveSplineInit.cpp).
+        // statusTimer = ms since the last status packet, statusO = the heading that packet carried.
+        bool statusMode = false;
+        int32 statusTimer = 0;
+        float statusO = 0.0f;
     };
+
+    // #747 (MoveSplineInit.cpp): one SMSG_PLAYER_MOVE with the unit's current movement status, sent to the real
+    // clients that see the unit (a 5.4.8 client draws a player from these packets, as it draws real players).
+    void SendBotMoveStatus(Unit* unit);
 }
 #endif // TRINITYSERVER_MOVEPLINE_H

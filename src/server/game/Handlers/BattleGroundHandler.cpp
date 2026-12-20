@@ -32,13 +32,15 @@
 #include "DisableMgr.h"
 #include "Group.h"
 #include "LFGMgr.h"
+#include "BattlegroundAnyLevel.h"  // #702 P4 (#831): Battleground.AnyLevel.* (off by default)
+#include "ArenaAnyLevel.h"         // #702 P5 (#832): Arena.AnyLevel.* (off by default)
 
 void WorldSession::HandleBattlemasterHelloOpcode(WorldPacket& recvData)
 {
     uint64 i;
     recvData >> i;
     ObjectGuid guid(i);
-    TC_LOG_DEBUG("network", "WORLD: Recvd CMSG_BATTLEMASTER_HELLO Message from (GUID: {} TypeId:{})", guid.GetCounter(), guid.GetTypeId());
+    TC_LOG_DEBUG("network", "WORLD: Recvd CMSG_BATTLEMASTER_HELLO Message from (GUID: %u TypeId:%u)", guid.GetCounter(), guid.GetTypeId());
 
     Creature* unit = GetPlayer()->GetMap()->GetCreature(guid);
     if (!unit)
@@ -69,20 +71,48 @@ void WorldSession::SendBattleGroundList(ObjectGuid guid, BattlegroundTypeId bgTy
     SendPacket(&data);
 }
 
-void WorldSession::HandleBattlemasterJoinOpcode(WorldPackets::Battleground::BattlemasterJoin& packet)
+void WorldSession::HandleBattlemasterJoinOpcode(WorldPacket& recvData)
 {
     uint32 bgTypeId_;
-    uint8 asGroup = packet.AsGroup;
+    uint8 asGroup;
     bool isPremade = false;
     Group* grp = NULL;
-    ObjectGuid guid = packet.Guid;
+    ObjectGuid guid;
+    bool hasRoleMask;
+    uint8 roleMask = 0;
+
+    for (int i = 0; i < 2; i++) // blacklistedMapIds
+        recvData.read_skip<uint32>();
+
+    guid[1] = recvData.ReadBit();
+    guid[7] = recvData.ReadBit();
+    guid[0] = recvData.ReadBit();
+    guid[3] = recvData.ReadBit();
+    asGroup = recvData.ReadBit();           // As Group
+    guid[4] = recvData.ReadBit();
+    hasRoleMask = !recvData.ReadBit();
+    guid[6] = recvData.ReadBit();
+    guid[2] = recvData.ReadBit();
+    guid[5] = recvData.ReadBit();
+
+    recvData.ReadByteSeq(guid[7]);
+    recvData.ReadByteSeq(guid[2]);
+    recvData.ReadByteSeq(guid[4]);
+    recvData.ReadByteSeq(guid[5]);
+    recvData.ReadByteSeq(guid[0]);
+    recvData.ReadByteSeq(guid[6]);
+    recvData.ReadByteSeq(guid[3]);
+    recvData.ReadByteSeq(guid[1]);
+
+    if (hasRoleMask)
+        recvData >> roleMask; // Need to set this as group role later
 
     //extract from guid
     bgTypeId_ = guid.GetCounter();
 
     if (!sBattlemasterListStore.LookupEntry(bgTypeId_))
     {
-        TC_LOG_ERROR("network", "Battleground: invalid bgtype ({}) received. possible cheater? player guid {}", bgTypeId_, _player->GetGUID().GetCounter());
+        TC_LOG_ERROR("network", "Battleground: invalid bgtype (%u) received. possible cheater? player guid %u", bgTypeId_, _player->GetGUID().GetCounter());
         return;
     }
 
@@ -93,7 +123,7 @@ void WorldSession::HandleBattlemasterJoinOpcode(WorldPackets::Battleground::Batt
     }
     BattlegroundTypeId bgTypeId = BattlegroundTypeId(bgTypeId_);
 
-    //TC_LOG_DEBUG("network", "WORLD: Recvd CMSG_BATTLEMASTER_JOIN Message from (GUID:" "{}" " TypeId:{})", guid, bgTypeId_);
+    //TC_LOG_DEBUG("network", "WORLD: Recvd CMSG_BATTLEMASTER_JOIN Message from (GUID:"UI64FMTD" TypeId:%u)", guid, bgTypeId_);
 
     // can do this, since it's battleground, not arena
     BattlegroundQueueTypeId bgQueueTypeId = BattlegroundMgr::BGQueueTypeId(bgTypeId, 0);
@@ -109,7 +139,9 @@ void WorldSession::HandleBattlemasterJoinOpcode(WorldPackets::Battleground::Batt
         return;
 
     // expected bracket entry
-    PvPDifficultyEntry const* bracketEntry = sDBCManager.GetBattlegroundBracketByLevel(bg->GetMapId(), _player->GetLevel());
+    // #702 P4: Battleground.AnyLevel (off by default) gives a level below every bracket of this map a fallback bracket;
+    // with the switch off this is exactly sDBCManager.GetBattlegroundBracketByLevel(bg->GetMapId(), level).
+    PvPDifficultyEntry const* bracketEntry = BattlegroundAnyLevel::GetBracketByLevel(bg, bg->GetMapId(), _player->GetLevel());
     if (!bracketEntry)
         return;
 
@@ -180,7 +212,7 @@ void WorldSession::HandleBattlemasterJoinOpcode(WorldPackets::Battleground::Batt
         sBattlegroundMgr->BuildBattlegroundStatusPacket(&data, bg, _player, queueSlot, STATUS_WAIT_QUEUE, avgTime, ginfo->JoinTime, ginfo->ArenaType);
         SendPacket(&data);
 
-        TC_LOG_DEBUG("bg.battleground", "Battleground: player joined queue for bg queue type {} bg type {}: GUID {}, NAME {}",
+        TC_LOG_DEBUG("bg.battleground", "Battleground: player joined queue for bg queue type %u bg type %u: GUID %u, NAME %s",
                        bgQueueTypeId, bgTypeId, _player->GetGUID().GetCounter(), _player->GetName().c_str());
 
     }
@@ -195,7 +227,8 @@ void WorldSession::HandleBattlemasterJoinOpcode(WorldPackets::Battleground::Batt
             return;
 
         err = grp->CanJoinBattlegroundQueue(bg, bgQueueTypeId, 0, bg->GetMaxPlayersPerTeam(), false, 0);
-        isPremade = (grp->GetMembersCount() >= 4);
+        // AC parity (#210 S10 G9): premade only from the BG's own team minimum, never for random BG.
+        isPremade = (grp->GetMembersCount() >= bg->GetMinPlayersPerTeam() && bgTypeId != BATTLEGROUND_RB);
 
         BattlegroundQueue& bgQueue = sBattlegroundMgr->GetBattlegroundQueue(bgQueueTypeId);
         GroupQueueInfo* ginfo = NULL;
@@ -231,7 +264,7 @@ void WorldSession::HandleBattlemasterJoinOpcode(WorldPackets::Battleground::Batt
             WorldPacket data; // send status packet (in queue)
             sBattlegroundMgr->BuildBattlegroundStatusPacket(&data, bg, member, queueSlot, STATUS_WAIT_QUEUE, avgTime, ginfo->JoinTime, ginfo->ArenaType);
             member->GetSession()->SendPacket(&data);
-            TC_LOG_DEBUG("bg.battleground", "Battleground: player joined queue for bg queue type {} bg type {}: GUID {}, NAME {}",
+            TC_LOG_DEBUG("bg.battleground", "Battleground: player joined queue for bg queue type %u bg type %u: GUID %u, NAME %s",
                 bgQueueTypeId, bgTypeId, member->GetGUID().GetCounter(), member->GetName().c_str());
 
         }
@@ -241,7 +274,7 @@ void WorldSession::HandleBattlemasterJoinOpcode(WorldPackets::Battleground::Batt
     sBattlegroundMgr->ScheduleQueueUpdate(0, 0, bgQueueTypeId, bgTypeId, bracketEntry->GetBracketId());
 }
 
-void WorldSession::HandlePVPLogDataOpcode(WorldPackets::Battleground::PVPLogDataRequest& /*packet*/)
+void WorldSession::HandlePVPLogDataOpcode(WorldPacket & /*recvData*/)
 {
     TC_LOG_DEBUG("network", "WORLD: Recvd CMSG_PVP_LOG_DATA Message");
 
@@ -260,16 +293,17 @@ void WorldSession::HandlePVPLogDataOpcode(WorldPackets::Battleground::PVPLogData
     TC_LOG_DEBUG("network", "WORLD: Sent SMSG_PVP_LOG_DATA Message");
 }
 
-void WorldSession::HandleBattlefieldListOpcode(WorldPackets::Battleground::BattlefieldListRequest& packet)
+void WorldSession::HandleBattlefieldListOpcode(WorldPacket& recvData)
 {
     TC_LOG_DEBUG("network", "WORLD: Recvd CMSG_BATTLEFIELD_LIST Message");
 
-    uint32 bgTypeId = packet.BgTypeId;                                  // id from DBC
+    uint32 bgTypeId;
+    recvData >> bgTypeId;                                  // id from DBC
 
     BattlemasterListEntry const* bl = sBattlemasterListStore.LookupEntry(bgTypeId);
     if (!bl)
     {
-        TC_LOG_DEBUG("bg.battleground", "BattlegroundHandler: invalid bgtype ({}) with player (Name: {}, GUID: {}) received.", bgTypeId, _player->GetName().c_str(), _player->GetGUID().GetCounter());
+        TC_LOG_DEBUG("bg.battleground", "BattlegroundHandler: invalid bgtype (%u) with player (Name: %s, GUID: %u) received.", bgTypeId, _player->GetName().c_str(), _player->GetGUID().GetCounter());
         return;
     }
 
@@ -278,19 +312,39 @@ void WorldSession::HandleBattlefieldListOpcode(WorldPackets::Battleground::Battl
     SendPacket(&data);
 }
 
-void WorldSession::HandleBattleFieldPortOpcode(WorldPackets::Battleground::BattlefieldPort& packet)
+void WorldSession::HandleBattleFieldPortOpcode(WorldPacket &recvData)
 {
     TC_LOG_DEBUG("network", "WORLD: Recvd CMSG_BATTLEFIELD_PORT Message");
 
-    uint32 time = packet.Time;
-    uint32 queueSlot = packet.QueueSlot;
-    uint32 id = packet.Id;
-    uint8 action = packet.Action;                       // enter battle 0x1, leave queue 0x0
-    ObjectGuid guid = packet.Guid;
+    uint32 time;
+    uint32 queueSlot;
+    uint32 id;
+    uint8 action;                       // enter battle 0x1, leave queue 0x0
+    ObjectGuid guid;
+
+    recvData >> action >> queueSlot >> id >> time;
+
+    guid[6] = recvData.ReadBit();
+    guid[4] = recvData.ReadBit();
+    guid[2] = recvData.ReadBit();
+    guid[5] = recvData.ReadBit();
+    guid[0] = recvData.ReadBit();
+    guid[1] = recvData.ReadBit();
+    guid[7] = recvData.ReadBit();
+    guid[3] = recvData.ReadBit();
+
+    recvData.ReadByteSeq(guid[2]);
+    recvData.ReadByteSeq(guid[5]);
+    recvData.ReadByteSeq(guid[3]);
+    recvData.ReadByteSeq(guid[0]);
+    recvData.ReadByteSeq(guid[7]);
+    recvData.ReadByteSeq(guid[4]);
+    recvData.ReadByteSeq(guid[6]);
+    recvData.ReadByteSeq(guid[1]);
 
     if (!_player->InBattlegroundQueue())
     {
-        TC_LOG_DEBUG("bg.battleground", "CMSG_BATTLEFIELD_PORT {} Slot: {}, Unk: {}, Time: {}, Action: {}. Player not in queue!",
+        TC_LOG_DEBUG("bg.battleground", "CMSG_BATTLEFIELD_PORT %s Slot: %u, Unk: %u, Time: %u, Action: %u. Player not in queue!",
             GetPlayerInfo().c_str(), queueSlot, id, time, action);
         return;
     }
@@ -298,7 +352,7 @@ void WorldSession::HandleBattleFieldPortOpcode(WorldPackets::Battleground::Battl
     BattlegroundQueueTypeId bgQueueTypeId = _player->GetBattlegroundQueueTypeId(queueSlot);
     if (bgQueueTypeId == BATTLEGROUND_QUEUE_NONE)
     {
-        TC_LOG_DEBUG("bg.battleground", "CMSG_BATTLEFIELD_PORT {} Slot: {}, Unk: {}, Time: {}, Action: {}. Invalid queueSlot!",
+        TC_LOG_DEBUG("bg.battleground", "CMSG_BATTLEFIELD_PORT %s Slot: %u, Unk: %u, Time: %u, Action: %u. Invalid queueSlot!",
             GetPlayerInfo().c_str(), queueSlot, id, time, action);
         return;
     }
@@ -309,14 +363,14 @@ void WorldSession::HandleBattleFieldPortOpcode(WorldPackets::Battleground::Battl
     GroupQueueInfo ginfo;
     if (!bgQueue.GetPlayerGroupInfoData(_player->GetGUID(), &ginfo))
     {
-        TC_LOG_DEBUG("bg.battleground", "CMSG_BATTLEFIELD_PORT {} Slot: {}, Unk: {}, Time: {}, Action: {}. Player not in queue (No player Group Info)!",
+        TC_LOG_DEBUG("bg.battleground", "CMSG_BATTLEFIELD_PORT %s Slot: %u, Unk: %u, Time: %u, Action: %u. Player not in queue (No player Group Info)!",
             GetPlayerInfo().c_str(), queueSlot, id, time, action);
         return;
     }
     // if action == 1, then instanceId is required
     if (!ginfo.IsInvitedToBGInstanceGUID && action)
     {
-        TC_LOG_DEBUG("bg.battleground", "CMSG_BATTLEFIELD_PORT {} Slot: {}, Unk: {}, Time: {}, Action: {}. Player is not invited to any bg!",
+        TC_LOG_DEBUG("bg.battleground", "CMSG_BATTLEFIELD_PORT %s Slot: %u, Unk: %u, Time: %u, Action: %u. Player is not invited to any bg!",
             GetPlayerInfo().c_str(), queueSlot, id, time, action);
         return;
     }
@@ -329,7 +383,7 @@ void WorldSession::HandleBattleFieldPortOpcode(WorldPackets::Battleground::Battl
     {
         if (action)
         {
-            TC_LOG_DEBUG("bg.battleground", "CMSG_BATTLEFIELD_PORT {} Slot: {}, Unk: {}, Time: {}, Action: {}. Cant find BG with id {}!",
+            TC_LOG_DEBUG("bg.battleground", "CMSG_BATTLEFIELD_PORT %s Slot: %u, Unk: %u, Time: %u, Action: %u. Cant find BG with id %u!",
                 GetPlayerInfo().c_str(), queueSlot, id, time, action, ginfo.IsInvitedToBGInstanceGUID);
             return;
         }
@@ -337,19 +391,21 @@ void WorldSession::HandleBattleFieldPortOpcode(WorldPackets::Battleground::Battl
         bg = sBattlegroundMgr->GetBattlegroundTemplate(bgTypeId);
         if (!bg)
         {
-            TC_LOG_ERROR("network", "BattlegroundHandler: bg_template not found for type id {}.", bgTypeId);
+            TC_LOG_ERROR("network", "BattlegroundHandler: bg_template not found for type id %u.", bgTypeId);
             return;
         }
     }
 
-    TC_LOG_DEBUG("bg.battleground", "CMSG_BATTLEFIELD_PORT {} Slot: {}, Unk: {}, Time: {}, Action: {}.",
+    TC_LOG_DEBUG("bg.battleground", "CMSG_BATTLEFIELD_PORT %s Slot: %u, Unk: %u, Time: %u, Action: %u.",
         GetPlayerInfo().c_str(), queueSlot, id, time, action);
 
     // get real bg type
     bgTypeId = bg->GetTypeID();
 
     // expected bracket entry
-    PvPDifficultyEntry const* bracketEntry = sDBCManager.GetBattlegroundBracketByLevel(bg->GetMapId(), _player->GetLevel());
+    // #702 P4: the bracket the any-level join used (off by default = the stock lookup); without it an any-level
+    // player could neither enter nor leave the queue it was invited from.
+    PvPDifficultyEntry const* bracketEntry = BattlegroundAnyLevel::GetBracketByLevel(bg, bg->GetMapId(), _player->GetLevel());
     if (!bracketEntry)
         return;
 
@@ -364,12 +420,12 @@ void WorldSession::HandleBattleFieldPortOpcode(WorldPackets::Battleground::Battl
             sBattlegroundMgr->BuildStatusFailedPacket(&data2, bg, _player, 0, ERR_GROUP_JOIN_BATTLEGROUND_DESERTERS);
             _player->GetSession()->SendPacket(&data2);
             action = 0;
-            TC_LOG_DEBUG("bg.battleground", "Player {} ({}) has a deserter debuff, do not port him to battleground!", _player->GetName().c_str(), _player->GetGUID().GetCounter());
+            TC_LOG_DEBUG("bg.battleground", "Player %s (%u) has a deserter debuff, do not port him to battleground!", _player->GetName().c_str(), _player->GetGUID().GetCounter());
         }
         //if player don't match battleground max level, then do not allow him to enter! (this might happen when player leveled up during his waiting in queue
         if (_player->GetLevel() > bg->GetMaxLevel())
         {
-            TC_LOG_DEBUG("network", "Player {} ({}) has level ({}) higher than maxlevel ({}) of battleground ({})! Do not port him to battleground!",
+            TC_LOG_DEBUG("network", "Player %s (%u) has level (%u) higher than maxlevel (%u) of battleground (%u)! Do not port him to battleground!",
                 _player->GetName().c_str(), _player->GetGUID().GetCounter(), _player->GetLevel(), bg->GetMaxLevel(), bg->GetTypeID());
             action = 0;
         }
@@ -418,14 +474,14 @@ void WorldSession::HandleBattleFieldPortOpcode(WorldPackets::Battleground::Battl
         sBattlegroundMgr->SendToBattleground(_player, ginfo.IsInvitedToBGInstanceGUID, bgTypeId);
         // add only in HandleMoveWorldPortAck()
         // bg->AddPlayer(_player, team);
-        TC_LOG_DEBUG("bg.battleground", "Battleground: player {} ({}) joined battle for bg {}, bgtype {}, queue type {}.", _player->GetName().c_str(), _player->GetGUID().GetCounter(), bg->GetInstanceID(), bg->GetTypeID(), bgQueueTypeId);
+        TC_LOG_DEBUG("bg.battleground", "Battleground: player %s (%u) joined battle for bg %u, bgtype %u, queue type %u.", _player->GetName().c_str(), _player->GetGUID().GetCounter(), bg->GetInstanceID(), bg->GetTypeID(), bgQueueTypeId);
     }
     else // leave queue
     {
         // if player leaves rated arena match before match start, it is counted as he played but he lost
         if (ginfo.IsRated && ginfo.IsInvitedToBGInstanceGUID)
         {
-            TC_LOG_DEBUG("bg.battleground", "UPDATING memberLost's personal arena rating for {} by opponents rating: {}, because he has left queue!", _player->GetGUID().GetCounter(), ginfo.OpponentsTeamRating);
+            TC_LOG_DEBUG("bg.battleground", "UPDATING memberLost's personal arena rating for %u by opponents rating: %u, because he has left queue!", _player->GetGUID().GetCounter(), ginfo.OpponentsTeamRating);
         }
         sBattlegroundMgr->BuildBattlegroundStatusPacket(&data, bg, _player, queueSlot, STATUS_NONE, _player->GetBattlegroundQueueJoinTime(bgTypeId), 0, 0);
         SendPacket(&data);
@@ -436,11 +492,11 @@ void WorldSession::HandleBattleFieldPortOpcode(WorldPackets::Battleground::Battl
         if (!ginfo.ArenaType)
             sBattlegroundMgr->ScheduleQueueUpdate(ginfo.ArenaMatchmakerRating, ginfo.ArenaType, bgQueueTypeId, bgTypeId, bracketEntry->GetBracketId());
 
-        TC_LOG_DEBUG("bg.battleground", "Battleground: player {} ({}) left queue for bgtype {}, queue type {}.", _player->GetName().c_str(), _player->GetGUID().GetCounter(), bg->GetTypeID(), bgQueueTypeId);
+        TC_LOG_DEBUG("bg.battleground", "Battleground: player %s (%u) left queue for bgtype %u, queue type %u.", _player->GetName().c_str(), _player->GetGUID().GetCounter(), bg->GetTypeID(), bgQueueTypeId);
     }
 }
 
-void WorldSession::HandleBattlefieldLeaveOpcode(WorldPackets::Battleground::BattlefieldLeave& /*packet*/)
+void WorldSession::HandleBattlefieldLeaveOpcode(WorldPacket& /*recvData*/)
 {
     TC_LOG_DEBUG("network", "WORLD: Recvd CMSG_BATTLEFIELD_LEAVE Message");
 
@@ -453,7 +509,7 @@ void WorldSession::HandleBattlefieldLeaveOpcode(WorldPackets::Battleground::Batt
     _player->LeaveBattleground();
 }
 
-void WorldSession::HandleBattlefieldStatusOpcode(WorldPackets::Battleground::RequestBattlefieldStatus& /*packet*/)
+void WorldSession::HandleBattlefieldStatusOpcode(WorldPacket & /*recvData*/)
 {
     // empty opcode
     TC_LOG_DEBUG("network", "WORLD: Recvd CMSG_BATTLEFIELD_STATUS Message");
@@ -505,8 +561,8 @@ void WorldSession::HandleBattlefieldStatusOpcode(WorldPackets::Battleground::Req
             if (!bg)
                 continue;
 
-            // expected bracket entry
-            PvPDifficultyEntry const* bracketEntry = sDBCManager.GetBattlegroundBracketByLevel(bg->GetMapId(), _player->GetLevel());
+            // expected bracket entry (#702 P4: any-level fallback, off by default = the stock lookup)
+            PvPDifficultyEntry const* bracketEntry = BattlegroundAnyLevel::GetBracketByLevel(bg, bg->GetMapId(), _player->GetLevel());
             if (!bracketEntry)
                 continue;
 
@@ -518,11 +574,100 @@ void WorldSession::HandleBattlefieldStatusOpcode(WorldPackets::Battleground::Req
     }
 }
 
-void WorldSession::HandleBattlemasterJoinArena(WorldPackets::Battleground::BattlemasterJoinArena& packet)
+// #702 P5 (#832): an arena skirmish join (Arena.AnyLevel.Enable = 1 and a level below CONFIG_MAX_PLAYER_LEVEL, see
+// ArenaAnyLevel.h). AC's skirmish join (azerothcore-wotlk@7f12e89e src/server/game/Handlers/BattleGroundHandler.cpp:792-830
+// alone, :832 on as a party) on this core's queue: an unrated entry (isRated = false, isPremade = false) in the bracket's
+// NORMAL queue, matched by BattlegroundQueue::BattlegroundQueueUpdate's unrated pass (CheckNormalMatch /
+// CheckSkirmishForSameFaction), the pass the wave-29 harness skirmishes use (#544). Never reached with the switch off.
+static void ArenaAnyLevelJoinSkirmish(Player* player, Battleground* bg, BattlegroundTypeId bgTypeId,
+    BattlegroundQueueTypeId bgQueueTypeId, PvPDifficultyEntry const* bracketEntry, uint8 arenatype, uint8 arenaslot)
+{
+    Group* grp = player->GetGroup();
+    if (grp && grp->GetLeaderGUID() != player->GetGUID())
+        return;                                             // as the rated join: only the party leader queues a party
+
+    GroupJoinBattlegroundResult err = ERR_BATTLEGROUND_NONE;
+    if (grp)
+    {
+        if (grp->GetMembersCount() > arenatype)
+            err = ERR_ARENA_TEAM_PARTY_SIZE;
+        else
+            err = grp->CanJoinBattlegroundQueue(bg, bgQueueTypeId, grp->GetMembersCount(), arenatype, false, arenaslot);
+    }
+    else
+    {
+        // Group::CanJoinBattlegroundQueue's per-member checks (Group.cpp), for a player without a party
+        if (player->InBattlegroundQueueForBattlegroundQueueType(bgQueueTypeId))
+            err = ERR_BATTLEGROUND_JOIN_FAILED;
+        else if (player->InBattlegroundQueueForBattlegroundQueueType(BattlegroundMgr::BGQueueTypeId(BATTLEGROUND_RB, 0)))
+            err = ERR_IN_RANDOM_BG;
+        else if (!player->CanJoinToBattleground(bg))
+            err = ERR_GROUP_JOIN_BATTLEGROUND_DESERTERS;
+        else if (!player->HasFreeBattlegroundQueueId())
+            err = ERR_BATTLEGROUND_TOO_MANY_QUEUES;
+        else if (player->IsUsingLfg(false))
+            err = ERR_LFG_CANT_USE_BATTLEGROUND;
+        else
+            for (BattlegroundQueueTypeId rated : { BATTLEGROUND_QUEUE_2v2, BATTLEGROUND_QUEUE_3v3, BATTLEGROUND_QUEUE_5v5, BATTLEGROUND_QUEUE_SOLO })
+                if (player->InBattlegroundQueueForBattlegroundQueueType(rated))
+                    err = ERR_BATTLEGROUND_QUEUED_FOR_RATED;
+    }
+
+    if (err)
+    {
+        auto sendFailed = [bg, player, err](Player* member)
+        {
+            WorldPacket data;
+            sBattlegroundMgr->BuildStatusFailedPacket(&data, bg, player, 0, err);
+            member->GetSession()->SendPacket(&data);
+        };
+        if (grp)
+        {
+            for (auto&& member : *grp)
+                if (member)
+                    sendFailed(member);
+        }
+        else
+            sendFailed(player);
+        return;
+    }
+
+    BattlegroundQueue& bgQueue = sBattlegroundMgr->GetBattlegroundQueue(bgQueueTypeId);
+    GroupQueueInfo* ginfo = bgQueue.AddGroup(player, grp, bgTypeId, bracketEntry, arenatype, false, false, 0, 0);
+    uint32 const avgTime = bgQueue.GetAverageQueueWaitTime(ginfo, bracketEntry->GetBracketId());
+
+    auto queueMember = [bg, bgTypeId, bgQueueTypeId, bracketEntry, arenatype, ginfo, avgTime](Player* member)
+    {
+        uint32 const queueSlot = member->AddBattlegroundQueueId(bgQueueTypeId);
+        member->AddBattlegroundQueueJoinTime(bgTypeId, ginfo->JoinTime);
+
+        WorldPacket data; // send status packet (in queue)
+        sBattlegroundMgr->BuildBattlegroundStatusPacket(&data, bg, member, queueSlot, STATUS_WAIT_QUEUE, avgTime, ginfo->JoinTime, arenatype);
+        member->GetSession()->SendPacket(&data);
+
+        TC_LOG_DEBUG("bg.battleground", "Battleground: player joined queue for arena skirmish (Arena.AnyLevel) queue type %u bg type %u bracket %u: GUID %u, NAME %s",
+            uint32(bgQueueTypeId), uint32(bgTypeId), uint32(bracketEntry->GetBracketId()), member->GetGUID().GetCounter(), member->GetName().c_str());
+    };
+    if (grp)
+    {
+        for (auto&& member : *grp)
+            if (member)
+                queueMember(member);
+    }
+    else
+        queueMember(player);
+
+    // arena MMR 0 -> BattlegroundMgr::Update runs the queue update with isRated = false (the unrated pass)
+    sBattlegroundMgr->ScheduleQueueUpdate(0, arenatype, bgQueueTypeId, bgTypeId, bracketEntry->GetBracketId());
+}
+
+void WorldSession::HandleBattlemasterJoinArena(WorldPacket& recvData)
 {
     TC_LOG_DEBUG("network", "WORLD: CMSG_BATTLEMASTER_JOIN_ARENA");
 
-    uint8 arenaslot = packet.ArenaSlot;                                        // 2v2, 3v3 or 5v5
+    uint8 arenaslot;                                        // 2v2, 3v3 or 5v5
+
+    recvData >> arenaslot;
 
     // ignore if we already in BG or BG queue
     if (_player->InBattleground())
@@ -556,6 +701,15 @@ void WorldSession::HandleBattlemasterJoinArena(WorldPackets::Battleground::Battl
     if (!bracketEntry)
         return;
 
+    // #702 P5 (#832): Arena.AnyLevel (off by default: IsSkirmishJoin is false and the stock rated join below runs). Below
+    // the maximum level the join is an unrated skirmish, alone or as the leader of a party of at most the bracket size;
+    // a max-level join stays the rated join below (ArenaAnyLevel.h).
+    if (ArenaAnyLevel::IsSkirmishJoin(_player->GetLevel()))
+    {
+        ArenaAnyLevelJoinSkirmish(_player, bg, bgTypeId, bgQueueTypeId, bracketEntry, arenatype, arenaslot);
+        return;
+    }
+
     GroupJoinBattlegroundResult err = ERR_BATTLEGROUND_NONE;
 
     Group* grp = _player->GetGroup();
@@ -583,7 +737,7 @@ void WorldSession::HandleBattlemasterJoinArena(WorldPackets::Battleground::Battl
     err = grp->CanJoinBattlegroundQueue(bg, bgQueueTypeId, arenatype, arenatype, true, arenaslot);
     if (!err)
     {
-        TC_LOG_DEBUG("bg.battleground", "Battleground: leader {} queued with matchmaker rating {} for type {}", _player->GetName().c_str(), matchmakerRating, arenatype);
+        TC_LOG_DEBUG("bg.battleground", "Battleground: leader %s queued with matchmaker rating %u for type %u", _player->GetName().c_str(), matchmakerRating, arenatype);
 
         ginfo = bgQueue.AddGroup(_player, grp, bgTypeId, bracketEntry, arenatype, true, false, arenaRating, matchmakerRating);
         avgTime = bgQueue.GetAverageQueueWaitTime(ginfo, bracketEntry->GetBracketId());
@@ -609,14 +763,14 @@ void WorldSession::HandleBattlemasterJoinArena(WorldPackets::Battleground::Battl
         sBattlegroundMgr->BuildBattlegroundStatusPacket(&data, bg, member, queueSlot, STATUS_WAIT_QUEUE, avgTime, ginfo->JoinTime, arenatype);
         member->GetSession()->SendPacket(&data);
 
-        TC_LOG_DEBUG("bg.battleground", "Battleground: player joined queue for arena as group bg queue type {} bg type {}: GUID {}, NAME {}", bgQueueTypeId, bgTypeId, member->GetGUID().GetCounter(), member->GetName().c_str());
+        TC_LOG_DEBUG("bg.battleground", "Battleground: player joined queue for arena as group bg queue type %u bg type %u: GUID %u, NAME %s", bgQueueTypeId, bgTypeId, member->GetGUID().GetCounter(), member->GetName().c_str());
 
     }
 
     sBattlegroundMgr->ScheduleQueueUpdate(matchmakerRating, arenatype, bgQueueTypeId, bgTypeId, bracketEntry->GetBracketId());
 }
 
-void WorldSession::HandleBattlemasterJoinRated(WorldPackets::Battleground::BattlemasterJoinRated& /*packet*/)
+void WorldSession::HandleBattlemasterJoinRated(WorldPacket& recvData)
 {
     TC_LOG_DEBUG("network", "WORLD: CMSG_BATTLEMASTER_JOIN_RATED");
 
@@ -691,15 +845,33 @@ void WorldSession::HandleBattlemasterJoinRated(WorldPackets::Battleground::Battl
         sBattlegroundMgr->BuildBattlegroundStatusPacket(&data, bg, member, queueSlot, STATUS_WAIT_QUEUE, avgTime, ginfo->JoinTime, 0);
         member->GetSession()->SendPacket(&data);
 
-        TC_LOG_DEBUG("bg.battleground", "Battleground: player joined queue for arena as group bg queue type {} bg type {}: GUID {}, NAME {}", bgQueueTypeId, bgTypeId, member->GetGUID().GetCounter(), member->GetName().c_str());
+        TC_LOG_DEBUG("bg.battleground", "Battleground: player joined queue for arena as group bg queue type %u bg type %u: GUID %u, NAME %s", bgQueueTypeId, bgTypeId, member->GetGUID().GetCounter(), member->GetName().c_str());
     }
 
     sBattlegroundMgr->ScheduleQueueUpdate(matchmakerRating, 0, bgQueueTypeId, bgTypeId, bracketEntry->GetBracketId());
 }
 
-void WorldSession::HandleReportPvPAFK(WorldPackets::Battleground::ReportPvPPlayerAFK& packet)
+void WorldSession::HandleReportPvPAFK(WorldPacket& recvData)
 {
-    ObjectGuid playerGuid = packet.PlayerGuid;
+    ObjectGuid playerGuid;
+
+    playerGuid[3] = recvData.ReadBit();
+    playerGuid[6] = recvData.ReadBit();
+    playerGuid[1] = recvData.ReadBit();
+    playerGuid[4] = recvData.ReadBit();
+    playerGuid[5] = recvData.ReadBit();
+    playerGuid[0] = recvData.ReadBit();
+    playerGuid[7] = recvData.ReadBit();
+    playerGuid[2] = recvData.ReadBit();
+
+    recvData.ReadByteSeq(playerGuid[3]);
+    recvData.ReadByteSeq(playerGuid[0]);
+    recvData.ReadByteSeq(playerGuid[4]);
+    recvData.ReadByteSeq(playerGuid[1]);
+    recvData.ReadByteSeq(playerGuid[7]);
+    recvData.ReadByteSeq(playerGuid[6]);
+    recvData.ReadByteSeq(playerGuid[2]);
+    recvData.ReadByteSeq(playerGuid[5]);
 
     if (Battleground* bg = GetPlayer()->GetBattleground())
         bg->ReportAfk(playerGuid, GetPlayer());
@@ -713,7 +885,7 @@ void WorldSession::HandleReportPvPAFK(WorldPackets::Battleground::ReportPvPPlaye
 //     uint8 unk;
 //     recvData >> unk;
 
-//     TC_LOG_DEBUG("bg.battleground", "WorldSession::HandleRequestRatedBgInfo: unk = {}", unk);
+//     TC_LOG_DEBUG("bg.battleground", "WorldSession::HandleRequestRatedBgInfo: unk = %u", unk);
 
 //     /// @Todo: perfome research in this case
 //     /// The unk fields are related to arenas
@@ -740,7 +912,7 @@ void WorldSession::HandleReportPvPAFK(WorldPackets::Battleground::ReportPvPPlaye
 //     SendPacket(&data);
 // }
 
-void WorldSession::HandleRequestPvpOptions(WorldPackets::Battleground::RequestPvpOptionsEnabled& /*packet*/)
+void WorldSession::HandleRequestPvpOptions(WorldPacket& /*recvData*/)
 {
     TC_LOG_DEBUG("network", "WORLD: CMSG_REQUEST_PVP_OPTIONS_ENABLED");
 
@@ -757,14 +929,14 @@ void WorldSession::HandleRequestPvpOptions(WorldPackets::Battleground::RequestPv
     SendPacket(&data);
 }
 
-void WorldSession::HandleRequestPvpReward(WorldPackets::Battleground::RequestPVPRewards& /*packet*/)
+void WorldSession::HandleRequestPvpReward(WorldPacket& /*recvData*/)
 {
     TC_LOG_DEBUG("network", "WORLD: CMSG_REQUEST_PVP_REWARDS");
 
     _player->SendPvpRewards();
 }
 
-void WorldSession::HandleRequestRatedBgStats(WorldPackets::Battleground::RequestRatedBgStats& /*packet*/)
+void WorldSession::HandleRequestRatedBgStats(WorldPacket& /*recvData*/)
 {
     TC_LOG_DEBUG("network", "WORLD: CMSG_REQUEST_RATED_BG_STATS");
 
@@ -798,7 +970,7 @@ void WorldSession::HandleRequestRatedBgStats(WorldPackets::Battleground::Request
     SendPacket(&data);
 }
 
-void WorldSession::HandleRequestConquestFormulaConstants(WorldPackets::Battleground::RequestConquestFormulaConstants& /*packet*/)
+void WorldSession::HandleRequestConquestFormulaConstants(WorldPacket& /*recvData*/)
 {
     TC_LOG_DEBUG("network", "WORLD: CMSG_REQUEST_CONQUEST_FORMULA_CONSTANTS");
 

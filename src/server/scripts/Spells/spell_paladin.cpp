@@ -128,7 +128,6 @@ enum PaladinSpells
     SPELL_PALADIN_GLYPH_OF_RIGHTEOUS_RETREAT     = 115933,
     SPELL_PALADIN_T15_HOLY_2P_BONUS              = 138291,
     SPELL_PALADIN_T15_HOLY_4P_BONUS              = 138292,
-    SPELL_PALADIN_T15_RETRIBUTION_2P_BONUS       = 138159,
     SPELL_PALADIN_T15_RETRIBUTION_2P_EXORCISM    = 138162,
     SPELL_PALADIN_T15_RETRIBUTION_4P_BONUS       = 138164,
     SPELL_PALADIN_TEMPLARS_VERDICT_OVERRIDE      = 138169,
@@ -146,12 +145,10 @@ enum PaladinSpells
     SPELL_PALADIN_SEAL_OF_TRUTH_PROC             = 42463,
     SPELL_PALADIN_EXORCISM_ENERGIZE              = 147715,
     SPELL_PALADIN_GLYPH_OF_DIVINE_PLEA           = 63223,
-    SPELL_PALADIN_HAND_OF_SACRIFICE              = 6940,
     SPELL_PALADIN_GLYPH_OF_HAND_OF_SACRIFICE     = 146957,
     SPELL_PALADIN_SWORD_OF_LIGHT_DAMAGE_BONUS    = 20113,
     SPELL_PALADIN_PURSUIT_OF_JUSTICE             = 114695,
     SPELL_PALADIN_GLYPH_OF_FOCUSED_WRATH         = 115738,
-    SPELL_PALADIN_GLYPH_OF_BLADED_JUDGEMENT      = 115934,
     SPELL_PALADIN_GLYPH_OF_BLADED_JUDGEMENT_SWORD= 127755,
     SPELL_PALADIN_GLYPH_OF_BLADED_JUDGEMENT_AXE  = 127756,
     SPELL_PALADIN_GLYPH_OF_THE_MOUNTED_KING      = 57958,
@@ -159,141 +156,196 @@ enum PaladinSpells
     PALADIN_SPELL_GLYPH_OF_CONTEMPLATION         = 121183,
     SPELL_PALADIN_EYE_FOR_AN_EYE                 = 25988,
     SPELL_PALADIN_EYE_FOR_AN_EYE_DAMAGE          = 25997,
-    SPELL_PALADIN_HEALING_DISCOUNT               = 37705,
-    SPELL_PALADIN_HEALING_TRANCE                 = 37706,
+    SPELL_PALADIN_HEALING_FEEDBACK               = 37705,
+    SPELL_PALADIN_HEALING_FOCUS                  = 37706,
 
     SPELL_DRUID_CONSECRATION_DAMAGE              = 110705,
 
     SPELL_WEAKENED_BLOWS                         = 115798,
 };
 
-class spell_pal_glyph_of_devotian_aura : public SpellScript
+class spell_pal_glyph_of_devotian_aura : public SpellScriptLoader
 {
-    PrepareSpellScript(spell_pal_glyph_of_devotian_aura);
+    public:
+        spell_pal_glyph_of_devotian_aura() : SpellScriptLoader("spell_pal_glyph_of_devotian_aura") { }
 
-    bool Load() override
-    {
-        return true;
-    }
-
-    void CountTargets(std::list<WorldObject*>& targets)
-    {
-        if (GetCaster() && GetCaster()->HasAura(146955))
+        class spell_pal_glyph_of_devotian_aura_SpellScript : public SpellScript
         {
-            targets.clear();
-            targets.push_back(GetCaster());
-        }
-    }
+            PrepareSpellScript(spell_pal_glyph_of_devotian_aura_SpellScript);
 
-    void Register() override
-    {
-        OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_pal_glyph_of_devotian_aura::CountTargets, EFFECT_0, TARGET_UNIT_CASTER_AREA_RAID);
-    }
+            bool Load() override
+            {
+                return true;
+            }
+
+            void CountTargets(std::list<WorldObject*>& targets)
+            {
+                if (GetCaster() && GetCaster()->HasAura(146955))
+                {
+                    targets.clear();
+                    targets.push_back(GetCaster());
+                }
+            }
+
+            void Register() override
+            {
+                OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_pal_glyph_of_devotian_aura_SpellScript::CountTargets, EFFECT_0, TARGET_UNIT_CASTER_AREA_RAID);
+            }
+        };
+
+        SpellScript* GetSpellScript() const override
+        {
+            return new spell_pal_glyph_of_devotian_aura_SpellScript();
+        }
 };
 
-class spell_pal_glyph_of_devotian_trigger_aura : public SpellScript
+class spell_pal_glyph_of_devotian_trigger_aura : public SpellScriptLoader
 {
-    PrepareSpellScript(spell_pal_glyph_of_devotian_trigger_aura);
+    public:
+        spell_pal_glyph_of_devotian_trigger_aura() : SpellScriptLoader("spell_pal_glyph_of_devotian_trigger_aura") { }
 
-    bool Load() override
-    {
-        return true;
-    }
-
-    void CountTargets(std::list<WorldObject*>& targets)
-    {
-        if (GetCaster() && GetCaster()->HasAura(146955))
+        class spell_pal_glyph_of_devotian_aura_SpellScript : public SpellScript
         {
-            targets.clear();
-            targets.push_back(GetCaster());
-        }
-    }
+            PrepareSpellScript(spell_pal_glyph_of_devotian_aura_SpellScript);
 
-    void Register() override
-    {
-        OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_pal_glyph_of_devotian_trigger_aura::CountTargets, EFFECT_0, TARGET_UNIT_CASTER_AREA_RAID);
-        OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_pal_glyph_of_devotian_trigger_aura::CountTargets, EFFECT_1, TARGET_UNIT_CASTER_AREA_RAID);
-        OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_pal_glyph_of_devotian_trigger_aura::CountTargets, EFFECT_2, TARGET_UNIT_CASTER_AREA_RAID);
-    }
+            bool Load() override
+            {
+                return true;
+            }
+
+            void CountTargets(std::list<WorldObject*>& targets)
+            {
+                if (GetCaster() && GetCaster()->HasAura(146955))
+                {
+                    targets.clear();
+                    targets.push_back(GetCaster());
+                }
+            }
+
+            void Register() override
+            {
+                OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_pal_glyph_of_devotian_aura_SpellScript::CountTargets, EFFECT_0, TARGET_UNIT_CASTER_AREA_RAID);
+                OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_pal_glyph_of_devotian_aura_SpellScript::CountTargets, EFFECT_1, TARGET_UNIT_CASTER_AREA_RAID);
+                OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_pal_glyph_of_devotian_aura_SpellScript::CountTargets, EFFECT_2, TARGET_UNIT_CASTER_AREA_RAID);
+            }
+        };
+
+        SpellScript* GetSpellScript() const override
+        {
+            return new spell_pal_glyph_of_devotian_aura_SpellScript();
+        }
 };
 
 // Called by Divine Storm - 53385
 // Glyph of Divine Storm - 63220
-class spell_pal_glyph_of_divine_storm : public SpellScript
+class spell_pal_glyph_of_divine_storm : public SpellScriptLoader
 {
-    PrepareSpellScript(spell_pal_glyph_of_divine_storm);
+    public:
+        spell_pal_glyph_of_divine_storm() : SpellScriptLoader("spell_pal_glyph_of_divine_storm") { }
 
-    void HandleAfterCast()
-    {
-        if (Player* _player = GetCaster()->ToPlayer())
-            if (_player->HasAura(PALADIN_SPELL_GLYPH_OF_DIVINE_STORM))
-                _player->CastSpell(_player, PALADIN_SPELL_GLYPH_OF_DIVINE_STORM_HEAL, true);
-    }
+        class spell_pal_glyph_of_divine_storm_SpellScript : public SpellScript
+        {
+            PrepareSpellScript(spell_pal_glyph_of_divine_storm_SpellScript);
 
-    void Register() override
-    {
-        AfterCast += SpellCastFn(spell_pal_glyph_of_divine_storm::HandleAfterCast);
-    }
+            void HandleAfterCast()
+            {
+                if (Player* _player = GetCaster()->ToPlayer())
+                    if (_player->HasAura(PALADIN_SPELL_GLYPH_OF_DIVINE_STORM))
+                        _player->CastSpell(_player, PALADIN_SPELL_GLYPH_OF_DIVINE_STORM_HEAL, true);
+            }
+
+            void Register() override
+            {
+                AfterCast += SpellCastFn(spell_pal_glyph_of_divine_storm_SpellScript::HandleAfterCast);
+            }
+        };
+
+        SpellScript* GetSpellScript() const override
+        {
+            return new spell_pal_glyph_of_divine_storm_SpellScript();
+        }
 };
 
 // Hand of Purity - 114039
-class spell_pal_hand_of_purity : public AuraScript
+class spell_pal_hand_of_purity : public SpellScriptLoader
 {
-    PrepareAuraScript(spell_pal_hand_of_purity);
+    public:
+        spell_pal_hand_of_purity() : SpellScriptLoader("spell_pal_hand_of_purity") { }
 
-    uint32 healtPct;
+        class spell_pal_hand_of_purity_AuraScript : public AuraScript
+        {
+            PrepareAuraScript(spell_pal_hand_of_purity_AuraScript);
 
-    bool Load() override
-    {
-        healtPct = GetSpellInfo()->Effects[EFFECT_0].CalcValue(GetCaster());
-        return GetUnitOwner()->ToPlayer();
-    }
+            uint32 healtPct;
 
-    void CalculateAmount(AuraEffect const* /*auraEffect*/, float& amount, bool& /*canBeRecalculated*/)
-    {
-        amount = -1;
-    }
+            bool Load() override
+            {
+                healtPct = GetSpellInfo()->Effects[EFFECT_0].CalcValue(GetCaster());
+                return GetUnitOwner()->ToPlayer();
+            }
 
-    void Absorb(AuraEffect * /*auraEffect*/, DamageInfo& dmgInfo, uint32& absorbAmount)
-    {
-        Unit* target = GetTarget();
-        if (!target)
-            return;
+            void CalculateAmount(AuraEffect const* /*auraEffect*/, float& amount, bool& /*canBeRecalculated*/)
+            {
+                amount = -1;
+            }
 
-        SpellInfo const* procSpell = dmgInfo.GetSpellInfo();
-        if (!procSpell)
-            return;
+            void Absorb(AuraEffect * /*auraEffect*/, DamageInfo& dmgInfo, uint32& absorbAmount)
+            {
+                Unit* target = GetTarget();
+                if (!target)
+                    return;
 
-        if (!procSpell->HasAura(SPELL_AURA_PERIODIC_DAMAGE) && !procSpell->HasAura(SPELL_AURA_PERIODIC_DAMAGE_PERCENT))
-            return;
+                SpellInfo const* procSpell = dmgInfo.GetSpellInfo();
+                if (!procSpell)
+                    return;
 
-        absorbAmount = CalculatePct(dmgInfo.GetDamage(), healtPct);
-    }
+                if (!procSpell->HasAura(SPELL_AURA_PERIODIC_DAMAGE) && !procSpell->HasAura(SPELL_AURA_PERIODIC_DAMAGE_PERCENT))
+                    return;
 
-    void Register() override
-    {
-        DoEffectCalcAmount += AuraEffectCalcAmountFn(spell_pal_hand_of_purity::CalculateAmount, EFFECT_0, SPELL_AURA_SCHOOL_ABSORB);
-        OnEffectAbsorb += AuraEffectAbsorbFn(spell_pal_hand_of_purity::Absorb, EFFECT_0);
-    }
+                absorbAmount = CalculatePct(dmgInfo.GetDamage(), healtPct);
+            }
+
+            void Register() override
+            {
+                DoEffectCalcAmount += AuraEffectCalcAmountFn(spell_pal_hand_of_purity_AuraScript::CalculateAmount, EFFECT_0, SPELL_AURA_SCHOOL_ABSORB);
+                OnEffectAbsorb += AuraEffectAbsorbFn(spell_pal_hand_of_purity_AuraScript::Absorb, EFFECT_0);
+            }
+        };
+
+        AuraScript* GetAuraScript() const override
+        {
+            return new spell_pal_hand_of_purity_AuraScript();
+        }
 };
 
 // Avenging Wrath - 31884
 // Glyph of Avenging Wrath - 54927
-class spell_pal_glyph_of_avenging_wrath : public AuraScript
+class spell_pal_glyph_of_avenging_wrath : public SpellScriptLoader
 {
-    PrepareAuraScript(spell_pal_glyph_of_avenging_wrath)
+    public:
+        spell_pal_glyph_of_avenging_wrath() : SpellScriptLoader("spell_pal_glyph_of_avenging_wrath") { }
 
-    void initEffects(uint32& effectMask)
-    {
-        auto const caster = GetCaster();
-        if (!caster || !caster->HasAura(PALADIN_SPELL_GLYPH_OF_FALLING_AVENGER))
-            effectMask &= ~(1 << EFFECT_3);
-    }
+        class spell_pal_glyph_of_avenging_wrath_AuraScript : public AuraScript
+        {
+            PrepareAuraScript(spell_pal_glyph_of_avenging_wrath_AuraScript)
 
-    void Register() override
-    {
-        OnInitEffects += AuraInitEffectsFn(spell_pal_glyph_of_avenging_wrath::initEffects);
-    }
+            void initEffects(uint32& effectMask)
+            {
+                auto const caster = GetCaster();
+                if (!caster || !caster->HasAura(PALADIN_SPELL_GLYPH_OF_FALLING_AVENGER))
+                    effectMask &= ~(1 << EFFECT_3);
+            }
+
+            void Register() override
+            {
+                OnInitEffects += AuraInitEffectsFn(spell_pal_glyph_of_avenging_wrath_AuraScript::initEffects);
+            }
+        };
+
+        AuraScript* GetAuraScript() const override
+        {
+            return new spell_pal_glyph_of_avenging_wrath_AuraScript();
+        }
 };
 
 // 53600 - Shield of the Righteous
@@ -342,321 +394,431 @@ class spell_pal_tower_of_radiance : public SpellScript
 };
 
 // Sacred shield - 20925
-class spell_pal_sacred_shield : public AuraScript
+class spell_pal_sacred_shield : public SpellScriptLoader
 {
-    PrepareAuraScript(spell_pal_sacred_shield);
+    public:
+        spell_pal_sacred_shield() : SpellScriptLoader("spell_pal_sacred_shield") { }
 
-    void OnTick(AuraEffect const* /*aurEff*/)
-    {
-        if (Unit* _player = GetCaster())
-            if (Unit* target = GetTarget())
-                    _player->CastSpell(target, PALADIN_SPELL_SACRED_SHIELD, true);
-    }
+        class spell_pal_sacred_shield_AuraScript : public AuraScript
+        {
+            PrepareAuraScript(spell_pal_sacred_shield_AuraScript);
 
-    void Register() override
-    {
-        OnEffectPeriodic += AuraEffectPeriodicFn(spell_pal_sacred_shield::OnTick, EFFECT_0, SPELL_AURA_PERIODIC_DUMMY);
-    }
+            void OnTick(AuraEffect const* /*aurEff*/)
+            {
+                if (Unit* _player = GetCaster())
+                    if (Unit* target = GetTarget())
+                            _player->CastSpell(target, PALADIN_SPELL_SACRED_SHIELD, true);
+            }
+
+            void Register() override
+            {
+                OnEffectPeriodic += AuraEffectPeriodicFn(spell_pal_sacred_shield_AuraScript::OnTick, EFFECT_0, SPELL_AURA_PERIODIC_DUMMY);
+            }
+        };
+
+        AuraScript* GetAuraScript() const override
+        {
+            return new spell_pal_sacred_shield_AuraScript();
+        }
 };
 
 // Sacred shield absorb - 65148
-class spell_pal_sacred_shield_absorb : public AuraScript
+class spell_pal_sacred_shield_absorb : public SpellScriptLoader
 {
-    PrepareAuraScript(spell_pal_sacred_shield_absorb);
+    public:
+        spell_pal_sacred_shield_absorb() : SpellScriptLoader("spell_pal_sacred_shield_absorb") { }
 
-    void CalculateAmount(AuraEffect const* , float& amount, bool& )
-    {
-        if (GetCaster())
-            amount = int32(30 + GetCaster()->SpellBaseDamageBonusDone(SPELL_SCHOOL_MASK_HOLY) * 1.17f);
-    }
+        class spell_pal_sacred_shield_absorb_AuraScript : public AuraScript
+        {
+            PrepareAuraScript(spell_pal_sacred_shield_absorb_AuraScript);
 
-    void Register() override
-    {
-        DoEffectCalcAmount += AuraEffectCalcAmountFn(spell_pal_sacred_shield_absorb::CalculateAmount, EFFECT_0, SPELL_AURA_SCHOOL_ABSORB);
-    }
+            void CalculateAmount(AuraEffect const* , float& amount, bool& )
+            {
+                if (GetCaster())
+                    amount = int32(30 + GetCaster()->SpellBaseDamageBonusDone(SPELL_SCHOOL_MASK_HOLY) * 1.17f);
+            }
+
+            void Register() override
+            {
+                DoEffectCalcAmount += AuraEffectCalcAmountFn(spell_pal_sacred_shield_absorb_AuraScript::CalculateAmount, EFFECT_0, SPELL_AURA_SCHOOL_ABSORB);
+            }
+        };
+
+        AuraScript* GetAuraScript() const override
+        {
+            return new spell_pal_sacred_shield_absorb_AuraScript();
+        }
 };
 
 // Emancipate - 121783
-class spell_pal_emancipate : public SpellScript
+class spell_pal_emancipate : public SpellScriptLoader
 {
-    PrepareSpellScript(spell_pal_emancipate);
+    public:
+        spell_pal_emancipate() : SpellScriptLoader("spell_pal_emancipate") { }
 
-    void HandleOnHit()
-    {
-        if (Player* _player = GetCaster()->ToPlayer())
+        class spell_pal_emancipate_SpellScript : public SpellScript
         {
-            std::list<Aura*> auraList;
+            PrepareSpellScript(spell_pal_emancipate_SpellScript);
 
-            for (auto itr : _player->GetAppliedAuras())
+            void HandleOnHit()
             {
-                Aura *aura = itr.second->GetBase();
-                if (aura && aura->GetSpellInfo()->GetAllEffectsMechanicMask() & ((1<<MECHANIC_SNARE)|(1<<MECHANIC_ROOT)))
-                    auraList.push_back(aura);
+                if (Player* _player = GetCaster()->ToPlayer())
+                {
+                    std::list<Aura*> auraList;
+
+                    for (auto itr : _player->GetAppliedAuras())
+                    {
+                        Aura *aura = itr.second->GetBase();
+                        if (aura && aura->GetSpellInfo()->GetAllEffectsMechanicMask() & ((1<<MECHANIC_SNARE)|(1<<MECHANIC_ROOT)))
+                            auraList.push_back(aura);
+                    }
+
+                    if (!auraList.empty())
+                    {
+                        Trinity::Containers::RandomResizeList(auraList, 1);
+                        _player->RemoveAura(*auraList.begin());
+                    }
+                }
             }
 
-            if (!auraList.empty())
+            void Register() override
             {
-                Trinity::Containers::RandomResizeList(auraList, 1);
-                _player->RemoveAura(*auraList.begin());
+                OnHit += SpellHitFn(spell_pal_emancipate_SpellScript::HandleOnHit);
             }
+        };
+
+        SpellScript* GetSpellScript() const override
+        {
+            return new spell_pal_emancipate_SpellScript();
         }
-    }
-
-    void Register() override
-    {
-        OnHit += SpellHitFn(spell_pal_emancipate::HandleOnHit);
-    }
 };
 
 // Blinding Light - 115750
-class spell_pal_blinding_light : public SpellScript
+class spell_pal_blinding_light : public SpellScriptLoader
 {
-    PrepareSpellScript(spell_pal_blinding_light);
+    public:
+        spell_pal_blinding_light() : SpellScriptLoader("spell_pal_blinding_light") { }
 
-    void HandleOnHit()
-    {
-        if (Player* _player = GetCaster()->ToPlayer())
+        class spell_pal_blinding_light_SpellScript : public SpellScript
         {
-            if (Unit* target = GetHitUnit())
-            {
-                if (_player->HasAura(PALADIN_SPELL_GLYPH_OF_BLINDING_LIGHT))
-                    _player->CastSpell(target, PALADIN_SPELL_BLINDING_LIGHT_STUN, true);
-                else
-                    _player->CastSpell(target, PALADIN_SPELL_BLINDING_LIGHT_CONFUSE, true);
-            }
-        }
-    }
+            PrepareSpellScript(spell_pal_blinding_light_SpellScript);
 
-    void Register() override
-    {
-        OnHit += SpellHitFn(spell_pal_blinding_light::HandleOnHit);
-    }
+            void HandleOnHit()
+            {
+                if (Player* _player = GetCaster()->ToPlayer())
+                {
+                    if (Unit* target = GetHitUnit())
+                    {
+                        if (_player->HasAura(PALADIN_SPELL_GLYPH_OF_BLINDING_LIGHT))
+                            _player->CastSpell(target, PALADIN_SPELL_BLINDING_LIGHT_STUN, true);
+                        else
+                            _player->CastSpell(target, PALADIN_SPELL_BLINDING_LIGHT_CONFUSE, true);
+                    }
+                }
+            }
+
+            void Register() override
+            {
+                OnHit += SpellHitFn(spell_pal_blinding_light_SpellScript::HandleOnHit);
+            }
+        };
+
+        SpellScript* GetSpellScript() const override
+        {
+            return new spell_pal_blinding_light_SpellScript();
+        }
 };
 
 // Hand of Protection - 1022
-class spell_pal_hand_of_protection : public SpellScript
+class spell_pal_hand_of_protection : public SpellScriptLoader
 {
-    PrepareSpellScript(spell_pal_hand_of_protection);
+    public:
+        spell_pal_hand_of_protection() : SpellScriptLoader("spell_pal_hand_of_protection") { }
 
-    SpellCastResult CheckForbearance()
-    {
-        if (Unit* target = GetExplTargetUnit())
-            if (target->HasAura(SPELL_PALADIN_FORBEARANCE))
-                return SPELL_FAILED_TARGET_AURASTATE;
+        class spell_pal_hand_of_protection_SpellScript : public SpellScript
+        {
+            PrepareSpellScript(spell_pal_hand_of_protection_SpellScript);
 
-        return SPELL_CAST_OK;
-    }
+            SpellCastResult CheckForbearance()
+            {
+                if (Unit* target = GetExplTargetUnit())
+                    if (target->HasAura(SPELL_PALADIN_FORBEARANCE))
+                        return SPELL_FAILED_TARGET_AURASTATE;
 
-    void HandleOnHit()
-    {
-        if (Player* _player = GetCaster()->ToPlayer())
-            if (Unit* target = GetHitUnit())
-                _player->CastSpell(target, SPELL_PALADIN_FORBEARANCE, true);
-    }
+                return SPELL_CAST_OK;
+            }
 
-    void Register() override
-    {
-        OnCheckCast += SpellCheckCastFn(spell_pal_hand_of_protection::CheckForbearance);
-        OnHit += SpellHitFn(spell_pal_hand_of_protection::HandleOnHit);
-    }
+            void HandleOnHit()
+            {
+                if (Player* _player = GetCaster()->ToPlayer())
+                    if (Unit* target = GetHitUnit())
+                        _player->CastSpell(target, SPELL_PALADIN_FORBEARANCE, true);
+            }
+
+            void Register() override
+            {
+                OnCheckCast += SpellCheckCastFn(spell_pal_hand_of_protection_SpellScript::CheckForbearance);
+                OnHit += SpellHitFn(spell_pal_hand_of_protection_SpellScript::HandleOnHit);
+            }
+        };
+
+        SpellScript* GetSpellScript() const override
+        {
+            return new spell_pal_hand_of_protection_SpellScript();
+        }
 };
 
 // Ardent Defender - 31850
-class spell_pal_ardent_defender : public AuraScript
+class spell_pal_ardent_defender : public SpellScriptLoader
 {
-    PrepareAuraScript(spell_pal_ardent_defender);
+    public:
+        spell_pal_ardent_defender() : SpellScriptLoader("spell_pal_ardent_defender") { }
 
-    uint32 absorbPct, healPct;
-
-    bool Load() override
-    {
-        healPct = GetSpellInfo()->Effects[EFFECT_1].CalcValue();
-        absorbPct = GetSpellInfo()->Effects[EFFECT_0].CalcValue();
-        return GetUnitOwner()->GetTypeId() == TYPEID_PLAYER;
-    }
-
-    void CalculateAmount(AuraEffect const* /*aurEff*/, float& amount, bool& /*canBeRecalculated*/)
-    {
-        // Set absorbtion amount to unlimited
-        amount = -1;
-    }
-
-    void Absorb(AuraEffect *aurEff, DamageInfo& dmgInfo, uint32& absorbAmount)
-    {
-        Unit* victim = GetTarget();
-        int32 remainingHealth = victim->GetHealth() - dmgInfo.GetDamage();
-        // If damage kills us
-        if (remainingHealth <= 0 && !victim->ToPlayer()->HasSpellCooldown(PALADIN_SPELL_ARDENT_DEFENDER_HEAL))
+        class spell_pal_ardent_defender_AuraScript : public AuraScript
         {
-            // Cast healing spell, completely avoid damage
-            absorbAmount = dmgInfo.GetDamage();
+            PrepareAuraScript(spell_pal_ardent_defender_AuraScript);
 
-            int32 healAmount = int32(victim->CountPctFromMaxHealth(healPct));
-            victim->CastCustomSpell(victim, PALADIN_SPELL_ARDENT_DEFENDER_HEAL, &healAmount, NULL, NULL, true, NULL, aurEff);
-            victim->ToPlayer()->AddSpellCooldown(PALADIN_SPELL_ARDENT_DEFENDER_HEAL, Seconds(120));
+            uint32 absorbPct, healPct;
+
+            bool Load() override
+            {
+                healPct = GetSpellInfo()->Effects[EFFECT_1].CalcValue();
+                absorbPct = GetSpellInfo()->Effects[EFFECT_0].CalcValue();
+                return GetUnitOwner()->GetTypeId() == TYPEID_PLAYER;
+            }
+
+            void CalculateAmount(AuraEffect const* /*aurEff*/, float& amount, bool& /*canBeRecalculated*/)
+            {
+                // Set absorbtion amount to unlimited
+                amount = -1;
+            }
+
+            void Absorb(AuraEffect *aurEff, DamageInfo& dmgInfo, uint32& absorbAmount)
+            {
+                Unit* victim = GetTarget();
+                int32 remainingHealth = victim->GetHealth() - dmgInfo.GetDamage();
+                // If damage kills us
+                if (remainingHealth <= 0 && !victim->ToPlayer()->HasSpellCooldown(PALADIN_SPELL_ARDENT_DEFENDER_HEAL))
+                {
+                    // Cast healing spell, completely avoid damage
+                    absorbAmount = dmgInfo.GetDamage();
+
+                    int32 healAmount = int32(victim->CountPctFromMaxHealth(healPct));
+                    victim->CastCustomSpell(victim, PALADIN_SPELL_ARDENT_DEFENDER_HEAL, &healAmount, NULL, NULL, true, NULL, aurEff);
+                    victim->ToPlayer()->AddSpellCooldown(PALADIN_SPELL_ARDENT_DEFENDER_HEAL, Seconds(120));
+                }
+                else
+                    absorbAmount = CalculatePct(dmgInfo.GetDamage(), absorbPct);
+            }
+
+            void Register() override
+            {
+                 DoEffectCalcAmount += AuraEffectCalcAmountFn(spell_pal_ardent_defender_AuraScript::CalculateAmount, EFFECT_0, SPELL_AURA_SCHOOL_ABSORB);
+                 OnEffectAbsorb += AuraEffectAbsorbFn(spell_pal_ardent_defender_AuraScript::Absorb, EFFECT_0);
+            }
+        };
+
+        AuraScript* GetAuraScript() const override
+        {
+            return new spell_pal_ardent_defender_AuraScript();
         }
-        else
-            absorbAmount = CalculatePct(dmgInfo.GetDamage(), absorbPct);
-    }
-
-    void Register() override
-    {
-          DoEffectCalcAmount += AuraEffectCalcAmountFn(spell_pal_ardent_defender::CalculateAmount, EFFECT_0, SPELL_AURA_SCHOOL_ABSORB);
-          OnEffectAbsorb += AuraEffectAbsorbFn(spell_pal_ardent_defender::Absorb, EFFECT_0);
-    }
 };
 
-class spell_pal_blessing_of_faith : public SpellScript
+class spell_pal_blessing_of_faith : public SpellScriptLoader
 {
-    PrepareSpellScript(spell_pal_blessing_of_faith);
+    public:
+        spell_pal_blessing_of_faith() : SpellScriptLoader("spell_pal_blessing_of_faith") { }
 
-    bool Validate(SpellInfo const* /*spellInfo*/) override
-    {
-        if (!sSpellMgr->GetSpellInfo(SPELL_BLESSING_OF_LOWER_CITY_DRUID) || !sSpellMgr->GetSpellInfo(SPELL_BLESSING_OF_LOWER_CITY_PALADIN) || !sSpellMgr->GetSpellInfo(SPELL_BLESSING_OF_LOWER_CITY_PRIEST) || !sSpellMgr->GetSpellInfo(SPELL_BLESSING_OF_LOWER_CITY_SHAMAN))
-            return false;
-        return true;
-    }
-
-    void HandleDummy(SpellEffIndex /*effIndex*/)
-    {
-        if (Unit* unitTarget = GetHitUnit())
+        class spell_pal_blessing_of_faith_SpellScript : public SpellScript
         {
-            uint32 spell_id = 0;
-            switch (unitTarget->GetClass())
-            {
-                case CLASS_DRUID:   spell_id = SPELL_BLESSING_OF_LOWER_CITY_DRUID; break;
-                case CLASS_PALADIN: spell_id = SPELL_BLESSING_OF_LOWER_CITY_PALADIN; break;
-                case CLASS_PRIEST:  spell_id = SPELL_BLESSING_OF_LOWER_CITY_PRIEST; break;
-                case CLASS_SHAMAN:  spell_id = SPELL_BLESSING_OF_LOWER_CITY_SHAMAN; break;
-                default: return;                    // ignore for non-healing classes
-            }
-            Unit* caster = GetCaster();
-            caster->CastSpell(caster, spell_id, true);
-        }
-    }
+            PrepareSpellScript(spell_pal_blessing_of_faith_SpellScript);
 
-    void Register() override
-    {
-        // add dummy effect spell handler to Blessing of Faith
-        OnEffectHitTarget += SpellEffectFn(spell_pal_blessing_of_faith::HandleDummy, EFFECT_0, SPELL_EFFECT_DUMMY);
-    }
+            bool Validate(SpellInfo const* /*spellInfo*/) override
+            {
+                if (!sSpellMgr->GetSpellInfo(SPELL_BLESSING_OF_LOWER_CITY_DRUID) || !sSpellMgr->GetSpellInfo(SPELL_BLESSING_OF_LOWER_CITY_PALADIN) || !sSpellMgr->GetSpellInfo(SPELL_BLESSING_OF_LOWER_CITY_PRIEST) || !sSpellMgr->GetSpellInfo(SPELL_BLESSING_OF_LOWER_CITY_SHAMAN))
+                    return false;
+                return true;
+            }
+
+            void HandleDummy(SpellEffIndex /*effIndex*/)
+            {
+                if (Unit* unitTarget = GetHitUnit())
+                {
+                    uint32 spell_id = 0;
+                    switch (unitTarget->GetClass())
+                    {
+                        case CLASS_DRUID:   spell_id = SPELL_BLESSING_OF_LOWER_CITY_DRUID; break;
+                        case CLASS_PALADIN: spell_id = SPELL_BLESSING_OF_LOWER_CITY_PALADIN; break;
+                        case CLASS_PRIEST:  spell_id = SPELL_BLESSING_OF_LOWER_CITY_PRIEST; break;
+                        case CLASS_SHAMAN:  spell_id = SPELL_BLESSING_OF_LOWER_CITY_SHAMAN; break;
+                        default: return;                    // ignore for non-healing classes
+                    }
+                    Unit* caster = GetCaster();
+                    caster->CastSpell(caster, spell_id, true);
+                }
+            }
+
+            void Register() override
+            {
+                // add dummy effect spell handler to Blessing of Faith
+                OnEffectHitTarget += SpellEffectFn(spell_pal_blessing_of_faith_SpellScript::HandleDummy, EFFECT_0, SPELL_EFFECT_DUMMY);
+            }
+        };
+
+        SpellScript* GetSpellScript() const override
+        {
+            return new spell_pal_blessing_of_faith_SpellScript();
+        }
 };
 
 // Holy Shock - 20473
-class spell_pal_holy_shock : public SpellScript
+class spell_pal_holy_shock : public SpellScriptLoader
 {
-    PrepareSpellScript(spell_pal_holy_shock);
+    public:
+        spell_pal_holy_shock() : SpellScriptLoader("spell_pal_holy_shock") { }
 
-    enum
-    {
-        HOLY_SHOCK_DAMAGE   = 25912,
-        HOLY_SHOCK_HEALING  = 25914,
-        HOLY_SHOCK_ENERGIZE = 148976,
-    };
-
-    bool Validate(SpellInfo const* /*spellInfo*/) override
-    {
-        return sSpellMgr->GetSpellInfo(HOLY_SHOCK_DAMAGE)
-            && sSpellMgr->GetSpellInfo(HOLY_SHOCK_HEALING)
-            && sSpellMgr->GetSpellInfo(HOLY_SHOCK_ENERGIZE);
-    }
-
-    SpellCastResult CheckCast()
-    {
-        Unit const* const target = GetExplTargetUnit();
-        if (!target)
-            return SPELL_FAILED_BAD_TARGETS;
-
-        Unit const* const caster = GetCaster();
-        if (!caster->IsFriendlyTo(target))
+        class spell_pal_holy_shock_SpellScript : public SpellScript
         {
-            if (!caster->IsValidAttackTarget(target))
-                return SPELL_FAILED_BAD_TARGETS;
-            if (!caster->isInFront(target))
-                return SPELL_FAILED_UNIT_NOT_INFRONT;
+            PrepareSpellScript(spell_pal_holy_shock_SpellScript);
+
+            enum
+            {
+                HOLY_SHOCK_DAMAGE   = 25912,
+                HOLY_SHOCK_HEALING  = 25914,
+                HOLY_SHOCK_ENERGIZE = 148976,
+            };
+
+            bool Validate(SpellInfo const* /*spellInfo*/) override
+            {
+                return sSpellMgr->GetSpellInfo(HOLY_SHOCK_DAMAGE)
+                    && sSpellMgr->GetSpellInfo(HOLY_SHOCK_HEALING)
+                    && sSpellMgr->GetSpellInfo(HOLY_SHOCK_ENERGIZE);
+            }
+
+            SpellCastResult CheckCast()
+            {
+                Unit const* const target = GetExplTargetUnit();
+                if (!target)
+                    return SPELL_FAILED_BAD_TARGETS;
+
+                Unit const* const caster = GetCaster();
+                if (!caster->IsFriendlyTo(target))
+                {
+                    if (!caster->IsValidAttackTarget(target))
+                        return SPELL_FAILED_BAD_TARGETS;
+                    if (!caster->isInFront(target))
+                        return SPELL_FAILED_UNIT_NOT_INFRONT;
+                }
+
+                return SPELL_CAST_OK;
+            }
+
+            void HandleDummy(SpellEffIndex /*effIndex*/)
+            {
+                Unit* const caster = GetCaster();
+                Unit* const target = GetHitUnit();
+
+                uint32 const spellId = caster->IsFriendlyTo(target)
+                    ? HOLY_SHOCK_HEALING
+                    : HOLY_SHOCK_DAMAGE;
+
+                caster->CastSpell(target, spellId, true);
+                // Add Holy Power
+                caster->CastSpell(caster, HOLY_SHOCK_ENERGIZE, true);
+            }
+
+            void Register() override
+            {
+                // add dummy effect spell handler to Holy Shock
+                OnCheckCast += SpellCheckCastFn(spell_pal_holy_shock_SpellScript::CheckCast);
+                OnEffectHitTarget += SpellEffectFn(spell_pal_holy_shock_SpellScript::HandleDummy, EFFECT_0, SPELL_EFFECT_DUMMY);
+            }
+        };
+
+        SpellScript* GetSpellScript() const override
+        {
+            return new spell_pal_holy_shock_SpellScript();
         }
-
-        return SPELL_CAST_OK;
-    }
-
-    void HandleDummy(SpellEffIndex /*effIndex*/)
-    {
-        Unit* const caster = GetCaster();
-        Unit* const target = GetHitUnit();
-
-        uint32 const spellId = caster->IsFriendlyTo(target)
-            ? HOLY_SHOCK_HEALING
-            : HOLY_SHOCK_DAMAGE;
-
-        caster->CastSpell(target, spellId, true);
-        // Add Holy Power
-        caster->CastSpell(caster, HOLY_SHOCK_ENERGIZE, true);
-    }
-
-    void Register() override
-    {
-        // add dummy effect spell handler to Holy Shock
-        OnCheckCast += SpellCheckCastFn(spell_pal_holy_shock::CheckCast);
-        OnEffectHitTarget += SpellEffectFn(spell_pal_holy_shock::HandleDummy, EFFECT_0, SPELL_EFFECT_DUMMY);
-    }
 };
 
-class spell_pal_divine_storm : public SpellScript
+class spell_pal_divine_storm : public SpellScriptLoader
 {
-    PrepareSpellScript(spell_pal_divine_storm);
+    public:
+        spell_pal_divine_storm() : SpellScriptLoader("spell_pal_divine_storm") { }
 
-    uint32 healPct;
+        class spell_pal_divine_storm_SpellScript : public SpellScript
+        {
+            PrepareSpellScript(spell_pal_divine_storm_SpellScript);
 
-    bool Validate(SpellInfo const* /*spellInfo*/) override
-    {
-        if (!sSpellMgr->GetSpellInfo(SPELL_DIVINE_STORM_DUMMY))
-            return false;
-        return true;
-    }
+            uint32 healPct;
 
-    bool Load() override
-    {
-        healPct = GetSpellInfo()->Effects[EFFECT_1].CalcValue(GetCaster());
-        return true;
-    }
+            bool Validate(SpellInfo const* /*spellInfo*/) override
+            {
+                if (!sSpellMgr->GetSpellInfo(SPELL_DIVINE_STORM_DUMMY))
+                    return false;
+                return true;
+            }
 
-    void TriggerHeal()
-    {
-        Unit* caster = GetCaster();
-        caster->CastCustomSpell(SPELL_DIVINE_STORM_DUMMY, SPELLVALUE_BASE_POINT0, (GetHitDamage() * healPct) / 100, caster, true);
-    }
+            bool Load() override
+            {
+                healPct = GetSpellInfo()->Effects[EFFECT_1].CalcValue(GetCaster());
+                return true;
+            }
 
-    void Register() override
-    {
-        AfterHit += SpellHitFn(spell_pal_divine_storm::TriggerHeal);
-    }
+            void TriggerHeal()
+            {
+                Unit* caster = GetCaster();
+                caster->CastCustomSpell(SPELL_DIVINE_STORM_DUMMY, SPELLVALUE_BASE_POINT0, (GetHitDamage() * healPct) / 100, caster, true);
+            }
+
+            void Register() override
+            {
+                AfterHit += SpellHitFn(spell_pal_divine_storm_SpellScript::TriggerHeal);
+            }
+        };
+
+        SpellScript* GetSpellScript() const override
+        {
+            return new spell_pal_divine_storm_SpellScript();
+        }
 };
 
-class spell_pal_righteous_defense : public SpellScript
+class spell_pal_righteous_defense : public SpellScriptLoader
 {
-    PrepareSpellScript(spell_pal_righteous_defense);
+    public:
+        spell_pal_righteous_defense() : SpellScriptLoader("spell_pal_righteous_defense") { }
 
-    SpellCastResult CheckCast()
-    {
-        Unit* caster = GetCaster();
-        if (caster->GetTypeId() != TYPEID_PLAYER)
-            return SPELL_FAILED_DONT_REPORT;
-
-        if (Unit* target = GetExplTargetUnit())
+        class spell_pal_righteous_defense_SpellScript : public SpellScript
         {
-            if (!target->IsFriendlyTo(caster) || target->getAttackers().empty())
-                return SPELL_FAILED_BAD_TARGETS;
+            PrepareSpellScript(spell_pal_righteous_defense_SpellScript);
+
+            SpellCastResult CheckCast()
+            {
+                Unit* caster = GetCaster();
+                if (caster->GetTypeId() != TYPEID_PLAYER)
+                    return SPELL_FAILED_DONT_REPORT;
+
+                if (Unit* target = GetExplTargetUnit())
+                {
+                    if (!target->IsFriendlyTo(caster) || target->getAttackers().empty())
+                        return SPELL_FAILED_BAD_TARGETS;
+                }
+                else
+                    return SPELL_FAILED_BAD_TARGETS;
+
+                return SPELL_CAST_OK;
+            }
+
+            void Register() override
+            {
+                OnCheckCast += SpellCheckCastFn(spell_pal_righteous_defense_SpellScript::CheckCast);
+            }
+        };
+
+        SpellScript* GetSpellScript() const override
+        {
+            return new spell_pal_righteous_defense_SpellScript();
         }
-        else
-            return SPELL_FAILED_BAD_TARGETS;
-
-        return SPELL_CAST_OK;
-    }
-
-    void Register() override
-    {
-        OnCheckCast += SpellCheckCastFn(spell_pal_righteous_defense::CheckCast);
-    }
 };
 
 // 35395 - Crusader Strike
@@ -732,58 +894,80 @@ class spell_pal_censure_hotfix : public AuraScript
 };
 
 // 19740 - Blessing of Might, 20217 - Blessing of Knight
-class spell_pal_blessing : public SpellScript
+class spell_pal_blessing : public SpellScriptLoader
 {
-    PrepareSpellScript(spell_pal_blessing);
+    public:
+        spell_pal_blessing() : SpellScriptLoader("spell_pal_blessing") { }
 
-    void HandleOnHit()
-    {
-        auto caster = GetCaster();
-        if (auto target = GetHitUnit())
+        class spell_pal_blessing_SpellScript : public SpellScript
         {
-            if (target->IsInRaidWith(caster))
-            {
-                std::list<Unit*> playerList;
-                caster->GetPartyMembers(playerList);
-                // AddAura required to prevent infinite script calls loop
-                for (auto raidMember : playerList)
-                    caster->AddAura(GetSpellInfo()->Id, raidMember);
-            }
-        }
-    }
+            PrepareSpellScript(spell_pal_blessing_SpellScript);
 
-    void Register() override
-    {
-        OnHit += SpellHitFn(spell_pal_blessing::HandleOnHit);
-    }
+            void HandleOnHit()
+            {
+                auto caster = GetCaster();
+                if (auto target = GetHitUnit())
+                {
+                    if (target->IsInRaidWith(caster))
+                    {
+                        std::list<Unit*> playerList;
+                        caster->GetPartyMembers(playerList);
+                        // AddAura required to prevent infinite script calls loop
+                        for (auto raidMember : playerList)
+                            caster->AddAura(GetSpellInfo()->Id, raidMember);
+                    }
+                }
+            }
+
+            void Register() override
+            {
+                OnHit += SpellHitFn(spell_pal_blessing_SpellScript::HandleOnHit);
+            }
+        };
+
+        SpellScript* GetSpellScript() const override
+        {
+            return new spell_pal_blessing_SpellScript();
+        }
 };
 
 // Guardian of ancient kings
-class spell_pal_guardian : public SpellScript
+class spell_pal_guardian : public SpellScriptLoader
 {
-    PrepareSpellScript(spell_pal_guardian);
+    public:
+        spell_pal_guardian() : SpellScriptLoader("spell_pal_guardian") { }
 
-    void HandleOnHit()
-    {
-        Player* caster = GetCaster()->ToPlayer();
-        if (!caster)
-            return;
-
-        // Choose which guardian to summon based on spec
-        switch (caster->GetTalentSpecialization())
+        class spell_pal_guardian_SpellScript : public SpellScript
         {
-            case SPEC_PALADIN_HOLY:
-                caster->CastSpell(caster, 86674, true);
-                break;
-            default:
-                return;
-        }
-    }
+            PrepareSpellScript(spell_pal_guardian_SpellScript);
 
-    void Register() override
-    {
-        OnHit += SpellHitFn(spell_pal_guardian::HandleOnHit);
-    }
+            void HandleOnHit()
+            {
+                Player* caster = GetCaster()->ToPlayer();
+                if (!caster)
+                    return;
+
+                // Choose which guardian to summon based on spec
+                switch (caster->GetTalentSpecialization())
+                {
+                    case SPEC_PALADIN_HOLY:
+                        caster->CastSpell(caster, 86674, true);
+                        break;
+                    default:
+                        return;
+                }
+            }
+
+            void Register() override
+            {
+                OnHit += SpellHitFn(spell_pal_guardian_SpellScript::HandleOnHit);
+            }
+        };
+
+        SpellScript* GetSpellScript() const override
+        {
+            return new spell_pal_guardian_SpellScript();
+        }
 };
 
 // 24275 - Hammer of Wrath
@@ -1019,11 +1203,11 @@ class spell_pal_divine_purpose : public SpellScript
 
         // Roll now
         if (paladin->HasAura(SPELL_PALADIN_T16_RETRIBUTION_4P_BONUS))
-            if (roll_chance(25))
+            if (roll_chance_i(25))
                 paladin->CastSpell(paladin, SPELL_PALADIN_DIVINE_CRUSADER, true);
 
         if (paladin->HasAura(SPELL_PALADIN_DIVINE_PURPOSE_TALENT))
-            if (roll_chance(25))
+            if (roll_chance_i(25))
                 paladin->CastSpell(paladin, SPELL_PALADIN_DIVINE_PURPOSE, true);
     }
 
@@ -1504,23 +1688,9 @@ class spell_pal_exorcism : public SpellScript
 {
     PrepareSpellScript(spell_pal_exorcism);
 
-    bool Validate(SpellInfo const* /*spellInfo*/) override
-    {
-        return sSpellMgr->GetSpellInfo(SPELL_PALADIN_EXORCISM_ENERGIZE)
-            && sSpellMgr->GetSpellInfo(SPELL_PALADIN_T15_RETRIBUTION_2P_EXORCISM);
-    }
-
     void HandleHit()
     {
-        Unit* caster = GetCaster();
-        Unit* target = GetHitUnit();
-        if (!target)
-            return;
-
-        caster->CastSpell(target, SPELL_PALADIN_EXORCISM_ENERGIZE, true);
-
-        if (caster->HasAura(SPELL_PALADIN_T15_RETRIBUTION_2P_BONUS))
-            caster->CastSpell(target, SPELL_PALADIN_T15_RETRIBUTION_2P_EXORCISM, true);
+        GetCaster()->CastSpell(GetHitUnit(), SPELL_PALADIN_EXORCISM_ENERGIZE, true);
     }
 
     void Register() override
@@ -1893,31 +2063,13 @@ class spell_pal_seal_of_insight : public AuraScript
         float heal = 0.15f * ap + 0.15f * sp;
         if (GetUnitOwner()->HasAura(SPELL_PALADIN_HOLY_INSIGHT))
             heal *= 1.25f;
-
-        Unit* target = GetUnitOwner();
+        SpellValueMod bp = SPELLVALUE_BASE_POINT0;
         if (AuraEffect const* glyph = GetUnitOwner()->GetAuraEffect(SPELL_PALADIN_GLYPH_OF_THE_BATTLE_HEALER, EFFECT_0))
         {
-            // Glyph of the Battle Healer: heal the most wounded party/raid member for 30% instead of self
-            heal *= glyph->GetAmount() / 100.0f;
-            float lowestHpPct = 1.0f;
-            if (Player* paladin = GetUnitOwner()->ToPlayer())
-                if (Group* group = paladin->GetGroup())
-                    for (GroupReference* itr = group->GetFirstMember(); itr; itr = itr->next())
-                    {
-                        Player* member = itr->GetSource();
-                        if (!member || member == paladin || !member->IsAlive() || !member->IsInWorld())
-                            continue;
-                        float hpPct = float(member->GetHealth()) / float(member->GetMaxHealth());
-                        if (hpPct < lowestHpPct)
-                        {
-                            lowestHpPct = hpPct;
-                            target = member;
-                        }
-                    }
-            if (target == GetUnitOwner())
-                return; // no wounded ally; glyph heals "instead of you"
+            ApplyPct(heal, glyph->GetAmount());
+            bp = SPELLVALUE_BASE_POINT1;
         }
-        GetUnitOwner()->CastCustomSpell(eff->GetSpellEffectInfo().TriggerSpell, SPELLVALUE_BASE_POINT0, heal, target, true);
+        GetUnitOwner()->CastCustomSpell(eff->GetSpellEffectInfo().TriggerSpell, bp, heal, GetUnitOwner(), true);
     }
 
     void Register() override
@@ -2124,7 +2276,7 @@ class spell_pal_t15_retribution_4p_bonus : public SpellScript
     void HandleCast()
     {
         if (AuraEffect const* setBonus = GetCaster()->GetAuraEffect(SPELL_PALADIN_T15_RETRIBUTION_4P_BONUS, EFFECT_0))
-            if (roll_chance(setBonus->GetAmount()))
+            if (roll_chance_i(setBonus->GetAmount()))
                 GetCaster()->CastSpell(GetCaster(), SPELL_PALADIN_TEMPLARS_VERDICT_OVERRIDE, true);
     }
 
@@ -2428,21 +2580,6 @@ class spell_pal_hand_of_sacrifice : public AuraScript
 {
     PrepareAuraScript(spell_pal_hand_of_sacrifice);
 
-    int32 remainingAmount;
-
-    bool Load() override
-    {
-        if (Unit* caster = GetCaster())
-        {
-            // MoP: the aura ends when transferred damage would drop the caster below 20% health
-            remainingAmount = caster->GetHealth() - int32(caster->GetMaxHealth() * 0.2f);
-            if (remainingAmount < 0)
-                remainingAmount = 0;
-            return true;
-        }
-        return false;
-    }
-
     void CalculateSplitDamage(AuraEffect const*, float& amount, bool&)
     {
         if (Unit* caster = GetCaster())
@@ -2457,36 +2594,21 @@ class spell_pal_hand_of_sacrifice : public AuraScript
                 amount = 0;
     }
 
-    void HandleSplit(AuraEffect*, DamageInfo& dmgInfo, uint32& splitAmount)
-    {
-        remainingAmount -= int32(splitAmount);
-        if (remainingAmount <= 0)
-            GetTarget()->RemoveAura(SPELL_PALADIN_HAND_OF_SACRIFICE);
-    }
-
     void Register() override
     {
         DoEffectCalcAmount += AuraEffectCalcAmountFn(spell_pal_hand_of_sacrifice::CalculateSplitDamage, EFFECT_0, SPELL_AURA_SPLIT_DAMAGE_PCT);
         DoEffectCalcAmount += AuraEffectCalcAmountFn(spell_pal_hand_of_sacrifice::CalculateDamageReduction, EFFECT_2, SPELL_AURA_MOD_DAMAGE_PERCENT_TAKEN);
-        OnEffectSplit += AuraEffectSplitFn(spell_pal_hand_of_sacrifice::HandleSplit, EFFECT_0);
     }
 };
 
-// 115934 - Glyph of Bladed Judgment (taught by glyph 989)
-// The glyph aura itself is the anchor; the weapon model override is applied
-// server-side based on the equipped weapon.
-class spell_pal_glyph_of_bladed_judgement : public SpellScript
+// 203782 - Custom spell
+class spell_pal_glyph_of_bladed_judgement : public AuraScript
 {
-    PrepareSpellScript(spell_pal_glyph_of_bladed_judgement);
+    PrepareAuraScript(spell_pal_glyph_of_bladed_judgement);
 
-    void HandleCast()
+    void CalculateAmount(AuraEffect const*, float&, bool&)
     {
-        if (!GetCaster()->HasSpell(SPELL_PALADIN_GLYPH_OF_BLADED_JUDGEMENT))
-            return;
-
-        Player* paladin = GetCaster()->ToPlayer();
-        if (!paladin)
-            return;
+        Player* paladin = GetUnitOwner()->ToPlayer();
 
         paladin->RemoveAurasDueToSpell(SPELL_PALADIN_GLYPH_OF_BLADED_JUDGEMENT_SWORD);
         paladin->RemoveAurasDueToSpell(SPELL_PALADIN_GLYPH_OF_BLADED_JUDGEMENT_AXE);
@@ -2502,33 +2624,44 @@ class spell_pal_glyph_of_bladed_judgement : public SpellScript
 
     void Register() override
     {
-        OnCast += SpellCastFn(spell_pal_glyph_of_bladed_judgement::HandleCast);
+        DoEffectCalcAmount += AuraEffectCalcAmountFn(spell_pal_glyph_of_bladed_judgement::CalculateAmount, EFFECT_0, SPELL_AURA_DUMMY);
     }
 };
 
 // Glyph of Corpse Explosion - 125043
-class spell_pal_glyph_of_contemplation : public AuraScript
+class spell_pal_glyph_of_contemplation : public SpellScriptLoader
 {
-    PrepareAuraScript(spell_pal_glyph_of_contemplation);
+    public:
+        spell_pal_glyph_of_contemplation() : SpellScriptLoader("spell_pal_glyph_of_contemplation") { }
 
-    void OnApply(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
-    {
-        if (Player* _player = GetTarget()->ToPlayer())
-            _player->LearnSpell(PALADIN_SPELL_GLYPH_OF_CONTEMPLATION, false);
-    }
+        class spell_pal_glyph_of_contemplation_AuraScript : public AuraScript
+        {
+            PrepareAuraScript(spell_pal_glyph_of_contemplation_AuraScript);
 
-    void OnRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
-    {
-        if (Player* _player = GetTarget()->ToPlayer())
-            if (_player->HasSpell(PALADIN_SPELL_GLYPH_OF_CONTEMPLATION))
-                _player->RemoveSpell(PALADIN_SPELL_GLYPH_OF_CONTEMPLATION, false, false);
-    }
+            void OnApply(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+            {
+                if (Player* _player = GetTarget()->ToPlayer())
+                    _player->LearnSpell(PALADIN_SPELL_GLYPH_OF_CONTEMPLATION, false);
+            }
 
-    void Register() override
-    {
-        OnEffectApply += AuraEffectApplyFn(spell_pal_glyph_of_contemplation::OnApply, EFFECT_0, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL);
-        OnEffectRemove += AuraEffectRemoveFn(spell_pal_glyph_of_contemplation::OnRemove, EFFECT_0, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL);
-    }
+            void OnRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+            {
+                if (Player* _player = GetTarget()->ToPlayer())
+                    if (_player->HasSpell(PALADIN_SPELL_GLYPH_OF_CONTEMPLATION))
+                        _player->RemoveSpell(PALADIN_SPELL_GLYPH_OF_CONTEMPLATION, false, false);
+            }
+
+            void Register() override
+            {
+                OnEffectApply += AuraEffectApplyFn(spell_pal_glyph_of_contemplation_AuraScript::OnApply, EFFECT_0, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL);
+                OnEffectRemove += AuraEffectRemoveFn(spell_pal_glyph_of_contemplation_AuraScript::OnRemove, EFFECT_0, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL);
+            }
+        };
+
+        AuraScript* GetAuraScript() const override
+        {
+            return new spell_pal_glyph_of_contemplation_AuraScript();
+        }
 };
 
 // 85256 / 138165 - Templar's Verdict
@@ -2583,170 +2716,160 @@ class spell_pal_templar_s_verdict : public SpellScript
 };
 
 // 25988 - Eye for an Eye
-class spell_pal_eye_for_an_eye : public AuraScript
+class spell_pal_eye_for_an_eye : public SpellScriptLoader
 {
-    PrepareAuraScript(spell_pal_eye_for_an_eye);
+public:
+    spell_pal_eye_for_an_eye() : SpellScriptLoader("spell_pal_eye_for_an_eye") { }
 
-    bool Validate(SpellInfo const* /*spellInfo*/) override
+    class spell_pal_eye_for_an_eye_AuraScript : public AuraScript
     {
-        return sSpellMgr->GetSpellInfo(SPELL_PALADIN_EYE_FOR_AN_EYE_DAMAGE);
-    }
+        PrepareAuraScript(spell_pal_eye_for_an_eye_AuraScript);
 
-    void HandleEffectProc(AuraEffect const* aurEff, ProcEventInfo& eventInfo)
-    {
-        PreventDefaultAction();
-        int32 damage = CalculatePct(eventInfo.GetDamageInfo()->GetDamage(), aurEff->GetAmount());
-        GetTarget()->CastCustomSpell(SPELL_PALADIN_EYE_FOR_AN_EYE_DAMAGE, SPELLVALUE_BASE_POINT0, damage, eventInfo.GetProcTarget(), true, NULL, aurEff);
-    }
+        bool Validate(SpellInfo const* /*spellInfo*/) override
+        {
+            return sSpellMgr->GetSpellInfo(SPELL_PALADIN_EYE_FOR_AN_EYE_DAMAGE);
+        }
 
-    void Register() override
+        void HandleEffectProc(AuraEffect const* aurEff, ProcEventInfo& eventInfo)
+        {
+            PreventDefaultAction();
+            int32 damage = CalculatePct(eventInfo.GetDamageInfo()->GetDamage(), aurEff->GetAmount());
+            GetTarget()->CastCustomSpell(SPELL_PALADIN_EYE_FOR_AN_EYE_DAMAGE, SPELLVALUE_BASE_POINT0, damage, eventInfo.GetProcTarget(), true, NULL, aurEff);
+        }
+
+        void Register() override
+        {
+            OnEffectProc += AuraEffectProcFn(spell_pal_eye_for_an_eye_AuraScript::HandleEffectProc, EFFECT_0, SPELL_AURA_PROC_TRIGGER_SPELL);
+        }
+    };
+
+    AuraScript* GetAuraScript() const override
     {
-        OnEffectProc += AuraEffectProcFn(spell_pal_eye_for_an_eye::HandleEffectProc, EFFECT_0, SPELL_AURA_PROC_TRIGGER_SPELL);
+        return new spell_pal_eye_for_an_eye_AuraScript();
     }
 };
 
 // 37705 - Healing Feedback
-class spell_pal_healing_feedback : public AuraScript
+class spell_pal_healing_feedback : public SpellScriptLoader
 {
-    PrepareAuraScript(spell_pal_healing_feedback);
+public:
+    spell_pal_healing_feedback() : SpellScriptLoader("spell_pal_healing_feedback") { }
 
-    bool Validate(SpellInfo const* /*spellInfo*/) override
+    class spell_pal_healing_feedback_AuraScript : public AuraScript
     {
-        return sSpellMgr->GetSpellInfo(SPELL_PALADIN_HEALING_TRANCE);
-    }
+        PrepareAuraScript(spell_pal_healing_feedback_AuraScript);
 
-    void HandleProc(AuraEffect const* aurEff, ProcEventInfo& /*eventInfo*/)
+        bool Validate(SpellInfo const* /*spellInfo*/) override
+        {
+            return sSpellMgr->GetSpellInfo(SPELL_PALADIN_HEALING_FOCUS);
+        }
+
+        void HandleProc(AuraEffect const* aurEff, ProcEventInfo& /*eventInfo*/)
+        {
+            PreventDefaultAction();
+            GetTarget()->CastSpell(GetTarget(), SPELL_PALADIN_HEALING_FOCUS, true, NULL, aurEff);
+        }
+
+        void Register() override
+        {
+            OnEffectProc += AuraEffectProcFn(spell_pal_healing_feedback_AuraScript::HandleProc, EFFECT_0, SPELL_AURA_PROC_TRIGGER_SPELL);
+        }
+    };
+
+    AuraScript* GetAuraScript() const override
     {
-        PreventDefaultAction();
-        GetTarget()->CastSpell(GetTarget(), SPELL_PALADIN_HEALING_TRANCE, true, NULL, aurEff);
-    }
-
-    void Register() override
-    {
-        OnEffectProc += AuraEffectProcFn(spell_pal_healing_feedback::HandleProc, EFFECT_0, SPELL_AURA_PROC_TRIGGER_SPELL);
-    }
-};
-
-// 119952 - Arcing Light
-class spell_pal_arcing_light_heal : public spell_smart_heal
-{
-    PrepareSpellScript(spell_pal_arcing_light_heal);
-
-    void FilterTargets(std::list<WorldObject*>& targets)
-    {
-        ApplySmartHeal(targets, 6);
-    }
-
-    void Register() override
-    {
-        OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_pal_arcing_light_heal::FilterTargets, EFFECT_0, TARGET_UNIT_DEST_AREA_ALLY);
-    }
-};
-
-// 82327 - Holy Radiance
-class spell_pal_holy_radiance : public spell_smart_heal
-{
-    PrepareSpellScript(spell_pal_holy_radiance);
-
-    void FilterTargets(std::list<WorldObject*>& targets)
-    {
-        ApplySmartHeal(targets, 6);
-    }
-
-    void Register() override
-    {
-        OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_pal_holy_radiance::FilterTargets, EFFECT_1, TARGET_UNIT_DEST_AREA_ALLY);
+        return new spell_pal_healing_feedback_AuraScript();
     }
 };
 
 void AddSC_paladin_spell_scripts()
 {
-    RegisterSpellScript(spell_pal_glyph_of_devotian_aura);
-    RegisterSpellScript(spell_pal_glyph_of_devotian_trigger_aura);
-    RegisterSpellScript(spell_pal_glyph_of_divine_storm);
-    RegisterSpellScript(spell_pal_hand_of_purity);
-    RegisterSpellScript(spell_pal_glyph_of_avenging_wrath);
-    RegisterSpellScript(spell_pal_shield_of_the_righteous);
-    RegisterSpellScript(spell_pal_tower_of_radiance);
-    RegisterSpellScript(spell_pal_sacred_shield);
-    RegisterSpellScript(spell_pal_sacred_shield_absorb);
-    RegisterSpellScript(spell_pal_emancipate);
-    RegisterSpellScript(spell_pal_blinding_light);
-    RegisterSpellScript(spell_pal_hand_of_protection);
-    RegisterSpellScript(spell_pal_ardent_defender);
-    RegisterSpellScript(spell_pal_blessing_of_faith);
-    RegisterSpellScript(spell_pal_holy_shock);
-    RegisterSpellScript(spell_pal_divine_storm);
-    RegisterSpellScript(spell_pal_righteous_defense);
-    RegisterSpellScript(spell_pal_crusader_strike);
-    RegisterSpellScript(spell_pal_seal_of_truth_hotfix);
-    RegisterSpellScript(spell_pal_censure_hotfix);
-    RegisterSpellScript(spell_pal_blessing);
-    RegisterSpellScript(spell_pal_guardian);
-    RegisterSpellScript(spell_pal_sword_of_light_damage_bonus_holy);
-    RegisterSpellScript(spell_pal_pursuit_of_justice);
-    RegisterSpellScript(spell_pal_judgment);
-    RegisterSpellScript(spell_pal_word_of_glory);
-    RegisterSpellScript(spell_pal_word_of_glory_heal);
-    RegisterSpellScript(spell_pal_harsh_word);
-    RegisterSpellScript(spell_pal_grand_crusader);
-    RegisterSpellScript(spell_pal_divine_purpose);
-    RegisterSpellScript(spell_pal_inquisition);
-    RegisterSpellScript(spell_pal_light_of_dawn);
-    RegisterSpellScript(spell_pal_execution_sentence);
-    RegisterSpellScript(spell_pal_execution_sentence_effect);
-    RegisterSpellScript(spell_pal_lights_hammer);
-    RegisterSpellScript(spell_pal_consecration);
-    RegisterSpellScript(spell_pal_ancient_healer);
-    RegisterSpellScript(spell_pal_daybreak_passive);
-    RegisterSpellScript(spell_pal_daybreak);
-    RegisterSpellScript(spell_pal_daybreak_heal);
-    RegisterSpellScript(spell_pal_eternal_flame);
-    RegisterSpellScript(spell_pal_mastery_hand_of_light);
-    RegisterSpellScript(spell_pal_holy_wrath);
-    RegisterSpellScript(spell_pal_exorcism);
-    RegisterSpellScript(spell_pal_exorcism_glyphed);
-    RegisterSpellScript(spell_pal_glyph_of_inquisition);
-    RegisterSpellScript(spell_pal_lay_on_hands);
-    RegisterSpellScript(spell_pal_glyph_of_hammer_of_the_righteous);
-    RegisterSpellScript(spell_pal_bastion_of_glory);
-    RegisterSpellScript(spell_pal_flash_of_light);
-    RegisterSpellScript(spell_pal_selfless_healer);
-    RegisterSpellScript(spell_pal_selfless_healer_ui);
-    RegisterSpellScript(spell_pal_glyph_of_protector_of_the_innocent);
-    RegisterSpellScript(spell_pal_mastery_illuminated_healing);
-    RegisterSpellScript(spell_pal_divine_shield);
-    RegisterSpellScript(spell_pal_beacon_of_light);
-    RegisterSpellScript(spell_pal_beacon_of_light_remove);
-    RegisterSpellScript(spell_pal_seal_of_insight);
-    RegisterSpellScript(spell_pal_ancient_crusader);
-    RegisterSpellScript(spell_pal_guardian_of_ancient_kings);
-    RegisterCreatureAI(npc_guardian_of_ancient_kings);
-    RegisterSpellScript(spell_pal_pvp_p14_holy);
-    RegisterSpellScript(spell_pal_seal_of_justice);
-    RegisterSpellScript(spell_pal_avenging_wrath);
-    RegisterSpellScript(spell_pal_sanctified_wrath);
-    RegisterSpellScript(spell_pal_glyph_of_double_jeopardy);
-    RegisterSpellScript(spell_pal_glyph_of_double_jeopardy_judgment);
-    RegisterSpellScript(spell_pal_t15_retribution_4p_bonus);
-    RegisterSpellScript(spell_pal_t15_protection_4p_bonus);
-    RegisterSpellScript(spell_pal_t16_protection_2p_bonus);
-    RegisterSpellScript(spell_pal_t16_protection_4p_bonus);
-    RegisterSpellScript(spell_pal_seal_of_righteousness);
-    RegisterSpellScript(spell_pal_holy_prism);
-    RegisterSpellScript(spell_pal_holy_prism_effect);
-    RegisterSpellScript(spell_pal_art_of_war);
-    RegisterSpellScript(spell_pal_glyph_of_mounted_king);
-    RegisterSpellScript(spell_pal_glyph_of_mounted_king_filter);
-    RegisterSpellScript(spell_pal_divine_plea);
-    RegisterSpellScript(spell_pal_glyph_of_blessed_life);
-    RegisterSpellScript(spell_pal_censure_control_fix);
-    RegisterSpellScript(spell_pal_hand_of_sacrifice);
-    RegisterSpellScript(spell_pal_glyph_of_bladed_judgement);
-    RegisterSpellScript(spell_pal_glyph_of_contemplation);
-    RegisterSpellScript(spell_pal_templar_s_verdict);
-    RegisterSpellScript(spell_pal_eye_for_an_eye);
-    RegisterSpellScript(spell_pal_healing_feedback);
-    RegisterSpellScript(spell_pal_arcing_light_heal);
-    RegisterSpellScript(spell_pal_holy_radiance);
+    new spell_pal_glyph_of_devotian_aura();
+    new spell_pal_glyph_of_devotian_trigger_aura();
+    new spell_pal_glyph_of_divine_storm();
+    new spell_pal_hand_of_purity();
+    new spell_pal_glyph_of_avenging_wrath();
+    new spell_script<spell_pal_shield_of_the_righteous>("spell_pal_shield_of_the_righteous");
+    new spell_script<spell_pal_tower_of_radiance>("spell_pal_tower_of_radiance");
+    new spell_pal_sacred_shield();
+    new spell_pal_sacred_shield_absorb();
+    new spell_pal_emancipate();
+    new spell_pal_blinding_light();
+    new spell_pal_hand_of_protection();
+    new spell_pal_ardent_defender();
+    new spell_pal_blessing_of_faith();
+    new spell_pal_holy_shock();
+    new spell_pal_divine_storm();
+    new spell_pal_righteous_defense();
+    new spell_script<spell_pal_crusader_strike>("spell_pal_crusader_strike");
+    new spell_script<spell_pal_seal_of_truth_hotfix>("spell_pal_seal_of_truth_hotfix");
+    new aura_script<spell_pal_censure_hotfix>("spell_pal_censure_hotfix");
+    new spell_pal_avenging_wrath();
+    new spell_pal_glyph_of_double_jeopardy_judgment();
+    new spell_pal_blessing();
+    new spell_pal_guardian();
+    new spell_script<spell_pal_sword_of_light_damage_bonus_holy>("spell_pal_sword_of_light_damage_bonus_holy");
+    new spell_script<spell_pal_pursuit_of_justice>("spell_pal_pursuit_of_justice");
+    new spell_script<spell_pal_judgment>("spell_pal_judgment");
+    new spell_script<spell_pal_word_of_glory>("spell_pal_word_of_glory");
+    new spell_script<spell_pal_word_of_glory_heal>("spell_pal_word_of_glory_heal");
+    new spell_script<spell_pal_harsh_word>("spell_pal_harsh_word");
+    new spell_script<spell_pal_grand_crusader>("spell_pal_grand_crusader");
+    new spell_script<spell_pal_divine_purpose>("spell_pal_divine_purpose");
+    new spell_script<spell_pal_inquisition>("spell_pal_inquisition");
+    new spell_script<spell_pal_light_of_dawn>("spell_pal_light_of_dawn");
+    new spell_script<spell_pal_execution_sentence>("spell_pal_execution_sentence");
+    new aura_script<spell_pal_execution_sentence_effect>("spell_pal_execution_sentence_effect");
+    new aura_script<spell_pal_lights_hammer>("spell_pal_lights_hammer");
+    new aura_script<spell_pal_consecration>("spell_pal_consecration");
+    new aura_script<spell_pal_ancient_healer>("spell_pal_ancient_healer");
+    new aura_script<spell_pal_daybreak_passive>("spell_pal_daybreak_passive");
+    new aura_script<spell_pal_daybreak>("spell_pal_daybreak");
+    new spell_script<spell_pal_daybreak_heal>("spell_pal_daybreak_heal");
+    new spell_script<spell_pal_eternal_flame>("spell_pal_eternal_flame");
+    new aura_script<spell_pal_mastery_hand_of_light>("spell_pal_mastery_hand_of_light");
+    new spell_script<spell_pal_holy_wrath>("spell_pal_holy_wrath");
+    new spell_script<spell_pal_exorcism>("spell_pal_exorcism");
+    new spell_script<spell_pal_exorcism_glyphed>("spell_pal_exorcism_glyphed");
+    new aura_script<spell_pal_glyph_of_inquisition>("spell_pal_glyph_of_inquisition");
+    new spell_script<spell_pal_lay_on_hands>("spell_pal_lay_on_hands");
+    new spell_script<spell_pal_glyph_of_hammer_of_the_righteous>("spell_pal_glyph_of_hammer_of_the_righteous");
+    new aura_script<spell_pal_bastion_of_glory>("spell_pal_bastion_of_glory");
+    new spell_script<spell_pal_flash_of_light>("spell_pal_flash_of_light");
+    new spell_script<spell_pal_selfless_healer>("spell_pal_selfless_healer");
+    new aura_script<spell_pal_selfless_healer_ui>("spell_pal_selfless_healer_ui");
+    new aura_script<spell_pal_glyph_of_protector_of_the_innocent>("spell_pal_glyph_of_protector_of_the_innocent");
+    new aura_script<spell_pal_mastery_illuminated_healing>("spell_pal_mastery_illuminated_healing");
+    new spell_script<spell_pal_divine_shield>("spell_pal_divine_shield");
+    new aura_script<spell_pal_beacon_of_light>("spell_pal_beacon_of_light");
+    new aura_script<spell_pal_beacon_of_light_remove>("spell_pal_beacon_of_light_remove");
+    new aura_script<spell_pal_seal_of_insight>("spell_pal_seal_of_insight");
+    new aura_script<spell_pal_ancient_crusader>("spell_pal_ancient_crusader");
+    new aura_script<spell_pal_guardian_of_ancient_kings>("spell_pal_guardian_of_ancient_kings");
+    new creature_script<npc_guardian_of_ancient_kings>("npc_guardian_of_ancient_kings");
+    new spell_script<spell_pal_pvp_p14_holy>("spell_pal_pvp_p14_holy");
+    new aura_script<spell_pal_seal_of_justice>("spell_pal_seal_of_justice");
+    new aura_script<spell_pal_avenging_wrath>("spell_pal_avenging_wrath");
+    new aura_script<spell_pal_sanctified_wrath>("spell_pal_sanctified_wrath");
+    new aura_script<spell_pal_glyph_of_double_jeopardy>("spell_pal_glyph_of_double_jeopardy");
+    new spell_script<spell_pal_glyph_of_double_jeopardy_judgment>("spell_pal_glyph_of_double_jeopardy_judgment");
+    new spell_script<spell_pal_t15_retribution_4p_bonus>("spell_pal_t15_retribution_4p_bonus");
+    new aura_script<spell_pal_t15_protection_4p_bonus>("spell_pal_t15_protection_4p_bonus");
+    new aura_script<spell_pal_t16_protection_2p_bonus>("spell_pal_t16_protection_2p_bonus");
+    new aura_script<spell_pal_t16_protection_4p_bonus>("spell_pal_t16_protection_4p_bonus");
+    new aura_script<spell_pal_seal_of_righteousness>("spell_pal_seal_of_righteousness");
+    new spell_script<spell_pal_holy_prism>("spell_pal_holy_prism");
+    new spell_script<spell_pal_holy_prism_effect>("spell_pal_holy_prism_effect");
+    new spell_script<spell_pal_art_of_war>("spell_pal_art_of_war");
+    new spell_script<spell_pal_glyph_of_mounted_king>("spell_pal_glyph_of_mounted_king");
+    new spell_script<spell_pal_glyph_of_mounted_king_filter>("spell_pal_glyph_of_mounted_king_filter");
+    new aura_script<spell_pal_divine_plea>("spell_pal_divine_plea");
+    new aura_script<spell_pal_glyph_of_blessed_life>("spell_pal_glyph_of_blessed_life");
+    new aura_script<spell_pal_censure_control_fix>("spell_pal_censure_control_fix");
+    new aura_script<spell_pal_hand_of_sacrifice>("spell_pal_hand_of_sacrifice");
+    new aura_script<spell_pal_glyph_of_bladed_judgement>("spell_pal_glyph_of_bladed_judgement");
+    new spell_pal_glyph_of_contemplation();
+    new spell_script<spell_pal_templar_s_verdict>("spell_pal_templar_s_verdict");
+    new spell_pal_eye_for_an_eye();
+    new spell_pal_healing_feedback();
 }

@@ -16,7 +16,6 @@
 */
 
 #include "ScriptPCH.h"
-#include "GameObjectAI.h"
 #include "blackwing_descent.h"
 #include "MoveSplineInit.h"
 #include "VMapFactory.h"
@@ -448,7 +447,7 @@ class boss_bd_nefarian : public CreatureScript
             void EnterPhaseAir()
             {
                 phase = PHASE_FLIGHT;
-                uint32 timeToForcedLanding = events.GetTimeUntilEvent(EVENT_FORCED_TIMED_LANDING).count();
+                uint32 timeToForcedLanding = events.GetTimeUntilEvent(EVENT_FORCED_TIMED_LANDING);
                 events.Reset();
                 events.SetPhase(PHASE_FLIGHT);
                 events.ScheduleEvent(EVENT_SHADOWFLAME_BARRAGE, 4000,   PHASE_FLIGHT);
@@ -871,7 +870,7 @@ class boss_bd_onyxia : public CreatureScript
                 me->DespawnOrUnsummon(3000);
             }
 
-            void SpellHit(WorldObject* /*caster*/, const SpellInfo* spell) override
+            void SpellHit(Unit* /*caster*/, const SpellInfo* spell) override
             {
                 if (spell->Id == SPELL_ELECTROCUTE)
                     me->ModifyPower(POWER_ALTERNATE_POWER, 20);
@@ -1141,7 +1140,7 @@ class npc_animated_bone_warrior : public CreatureScript
                 DoCast(me, SPELL_EMPOWER);
             }
 
-            void SpellHit(WorldObject* /*caster*/, const SpellInfo* spell) override
+            void SpellHit(Unit* /*caster*/, const SpellInfo* spell) override
             {
                 if (spell->Id == SPELL_SHADOWBLAZE || spell->Id == SPELL_SHADOWFLAME_BREATH)
                 {
@@ -1451,52 +1450,34 @@ class go_orb_of_culmination : public GameObjectScript
     public:
         go_orb_of_culmination() : GameObjectScript("go_orb_of_culmination") { }
 
-    
-
-    
-
-        struct go_orb_of_culminationAI : public GameObjectAI
+        bool OnGossipHello(Player* player, GameObject* go) override
         {
-            go_orb_of_culminationAI(GameObject* go) : GameObjectAI(go) { }
+            if (Creature* nefarius = go->FindNearestCreature(NPC_NEFARIAN_INTRO, 250))
+                if (nefarius->AI()->GetData(0))
+                    player->ADD_GOSSIP_ITEM_DB(11492, 0, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 1);
 
-            bool OnGossipHello(Player* player, bool isUse) override
-            {
+            player->SEND_GOSSIP_MENU(16139, go->GetGUID());
+            return true;
+        }
 
-                        if (Creature* nefarius = me->FindNearestCreature(NPC_NEFARIAN_INTRO, 250))
-                            if (nefarius->AI()->GetData(0))
-                                player->ADD_GOSSIP_ITEM_DB(11492, 0, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 1);
-
-                        player->SEND_GOSSIP_MENU(16139, me->GetGUID());
-                        return true;
-        
-            }
-        
-            bool OnGossipSelect(Player* player, uint32 sender, uint32 action) override
-            {
-
-                        if (action == GOSSIP_ACTION_INFO_DEF + 1)
-                        {
-                            if (Creature* nefarius = me->FindNearestCreature(NPC_NEFARIAN_INTRO, 250))
-                            {
-                                if (nefarius->AI()->GetData(0))
-                                {
-                                    nefarius->AI()->DoAction(ACTION_START_ENCOUNTER);
-                                    if (Creature* stalker = me->FindNearestCreature(NPC_ORB_OF_CULMINATION_STALKER, 50))
-                                        stalker->SetVisible(false);
-                                    me->SetRespawnTime(WEEK);
-                                    player->CLOSE_GOSSIP_MENU();
-                                }
-                            }
-                        }
-
-                        return true;
-        
-            }
-};
-
-        GameObjectAI* GetAI(GameObject* go) const override
+        bool OnGossipSelect(Player* player, GameObject* go, uint32 /*sender*/, uint32 action) override
         {
-            return new go_orb_of_culminationAI(go);
+            if (action == GOSSIP_ACTION_INFO_DEF + 1)
+            {
+                if (Creature* nefarius = go->FindNearestCreature(NPC_NEFARIAN_INTRO, 250))
+                {
+                    if (nefarius->AI()->GetData(0))
+                    {
+                        nefarius->AI()->DoAction(ACTION_START_ENCOUNTER);
+                        if (Creature* stalker = go->FindNearestCreature(NPC_ORB_OF_CULMINATION_STALKER, 50))
+                            stalker->SetVisible(false);
+                        go->SetRespawnTime(WEEK);
+                        player->CLOSE_GOSSIP_MENU();
+                    }
+                }
+            }
+
+            return true;
         }
 };
 
@@ -1533,55 +1514,66 @@ class spell_onyxia_lightning_discharge_triggered : public SpellScriptLoader
         }
 };
 
-class spell_onyxia_lightning_discharge : public SpellScript
+class spell_onyxia_lightning_discharge : public SpellScriptLoader
 {
-    PrepareSpellScript(spell_onyxia_lightning_discharge);
+    public:
+        spell_onyxia_lightning_discharge() : SpellScriptLoader("spell_onyxia_lightning_discharge") { }
 
-    void FilterTargets(std::list<WorldObject*>& targets)
-    {
-        if (!GetCaster())
-            return;
-
-        float angleFrom, angleTo;
-        uint32 visSpell;
-        switch (GetSpellInfo()->Id)
+        class spell_onyxia_lightning_discharge_SpellScript : public SpellScript
         {
-            case SPELL_LIGHTNING_DISCHARGE_F_L: visSpell = SPELL_LIGHTNING_DISCHARGE_F_L_VIS; angleFrom = M_PI/6; angleTo = M_PI/2; break;
-            case SPELL_LIGHTNING_DISCHARGE_B_L: visSpell = SPELL_LIGHTNING_DISCHARGE_B_L_VIS; angleFrom = M_PI/2; angleTo = 5*M_PI/6; break;
-            case SPELL_LIGHTNING_DISCHARGE_F_R: visSpell = SPELL_LIGHTNING_DISCHARGE_F_R_VIS; angleFrom = 2*M_PI-M_PI/2; angleTo = 2*M_PI-M_PI/6; break;
-            case SPELL_LIGHTNING_DISCHARGE_B_R: visSpell = SPELL_LIGHTNING_DISCHARGE_B_R_VIS; angleFrom = 2*M_PI-5*M_PI/6; angleTo = 2*M_PI-M_PI/2; break;
-            default:
-                targets.clear();
-                return;
-        }
+            PrepareSpellScript(spell_onyxia_lightning_discharge_SpellScript);
 
-        targets.remove_if(AngleCheck(GetCaster(), angleFrom, angleTo));
-
-        if (targets.size() < 4)
-            for (uint32 i = 0; i < 4 - targets.size(); ++i)
-                GetCaster()->CastSpell(GetCaster(), visSpell, true);
-    }
-
-    void Register() override
-    {
-        OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_onyxia_lightning_discharge::FilterTargets, EFFECT_0, TARGET_UNIT_SRC_AREA_ENEMY);
-    }
-
-    class AngleCheck
-    {
-        public:
-            AngleCheck(Unit* caster, float from, float to) : _caster(caster), _from(from), _to(to) { }
-
-            bool operator()(WorldObject* unit) const
+            void FilterTargets(std::list<WorldObject*>& targets)
             {
-                float angle = Position::NormalizeOrientation(_caster->GetRelativeAngle(unit));
-                return !(_from < angle && angle <= _to);
+                if (!GetCaster())
+                    return;
+
+                float angleFrom, angleTo;
+                uint32 visSpell;
+                switch (GetSpellInfo()->Id)
+                {
+                    case SPELL_LIGHTNING_DISCHARGE_F_L: visSpell = SPELL_LIGHTNING_DISCHARGE_F_L_VIS; angleFrom = M_PI/6; angleTo = M_PI/2; break;
+                    case SPELL_LIGHTNING_DISCHARGE_B_L: visSpell = SPELL_LIGHTNING_DISCHARGE_B_L_VIS; angleFrom = M_PI/2; angleTo = 5*M_PI/6; break;
+                    case SPELL_LIGHTNING_DISCHARGE_F_R: visSpell = SPELL_LIGHTNING_DISCHARGE_F_R_VIS; angleFrom = 2*M_PI-M_PI/2; angleTo = 2*M_PI-M_PI/6; break;
+                    case SPELL_LIGHTNING_DISCHARGE_B_R: visSpell = SPELL_LIGHTNING_DISCHARGE_B_R_VIS; angleFrom = 2*M_PI-5*M_PI/6; angleTo = 2*M_PI-M_PI/2; break;
+                    default:
+                        targets.clear();
+                        return;
+                }
+
+                targets.remove_if(AngleCheck(GetCaster(), angleFrom, angleTo));
+
+                if (targets.size() < 4)
+                    for (uint32 i = 0; i < 4 - targets.size(); ++i)
+                        GetCaster()->CastSpell(GetCaster(), visSpell, true);
             }
 
-        private:
-            Unit* _caster;
-            float _from, _to;
-    };
+            void Register() override
+            {
+                OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_onyxia_lightning_discharge_SpellScript::FilterTargets, EFFECT_0, TARGET_UNIT_SRC_AREA_ENEMY);
+            }
+
+            class AngleCheck
+            {
+                public:
+                    AngleCheck(Unit* caster, float from, float to) : _caster(caster), _from(from), _to(to) { }
+
+                    bool operator()(WorldObject* unit) const
+                    {
+                        float angle = Position::NormalizeOrientation(_caster->GetRelativeAngle(unit));
+                        return !(_from < angle && angle <= _to);
+                    }
+
+                private:
+                    Unit* _caster;
+                    float _from, _to;
+            };
+        };
+
+        SpellScript* GetSpellScript() const override
+        {
+            return new spell_onyxia_lightning_discharge_SpellScript();
+        }
 };
 
 class spell_onyxia_lightning_discharge_visual : public SpellScriptLoader
@@ -2125,7 +2117,7 @@ void AddSC_boss_bwd_nefarian()
     new npc_dominion_stalker();
     new go_orb_of_culmination();
     new spell_onyxia_lightning_discharge_triggered();
-    RegisterSpellScript(spell_onyxia_lightning_discharge);
+    new spell_onyxia_lightning_discharge();
     new spell_onyxia_lightning_discharge_visual();
     new spell_children_of_deathwing_aura();
     new spell_children_of_deathwing();

@@ -127,17 +127,17 @@ class OPvPCapturePointTF : public OPvPCapturePoint
 
         OPvPCapturePointTF(OutdoorPvP* pvp, OutdoorPvPTF_TowerType type);
 
-        void Update(uint32 diff) override;
+        bool Update(uint32 diff);
 
-        void ChangeState() override;
+        void ChangeState();
 
-        void SendChangePhase() override;
+        void SendChangePhase();
 
-        void FillInitialWorldStates(WorldStateBuilder& builder) override;
+        void FillInitialWorldStates(WorldStateBuilder& builder);
 
         // used when player is activated/inactivated in the area
-        bool HandlePlayerEnter(Player* player) override;
-        void HandlePlayerLeave(Player* player) override;
+        bool HandlePlayerEnter(Player* player);
+        void HandlePlayerLeave(Player* player);
 
         void UpdateTowerState();
 
@@ -152,18 +152,18 @@ class OutdoorPvPTF : public OutdoorPvP
 {
     public:
 
-        OutdoorPvPTF(Map* map);
+        OutdoorPvPTF();
 
-        bool SetupOutdoorPvP() override;
+        bool SetupOutdoorPvP();
 
-        void HandlePlayerEnterZone(Player* player, uint32 zone) override;
-        void HandlePlayerLeaveZone(Player* player, uint32 zone) override;
+        void HandlePlayerEnterZone(Player* player, uint32 zone);
+        void HandlePlayerLeaveZone(Player* player, uint32 zone);
 
-        void Update(uint32 diff) override;
+        bool Update(uint32 diff);
 
-        void FillInitialWorldStates(WorldStateBuilder& builder) override;
+        void FillInitialWorldStates(WorldStateBuilder& builder);
 
-        void SendRemoveWorldStates(Player* player) override;
+        void SendRemoveWorldStates(Player* player);
 
         uint32 GetAllianceTowersControlled() const;
         void SetAllianceTowersControlled(uint32 count);

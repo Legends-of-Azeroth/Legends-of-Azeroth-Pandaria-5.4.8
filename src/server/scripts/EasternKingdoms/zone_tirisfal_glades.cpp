@@ -1,5 +1,5 @@
 /*
-* This file is part of the Legends of Azeroth Pandaria Project. See THANKS file for Copyright information
+* This file is part of the Pandaria 5.4.8 Project. See THANKS file for Copyright information
 *
 * This program is free software; you can redistribute it and/or modify it
 * under the terms of the GNU General Public License as published by the
@@ -339,7 +339,7 @@ struct npc_deathknell_grave_target : public ScriptedAI
         m_phase = TirisfalGlades::GRAVE_TARGET_PHASE_00;
     }
 
-    void SpellHit(WorldObject* caster, SpellInfo const* spell) override
+    void SpellHit(Unit* caster, SpellInfo const* spell) override
     {
         if (spell->Id == TirisfalGlades::SPELL_RAISE_UNDEAD)
         {
@@ -648,7 +648,7 @@ struct npc_mindless_zombie : public ScriptedAI
         _crazed = false;
         me->GetMotionMaster()->MoveRandom(15.f);
 
-        if (!_crazed && roll_chance(20))
+        if (!_crazed && roll_chance_i(20))
         {
             _crazed = true;
             events.ScheduleEvent(TirisfalGlades::MINDLESS_ZOMBIE_ATTACK_EVENT_STEP_01, urand(28, 57) * TimeConstants::IN_MILLISECONDS);
@@ -707,22 +707,25 @@ enum class PlaceDescription : uint8
 
 struct npc_darnell : public ScriptedAI
 {
-    npc_darnell(Creature *c) : ScriptedAI(c) { }
+    npc_darnell(Creature *c) : ScriptedAI(c), m_player(nullptr) { }
 
     void Reset() override
     {
         m_timer = urand(30, 45) * TimeConstants::IN_MILLISECONDS;
         m_phase = TirisfalGlades::DARNELL_PHASE_00;
         m_method = TirisfalGlades::DARNELL_METHOD_00;
-        m_player = nullptr;
-        m_playerGUID = ObjectGuid::Empty;
+        // #825: these were left uninitialised when the owner is not on the quest; MoveInLineOfSight reads m_arrived
+        m_arrived = false;
+        m_counter = TirisfalGlades::COUNTER_0;
+        m_FoundGround = false;
+        m_ItemsFound = false;
 
         if (Unit* npc = me->GetCharmerOrOwner())
         {
             m_player = npc->ToPlayer();
+            m_playerGuid = m_player ? m_player->GetGUID() : ObjectGuid::Empty;
             if (m_player)
             {
-                m_playerGUID = m_player->GetGUID();
                 if (m_player->GetQuestStatus(TirisfalGlades::QUEST_THE_SHADOW_GRAVE) == QuestStatus::QUEST_STATUS_INCOMPLETE)
                 {
                     m_method = TirisfalGlades::DARNELL_METHOD_01;
@@ -743,6 +746,9 @@ struct npc_darnell : public ScriptedAI
 
     void MovementInform(uint32 type, uint32 id) override
     {
+        if (!RefreshPlayer())
+            return;
+
         if (!CheckPlayerValid())
             return;
 
@@ -752,10 +758,11 @@ struct npc_darnell : public ScriptedAI
 
     void MoveInLineOfSight(Unit* who) override
     {
-        if (!m_playerGUID || who->GetGUID() != m_playerGUID)
+        // #825: compare guids before touching any Player; only the summoner matters, and it is re-resolved by guid
+        if (m_playerGuid.IsEmpty() || who->GetGUID() != m_playerGuid)
             return;
-        m_player = who->ToPlayer();
-        if (!m_player)
+
+        if (!RefreshPlayer())
             return;
 
         m_player_pos = who->GetPositionAlternate();
@@ -769,6 +776,9 @@ struct npc_darnell : public ScriptedAI
 
     void UpdateAI(const uint32 diff) override
     {
+        if (!RefreshPlayer())
+            return;
+
         if (!CheckPlayerValid())
             return;
 
@@ -978,8 +988,7 @@ struct npc_darnell : public ScriptedAI
 
     bool CheckPlayerValid()
     {
-        m_player = m_playerGUID ? ObjectAccessor::GetPlayer(*me, m_playerGUID) : nullptr;
-        if (!m_player || !m_player->IsInWorld() ||
+        if (!m_player->IsInWorld() ||
             m_player->isDead() ||
             m_player->GetQuestStatus(TirisfalGlades::QUEST_THE_SHADOW_GRAVE) != QuestStatus::QUEST_STATUS_INCOMPLETE ||
             (m_player->GetAreaId() != TirisfalGlades::AREA_THE_DEATHKNELL_GRAVES && m_player->GetAreaId() != TirisfalGlades::AREA_SHADOW_GRAVE))
@@ -1036,7 +1045,15 @@ private:
     uint32 m_timer;
     uint32 m_phase;
     Player* m_player;
-    ObjectGuid m_playerGUID;
+    ObjectGuid m_playerGuid;
+
+    // #825: the summoning player is looked up by guid at every entry point; the raw pointer outlived the Player at
+    // shutdown (Map::UnloadAll -> RemoveFromMap -> AIRelocationNotifier -> MoveInLineOfSight read a freed Object).
+    bool RefreshPlayer()
+    {
+        m_player = m_playerGuid.IsEmpty() ? nullptr : ObjectAccessor::GetPlayer(*me, m_playerGuid);
+        return m_player != nullptr;
+    }
     bool m_FoundGround;
     bool m_ItemsFound;
 };
@@ -1046,7 +1063,19 @@ class npc_marshal_redpath : public CreatureScript
 public:
     npc_marshal_redpath() : CreatureScript("npc_marshal_redpath") { }
 
+    bool OnGossipSelect(Player* player, Creature* creature, uint32 sender, uint32 action) override
+    {
+        uint32 id = player->PlayerTalkClass->GetGossipMenu().GetMenuId();
 
+        if (player->GetQuestStatus(TirisfalGlades::QUEST_THE_WAKENING) == QUEST_STATUS_INCOMPLETE && id == TirisfalGlades::GOSSIP_MENU_MARSHAL_REDPATH)
+        {
+            player->PlayerTalkClass->SendCloseGossip();
+            CAST_AI(npc_marshal_redpathAI, creature->AI())->StartAnimation(player);
+            return false;
+        }
+
+        return false;
+    }
 
     struct npc_marshal_redpathAI : public ScriptedAI
     {
@@ -1054,16 +1083,14 @@ public:
 
         uint32 m_timer;
         uint32 m_phase;
-        Player* m_player;
-        ObjectGuid m_playerGUID;
+        ObjectGuid m_playerGuid; // #825: guid, not Player* - the player may log out during the 4-15 s scene
 
         void Reset() override
         {
             me->SetFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP | UNIT_NPC_FLAG_QUESTGIVER);
             m_timer = 0;
             m_phase = TirisfalGlades::MARSHAL_REDPATH_PHASE_00;
-            m_player = NULL;
-            m_playerGUID.Clear();
+            m_playerGuid.Clear();
         }
 
         void StartAnimation(Player* player)
@@ -1071,8 +1098,7 @@ public:
             if (!m_phase)
             {
                 me->RemoveFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP | UNIT_NPC_FLAG_QUESTGIVER);
-                m_player = player;
-                m_playerGUID = player->GetGUID();
+                m_playerGuid = player->GetGUID();
                 m_phase = TirisfalGlades::MARSHAL_REDPATH_PHASE_01;
                 m_timer = 100;
             }
@@ -1090,19 +1116,12 @@ public:
 
         void StartVisual()
         {
-            if (m_playerGUID)
-            {
-                m_player = ObjectAccessor::GetPlayer(*me, m_playerGUID);
-                if (!m_player)
-                {
-                    Reset();
-                    return;
-                }
-            }
+            Player* m_player = ObjectAccessor::GetPlayer(*me, m_playerGuid); // null once logged out / left the map
             switch (m_phase)
             {
                 case TirisfalGlades::MARSHAL_REDPATH_PHASE_01:
-                    me->SetFacingToObject(m_player);
+                    if (m_player)
+                        me->SetFacingToObject(m_player);
                     Talk(MARSHAL_REDPATH_TEXT, m_player);
                     m_timer = 4 * IN_MILLISECONDS;
                     m_phase = TirisfalGlades::MARSHAL_REDPATH_PHASE_02;
@@ -1126,23 +1145,7 @@ public:
                     break;
             }
         }
-    
-            bool OnGossipSelect(Player* player, uint32 sender, uint32 action) override
-            {
-
-                    uint32 id = player->PlayerTalkClass->GetGossipMenu().GetMenuId();
-
-                    if (player->GetQuestStatus(TirisfalGlades::QUEST_THE_WAKENING) == QUEST_STATUS_INCOMPLETE && id == TirisfalGlades::GOSSIP_MENU_MARSHAL_REDPATH)
-                    {
-                        player->PlayerTalkClass->SendCloseGossip();
-                        CAST_AI(npc_marshal_redpathAI, me->AI())->StartAnimation(player);
-                        return false;
-                    }
-
-                    return false;
-    
-            }
-};
+    };
 
     CreatureAI* GetAI(Creature* pCreature) const override
     {
@@ -1155,7 +1158,19 @@ class npc_lilian_voss : public CreatureScript
 public:
     npc_lilian_voss() : CreatureScript("npc_lilian_voss") { }
 
+    bool OnGossipSelect(Player* player, Creature* creature, uint32 sender, uint32 action) override
+    {
+        uint32 id = player->PlayerTalkClass->GetGossipMenu().GetMenuId();
 
+        if (player->GetQuestStatus(TirisfalGlades::QUEST_THE_WAKENING) == QUEST_STATUS_INCOMPLETE && id == TirisfalGlades::GOSSIP_MENU_LILIAN_VOSS)
+        {
+            player->PlayerTalkClass->SendCloseGossip();
+            CAST_AI(npc_lilian_vossAI, creature->AI())->StartAnimation(player);
+            return false;
+        }
+
+        return false;
+    }
 
     struct npc_lilian_vossAI : public ScriptedAI
     {
@@ -1163,16 +1178,14 @@ public:
 
         uint32 m_timer;
         uint32 m_phase;
-        Player* m_player;
-        ObjectGuid m_playerGUID;
+        ObjectGuid m_playerGuid; // #825: guid, not Player* - the player may log out during the 4-15 s scene
 
         void Reset() override
         {
             me->SetFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP | UNIT_NPC_FLAG_QUESTGIVER);
             m_timer = 0;
             m_phase = TirisfalGlades::LILIAN_VOSS_PHASE_00;
-            m_player = NULL;
-            m_playerGUID.Clear();
+            m_playerGuid.Clear();
         }
 
         void StartAnimation(Player* player)
@@ -1180,8 +1193,7 @@ public:
             if (!m_phase)
             {
                 me->RemoveFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP | UNIT_NPC_FLAG_QUESTGIVER);
-                m_player = player;
-                m_playerGUID = player->GetGUID();
+                m_playerGuid = player->GetGUID();
                 m_phase = TirisfalGlades::LILIAN_VOSS_PHASE_01;
                 m_timer = 100;
             }
@@ -1199,15 +1211,7 @@ public:
 
         void StartVisual()
         {
-            if (m_playerGUID)
-            {
-                m_player = ObjectAccessor::GetPlayer(*me, m_playerGUID);
-                if (!m_player)
-                {
-                    Reset();
-                    return;
-                }
-            }
+            Player* m_player = ObjectAccessor::GetPlayer(*me, m_playerGuid); // null once logged out / left the map
             switch (m_phase)
             {
                 case TirisfalGlades::LILIAN_VOSS_PHASE_01:
@@ -1216,7 +1220,8 @@ public:
                     m_phase = TirisfalGlades::LILIAN_VOSS_PHASE_02;
                     break;
                 case TirisfalGlades::LILIAN_VOSS_PHASE_02:
-                    me->SetFacingToObject(m_player);
+                    if (m_player)
+                        me->SetFacingToObject(m_player);
                     Talk(LILIAN_VOSS_TEXT);
                     m_timer = 4 * IN_MILLISECONDS;
                     m_phase = TirisfalGlades::LILIAN_VOSS_PHASE_03;
@@ -1240,23 +1245,7 @@ public:
                     break;
             }
         }
-    
-            bool OnGossipSelect(Player* player, uint32 sender, uint32 action) override
-            {
-
-                    uint32 id = player->PlayerTalkClass->GetGossipMenu().GetMenuId();
-
-                    if (player->GetQuestStatus(TirisfalGlades::QUEST_THE_WAKENING) == QUEST_STATUS_INCOMPLETE && id == TirisfalGlades::GOSSIP_MENU_LILIAN_VOSS)
-                    {
-                        player->PlayerTalkClass->SendCloseGossip();
-                        CAST_AI(npc_lilian_vossAI, me->AI())->StartAnimation(player);
-                        return false;
-                    }
-
-                    return false;
-    
-            }
-};
+    };
 
     CreatureAI* GetAI(Creature* pCreature) const override
     {
@@ -1269,7 +1258,19 @@ class npc_valdred_moray : public CreatureScript
 public:
     npc_valdred_moray() : CreatureScript("npc_valdred_moray") { }
 
+    bool OnGossipSelect(Player* player, Creature* creature, uint32 sender, uint32 action) override
+    {
+        uint32 id = player->PlayerTalkClass->GetGossipMenu().GetMenuId();
 
+        if (player->GetQuestStatus(TirisfalGlades::QUEST_THE_WAKENING) == QUEST_STATUS_INCOMPLETE && id == TirisfalGlades::GOSSIP_MENU_VALDRED_MORAY)
+        {
+            player->PlayerTalkClass->SendCloseGossip();
+            CAST_AI(npc_valdred_morayAI, creature->AI())->StartAnimation(player);
+            return false;
+        }
+
+        return false;
+    }
 
     struct npc_valdred_morayAI : public ScriptedAI
     {
@@ -1277,16 +1278,14 @@ public:
 
         uint32 m_timer;
         uint32 m_phase;
-        Player* m_player;
-        ObjectGuid m_playerGUID;
+        ObjectGuid m_playerGuid; // #825: guid, not Player* - the player may log out during the 4-15 s scene
 
         void Reset() override
         {
             me->SetFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP | UNIT_NPC_FLAG_QUESTGIVER);
             m_timer = 0;
             m_phase = TirisfalGlades::VALDRED_MORAY_PHASE_00;
-            m_player = NULL;
-            m_playerGUID.Clear();
+            m_playerGuid.Clear();
         }
 
         void StartAnimation(Player* player)
@@ -1295,8 +1294,7 @@ public:
             {
                 me->RemoveFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP | UNIT_NPC_FLAG_QUESTGIVER);
                 me->SetStandState(UNIT_STAND_STATE_STAND);
-                m_player = player;
-                m_playerGUID = player->GetGUID();
+                m_playerGuid = player->GetGUID();
                 m_phase = TirisfalGlades::VALDRED_MORAY_PHASE_01;
                 m_timer = 100;
             }
@@ -1314,19 +1312,12 @@ public:
 
         void StartVisual()
         {
-            if (m_playerGUID)
-            {
-                m_player = ObjectAccessor::GetPlayer(*me, m_playerGUID);
-                if (!m_player)
-                {
-                    Reset();
-                    return;
-                }
-            }
+            Player* m_player = ObjectAccessor::GetPlayer(*me, m_playerGuid); // null once logged out / left the map
             switch (m_phase)
             {
                 case TirisfalGlades::VALDRED_MORAY_PHASE_01:
-                    me->SetFacingToObject(m_player);
+                    if (m_player)
+                        me->SetFacingToObject(m_player);
                     Talk(VALDRED_MORAY_TEXT, m_player);
                     m_timer = 4 * IN_MILLISECONDS;
                     m_phase = TirisfalGlades::VALDRED_MORAY_PHASE_02;
@@ -1350,23 +1341,7 @@ public:
                     break;
             }
         }
-    
-            bool OnGossipSelect(Player* player, uint32 sender, uint32 action) override
-            {
-
-                    uint32 id = player->PlayerTalkClass->GetGossipMenu().GetMenuId();
-
-                    if (player->GetQuestStatus(TirisfalGlades::QUEST_THE_WAKENING) == QUEST_STATUS_INCOMPLETE && id == TirisfalGlades::GOSSIP_MENU_VALDRED_MORAY)
-                    {
-                        player->PlayerTalkClass->SendCloseGossip();
-                        CAST_AI(npc_valdred_morayAI, me->AI())->StartAnimation(player);
-                        return false;
-                    }
-
-                    return false;
-    
-            }
-};
+    };
 
     CreatureAI* GetAI(Creature* pCreature) const override
     {
@@ -1403,13 +1378,13 @@ struct npc_vile_fin_puddlejumper : public ScriptedAI
         }
     }
 
-    void SpellHit(WorldObject* caster, SpellInfo const* spell) override
+    void SpellHit(Unit* caster, SpellInfo const* spell) override
     {
         if (caster->ToPlayer())
         {
             if (spell->Id == TirisfalGlades::SPELL_MURLOC_LEACH)
             {
-                me->CastSpell(caster->ToUnit(), TirisfalGlades::SPELL_SUMMON_PUDDLEJUMPER, true);
+                me->CastSpell(caster, TirisfalGlades::SPELL_SUMMON_PUDDLEJUMPER, true);
                 me->DespawnOrUnsummon(500);
             }
         }
@@ -1451,13 +1426,13 @@ struct npc_vile_fin_minor_oracle : public ScriptedAI
         }
     }
 
-    void SpellHit(WorldObject* caster, SpellInfo const* spell) override
+    void SpellHit(Unit* caster, SpellInfo const* spell) override
     {
         if (caster->ToPlayer())
         {
             if (spell->Id == TirisfalGlades::SPELL_MURLOC_LEACH)
             {
-                me->CastSpell(caster->ToUnit(), TirisfalGlades::SPELL_SUMMON_ORACLE, true);
+                me->CastSpell(caster, TirisfalGlades::SPELL_SUMMON_ORACLE, true);
                 me->DespawnOrUnsummon(500);
             }
         }

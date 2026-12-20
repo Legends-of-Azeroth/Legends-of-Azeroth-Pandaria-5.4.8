@@ -91,6 +91,7 @@ void AddSC_ticket_commandscript();
 void AddSC_titles_commandscript();
 void AddSC_warden_commandscript();
 void AddSC_wp_commandscript();
+void AddSC_mmaps_commandscript();
 void AddSC_ahbot_commandscript();
 
 // Battlegrounds
@@ -124,6 +125,7 @@ void AddSC_brawlers_guild();
 void AddSC_on_duel();
 void AddSC_transmog();
 void AddSC_world_map_scripts();
+void AddSC_zeppelins();  // #498
 void AddSC_tarecgosa_scripts();
 void AddSC_fangs_of_father_scripts();
 void AddSC_npc_toy();
@@ -227,7 +229,6 @@ void AddSC_the_scarlet_enclave_c1();
 void AddSC_the_scarlet_enclave_c2();
 void AddSC_the_scarlet_enclave_c5();
 void AddSC_boss_brother_korloff();             //Scarlet Monastery
-void AddSC_boss_herod();
 void AddSC_boss_whitemane_and_durand();
 void AddSC_boss_thalnos_the_soulrender();
 void AddSC_boss_headless_horseman();
@@ -336,6 +337,10 @@ void AddSC_blasted_lands();
 void AddSC_burning_steppes();
 void AddSC_duskwood();
 void AddSC_eastern_plaguelands();
+void AddSC_eastern_plaguelands_caravan();
+void AddSC_eastern_plaguelands_chapel();
+void AddSC_eastern_plaguelands_darrowshire();
+void AddSC_eastern_plaguelands_finale();
 void AddSC_eversong_woods();
 void AddSC_ghostlands();
 void AddSC_gilneas();
@@ -345,7 +350,14 @@ void AddSC_isle_of_queldanas();
 void AddSC_loch_modan();
 void AddSC_redridge_mountains();
 void AddSC_silverpine_forest();
+void AddSC_hillsbrad_purgation();
+void AddSC_hillsbrad_sludge_stormpike();
+void AddSC_hillsbrad_brazie();
+void AddSC_hillsbrad_azurelode();
+void AddSC_hillsbrad_durnholde();
+void AddSC_hillsbrad_headland();
 void AddSC_stormwind_city();
+void AddSC_tol_barad();
 void AddSC_stranglethorn_vale();
 void AddSC_swamp_of_sorrows();
 void AddSC_tirisfal_glades();
@@ -825,6 +837,8 @@ void AddSC_event_hallows_end();
 void AddSC_event_midsummer_fire_festival();
 void AddSC_event_pilgrims_bounty();
 void AddSC_event_winter_veil();
+void AddSC_event_darkmoon_ring_toss();
+void AddSC_event_darkmoon_cannon();
 
 // Pandaria
 // Gate of the Setting Sun
@@ -1043,7 +1057,6 @@ void AddSC_boss_sha_of_anger();
 void AddSC_generic_pet_scripts();
 void AddSC_monk_pet_scripts();
 void AddSC_priest_pet_scripts();
-void AddSC_warlock_pet_scripts();
 
 // battlegrounds
 
@@ -1134,6 +1147,7 @@ void AddCommandScripts()
     AddSC_titles_commandscript();
     AddSC_warden_commandscript();
     AddSC_wp_commandscript();
+    AddSC_mmaps_commandscript();
     AddSC_ahbot_commandscript();
 }
 
@@ -1159,6 +1173,7 @@ void AddWorldScripts()
     AddSC_on_duel();
     AddSC_transmog();
     AddSC_world_map_scripts();
+    AddSC_zeppelins();  // #498
     AddSC_tarecgosa_scripts();
     AddSC_fangs_of_father_scripts();
     AddSC_npc_toy();
@@ -1266,7 +1281,6 @@ void AddEasternKingdomsScripts()
     AddSC_the_scarlet_enclave_c2();
     AddSC_the_scarlet_enclave_c5();
     AddSC_boss_brother_korloff();             //Scarlet Monastery
-    AddSC_boss_herod();
     AddSC_boss_whitemane_and_durand();
     AddSC_boss_thalnos_the_soulrender();
     AddSC_boss_headless_horseman();
@@ -1375,6 +1389,10 @@ void AddEasternKingdomsScripts()
     AddSC_burning_steppes();
     AddSC_duskwood();
     AddSC_eastern_plaguelands();
+    AddSC_eastern_plaguelands_caravan();
+    AddSC_eastern_plaguelands_chapel();
+    AddSC_eastern_plaguelands_darrowshire();
+    AddSC_eastern_plaguelands_finale();
     AddSC_eversong_woods();
     AddSC_ghostlands();
     AddSC_gilneas();
@@ -1384,7 +1402,14 @@ void AddEasternKingdomsScripts()
     AddSC_loch_modan();
     AddSC_redridge_mountains();
     AddSC_silverpine_forest();
+    AddSC_hillsbrad_purgation();
+    AddSC_hillsbrad_sludge_stormpike();
+    AddSC_hillsbrad_brazie();
+    AddSC_hillsbrad_azurelode();
+    AddSC_hillsbrad_durnholde();
+    AddSC_hillsbrad_headland();
     AddSC_stormwind_city();
+    AddSC_tol_barad();
     AddSC_stranglethorn_vale();
     AddSC_swamp_of_sorrows();
     AddSC_tirisfal_glades();
@@ -1889,6 +1914,8 @@ void AddEventScripts()
     AddSC_event_midsummer_fire_festival();
     AddSC_event_pilgrims_bounty();
     AddSC_event_winter_veil();
+    AddSC_event_darkmoon_ring_toss();
+    AddSC_event_darkmoon_cannon();
 #endif
 }
 
@@ -2115,7 +2142,8 @@ void AddPetScripts()
     AddSC_generic_pet_scripts();
     AddSC_monk_pet_scripts();
     AddSC_priest_pet_scripts();
-    AddSC_warlock_pet_scripts();
+    // AddSC_warlock_pet_scripts() (Pet/pet_warlock.cpp) is not loaded: its only script is an older npc_wild_imp, and
+    // spell_warlock.cpp registers npc_wild_imp already; a second script with that name stops the server at startup.
 #endif
 }
 
@@ -2153,23 +2181,22 @@ void AddSC_custom_reward();
 void AddSC_boost_profession();
 void AddSC_custom_items();
 void AddSC_solocraft_system();
-#ifdef VALE_PHASE
-void AddSC_npc_vale_chromie();
-#endif
+void AddSC_battle_pay_items();
 
 void AddCustomScripts()
 {
 #ifdef SCRIPTS
     /* This is where custom scripts should be added. */
 //AddSC_npc_teleport();
-//AddSC_wow_token();
+    // #963: commented out in 1bdf4040 (2022-11-26) together with every custom script, because
+    // dfe2399c (2022-10-29) had deleted the Custom/*.cpp files and these calls no longer linked.
+    // wow_token.cpp came back in c55a9421 (2023-02-08) but its call was never re-enabled.
+    AddSC_wow_token();
+    AddSC_battle_pay_items();
 //AddSC_custom_reward();
 //AddSC_boost_profession();
 //AddSC_custom_items();
 	AddSC_solocraft_system();
-#ifdef VALE_PHASE
-	AddSC_npc_vale_chromie();
-#endif
 
 #endif
     AddSC_Anticheat();

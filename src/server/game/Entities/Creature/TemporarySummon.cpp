@@ -17,7 +17,6 @@
 
 #include "Log.h"
 #include "ObjectAccessor.h"
-#include "GameObjectAI.h"
 #include "CreatureAI.h"
 #include "ObjectMgr.h"
 #include "TemporarySummon.h"
@@ -165,14 +164,14 @@ void TempSummon::Update(uint32 diff)
         }
         default:
             UnSummon();
-            TC_LOG_ERROR("entities.unit", "Temporary summoned creature (entry: {}) have unknown type {} of ", GetEntry(), m_type);
+            TC_LOG_ERROR("entities.unit", "Temporary summoned creature (entry: %u) have unknown type %u of ", GetEntry(), m_type);
             break;
     }
 }
 
-bool TempSummon::Create(uint32 guidlow, Map* map, uint32 phaseMask, uint32 entry, uint32 vehId, uint32 team, float x, float y, float z, float ang, CreatureData const* data, bool dynamic)
+bool TempSummon::Create(uint32 guidlow, Map* map, uint32 phaseMask, uint32 entry, uint32 vehId, uint32 team, float x, float y, float z, float ang, CreatureData const* data)
 {
-    if (!Creature::Create(guidlow, map, phaseMask, entry, vehId, team, x, y, z, ang, data, dynamic))
+    if (!Creature::Create(guidlow, map, phaseMask, entry, vehId, team, x, y, z, ang, data))
         return false;
 
 
@@ -298,13 +297,16 @@ void TempSummon::InitStats(uint32 duration)
 
 void TempSummon::InitSummon()
 {
+    // #791: restored. Creature::Create skips LoadCreaturesAddon for summons ("For summons called in InitSummon", Creature.cpp:902)
+    // but 38c1ea61 removed this call, so no summon got its creature_template_addon auras (1,008 summon-only entries; e.g.
+    // Pa'valak's reinforcement stalkers 61483 never got their summoning aura 119781). alexkulya core: TemporarySummon.cpp:308.
+    LoadCreaturesAddon();
+
     Unit* owner = GetSummoner();
     if (owner)
     {
         if (owner->GetTypeId() == TYPEID_UNIT && owner->ToCreature()->IsAIEnabled)
             owner->ToCreature()->AI()->JustSummoned(this);
-        if (GameObject* ownerGO = ObjectAccessor::GetGameObject(*this, GetSummonerGUID()))
-            ownerGO->AI()->JustSummoned(this);
         if (IsAIEnabled)
             AI()->IsSummonedBy(owner);
     }
@@ -336,8 +338,6 @@ void TempSummon::UnSummon(uint32 msTime)
     Unit* owner = GetSummoner();
     if (owner && owner->GetTypeId() == TYPEID_UNIT && owner->ToCreature()->IsAIEnabled)
         owner->ToCreature()->AI()->SummonedCreatureDespawn(this);
-    if (GameObject* ownerGO = ObjectAccessor::GetGameObject(*this, GetSummonerGUID()))
-        ownerGO->AI()->SummonedCreatureDespawn(this);
 
     if (IsAIEnabled)
         AI()->Unsummoned();
@@ -347,7 +347,6 @@ void TempSummon::UnSummon(uint32 msTime)
 
 bool ForcedUnsummonDelayEvent::Execute(uint64 /*e_time*/, uint32 /*p_time*/)
 {
-
     m_owner.UnSummon();
     return true;
 }
@@ -381,7 +380,7 @@ void TempSummon::RemoveFromWorld()
     }
 
     //if (GetOwnerGUID())
-    //    TC_LOG_ERROR("entities.unit", "Unit {} has owner guid when removed from world", GetEntry());
+    //    TC_LOG_ERROR("entities.unit", "Unit %u has owner guid when removed from world", GetEntry());
 
     Creature::RemoveFromWorld();
 }

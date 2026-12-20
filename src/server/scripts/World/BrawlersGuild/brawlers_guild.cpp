@@ -316,7 +316,7 @@ struct brawlers_guild_encounter_typeAI : public ScriptedAI
 
     // In situation when ability cast, that use PreapreChanneledCast was interrupted (stun, fear etc. exclude silence)
     // Without this encounter`ll broken
-    void SpellHit(WorldObject* caster, SpellInfo const* spell) override
+    void SpellHit(Unit* caster, SpellInfo const* spell) override
     {
         switch (me->GetEntry())
         {
@@ -477,7 +477,7 @@ struct brawlers_guild_encounter_typeAI : public ScriptedAI
                 itr->AI()->Talk(TALK_INTR0, player);
 
             // With low chance any of enthusiasts should became angry and attack player
-            if (roll_chance(30))
+            if (roll_chance_i(30))
                 DoCast(me, SPELL_ANGRY_ENTHUSIAST_SELECTOR);
 
             // Reward by first achiev if it`s Bruce
@@ -861,11 +861,75 @@ class npc_brawlers_guild_brawlgar_arena_grunt : public CreatureScript
     public:
         npc_brawlers_guild_brawlgar_arena_grunt() : CreatureScript("npc_brawlers_guild_brawlgar_arena_grunt") { }
 
-    
+        bool OnGossipSelect(Player* player, Creature* creature, uint32 /*sender*/, uint32 action) override
+        {
+            player->PlayerTalkClass->ClearMenus();
 
-    
+            switch (action)
+            {
+                case GOSSIP_ACTION_INFO_DEF + 1:
+                    if (!player->HasAchieved(player->GetTeam() == HORDE ? ACHIEVEMENT_FIRST_RULE_OF_BRAWLERS_GUILD : ACHIEVEMENT_FIRST_RULE_OF_BRAWLERS_GUILD_A, false))
+                    {
+                        creature->AI()->Talk(TALK_DEATH); // need invite
+                        break;
+                    }
 
-        static bool HasAnyChallengeCard(Player* cardHolder)
+                    // Queue player to arena
+                    player->CastSpell(player, SPELL_QUEUED_FOR_BRAWL, true);
+
+                    if (Creature* arenaHolder = player->FindNearestCreature(creature->GetMapId() == 1043 ? NPC_BOSS_BAZZELFLANGE : NPC_BIZMO, 100.0f, true))
+                        arenaHolder->AI()->SetData(TYPE_IN_QUEUE, player->GetGUID().GetCounter());
+                    break;
+                case GOSSIP_ACTION_INFO_DEF + 2:
+                    // Get our Position in queue
+                    if (Creature* arenaHolder = player->FindNearestCreature(creature->GetMapId() == 1043 ? NPC_BOSS_BAZZELFLANGE : NPC_BIZMO, 100.0f, true))
+                    {
+                        uint32 queuePos = (uint32)arenaHolder->AI()->GetGUID(player->GetGUID().GetCounter());
+                        uint32 queueText = queuePos > 9 ? 724016 : queueGossipType.find(queuePos)->second;
+                        player->SEND_GOSSIP_MENU(queueText, creature->GetGUID());
+                        return false;
+
+                    }
+                    break;
+                case GOSSIP_ACTION_INFO_DEF + 3:
+                    // Queue player to arena
+                    player->CastSpell(player, SPELL_QUEUED_FOR_BRAWL, true);
+
+                    if (Creature* arenaHolder = player->FindNearestCreature(creature->GetMapId() == 1043 ? NPC_BOSS_BAZZELFLANGE : NPC_BIZMO, 100.0f, true))
+                    {
+                        arenaHolder->AI()->SetGUID(player->GetGUID(), TYPE_CHALLENGE_CARD);
+                        arenaHolder->AI()->SetData(TYPE_IN_QUEUE, player->GetGUID().GetCounter());
+                    }
+                    break;
+            }
+
+            player->CLOSE_GOSSIP_MENU();
+    
+            return true;
+        }
+
+        bool OnGossipHello(Player* player, Creature* creature) override
+        {
+            // if player in queue - send gossip with queue sequence, if not - queue to arena
+            if (Creature* arenaHolder = player->FindNearestCreature(creature->GetMapId() == 1043 ? NPC_BOSS_BAZZELFLANGE : NPC_BIZMO, 100.0f, true))
+            {
+                if (!arenaHolder->AI()->GetData(player->GetGUID().GetCounter()))
+                {
+                    player->ADD_GOSSIP_ITEM_DB(player->GetDefaultGossipMenuForSource(creature), 0, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 1);
+
+                    // Challenge Cards
+                    if (HasAnyChallengeCard(player))
+                        player->ADD_GOSSIP_ITEM_DB(player->GetDefaultGossipMenuForSource(creature), 2, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 3);
+                }
+                else
+                    player->ADD_GOSSIP_ITEM_DB(player->GetDefaultGossipMenuForSource(creature), 1, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 2);
+            }
+
+            player->SEND_GOSSIP_MENU(player->GetGossipTextId(creature), creature->GetGUID());
+            return true;
+        }
+
+        bool HasAnyChallengeCard(Player* cardHolder)
         {
             for (auto&& itr : invChallengeCardsType)
                 if (cardHolder->HasItemCount(itr.first, 1))
@@ -914,79 +978,7 @@ class npc_brawlers_guild_brawlgar_arena_grunt : public CreatureScript
             {
                 scheduler.Update(diff);
             }
-        
-            bool OnGossipHello(Player* player) override
-            {
-
-                        // if player in queue - send gossip with queue sequence, if not - queue to arena
-                        if (Creature* arenaHolder = player->FindNearestCreature(me->GetMapId() == 1043 ? NPC_BOSS_BAZZELFLANGE : NPC_BIZMO, 100.0f, true))
-                        {
-                            if (!arenaHolder->AI()->GetData(player->GetGUID().GetCounter()))
-                            {
-                                player->ADD_GOSSIP_ITEM_DB(player->GetDefaultGossipMenuForSource(me), 0, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 1);
-
-                                // Challenge Cards
-                                if (HasAnyChallengeCard(player))
-                                    player->ADD_GOSSIP_ITEM_DB(player->GetDefaultGossipMenuForSource(me), 2, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 3);
-                            }
-                            else
-                                player->ADD_GOSSIP_ITEM_DB(player->GetDefaultGossipMenuForSource(me), 1, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 2);
-                        }
-
-                        player->SEND_GOSSIP_MENU(player->GetGossipTextId(me), me->GetGUID());
-                        return true;
-        
-            }
-
-            bool OnGossipSelect(Player* player, uint32 sender, uint32 action) override
-            {
-
-                        player->PlayerTalkClass->ClearMenus();
-
-                        switch (action)
-                        {
-                            case GOSSIP_ACTION_INFO_DEF + 1:
-                                if (!player->HasAchieved(player->GetTeam() == HORDE ? ACHIEVEMENT_FIRST_RULE_OF_BRAWLERS_GUILD : ACHIEVEMENT_FIRST_RULE_OF_BRAWLERS_GUILD_A, false))
-                                {
-                                    me->AI()->Talk(TALK_DEATH); // need invite
-                                    break;
-                                }
-
-                                // Queue player to arena
-                                player->CastSpell(player, SPELL_QUEUED_FOR_BRAWL, true);
-
-                                if (Creature* arenaHolder = player->FindNearestCreature(me->GetMapId() == 1043 ? NPC_BOSS_BAZZELFLANGE : NPC_BIZMO, 100.0f, true))
-                                    arenaHolder->AI()->SetData(TYPE_IN_QUEUE, player->GetGUID().GetCounter());
-                                break;
-                            case GOSSIP_ACTION_INFO_DEF + 2:
-                                // Get our Position in queue
-                                if (Creature* arenaHolder = player->FindNearestCreature(me->GetMapId() == 1043 ? NPC_BOSS_BAZZELFLANGE : NPC_BIZMO, 100.0f, true))
-                                {
-                                    uint32 queuePos = (uint32)arenaHolder->AI()->GetGUID(player->GetGUID().GetCounter());
-                                    uint32 queueText = queuePos > 9 ? 724016 : queueGossipType.find(queuePos)->second;
-                                    player->SEND_GOSSIP_MENU(queueText, me->GetGUID());
-                                    return false;
-
-                                }
-                                break;
-                            case GOSSIP_ACTION_INFO_DEF + 3:
-                                // Queue player to arena
-                                player->CastSpell(player, SPELL_QUEUED_FOR_BRAWL, true);
-
-                                if (Creature* arenaHolder = player->FindNearestCreature(me->GetMapId() == 1043 ? NPC_BOSS_BAZZELFLANGE : NPC_BIZMO, 100.0f, true))
-                                {
-                                    arenaHolder->AI()->SetGUID(player->GetGUID(), TYPE_CHALLENGE_CARD);
-                                    arenaHolder->AI()->SetData(TYPE_IN_QUEUE, player->GetGUID().GetCounter());
-                                }
-                                break;
-                        }
-
-                        player->CLOSE_GOSSIP_MENU();
-    
-                        return false;
-        
-            }
-};
+        };
 
         CreatureAI* GetAI(Creature* creature) const override
         {
@@ -4718,43 +4710,25 @@ class npc_brawlers_guild_card_traider : public CreatureScript
     public:
         npc_brawlers_guild_card_traider() : CreatureScript("npc_brawlers_guild_card_traider") { }
 
-    
-
-    
-
-        struct npc_brawlers_guild_card_traiderAI : public ScriptedAI
+        bool OnGossipHello(Player* player, Creature* creature) override
         {
-            npc_brawlers_guild_card_traiderAI(Creature* creature) : ScriptedAI(creature) { }
+            if (creature->IsQuestGiver())
+                player->PrepareQuestMenu(creature->GetGUID());
 
-            bool OnGossipHello(Player* player) override
-            {
+                player->ADD_GOSSIP_ITEM_DB(player->GetDefaultGossipMenuForSource(creature), 0, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 1);
 
-                        if (me->IsQuestGiver())
-                            player->PrepareQuestMenu(me->GetGUID());
+                player->SEND_GOSSIP_MENU(player->GetGossipTextId(creature), creature->GetGUID());
+            return true;
+        }
 
-                            player->ADD_GOSSIP_ITEM_DB(player->GetDefaultGossipMenuForSource(me), 0, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 1);
-
-                            player->SEND_GOSSIP_MENU(player->GetGossipTextId(me), me->GetGUID());
-                        return true;
-        
-            }
-        
-            bool OnGossipSelect(Player* player, uint32 sender, uint32 action) override
-            {
-
-                        player->PlayerTalkClass->ClearMenus();
-
-                        if (action == GOSSIP_ACTION_INFO_DEF + 1)
-                            player->GetSession()->SendListInventory(me->GetGUID());
-
-                        return false;
-        
-            }
-};
-
-        CreatureAI* GetAI(Creature* creature) const override
+        bool OnGossipSelect(Player* player, Creature* creature, uint32 /*sender*/, uint32 action) override
         {
-            return new npc_brawlers_guild_card_traiderAI(creature);
+            player->PlayerTalkClass->ClearMenus();
+
+            if (action == GOSSIP_ACTION_INFO_DEF + 1)
+                player->GetSession()->SendListInventory(creature->GetGUID());
+
+            return false;
         }
 };
 
