@@ -783,12 +783,10 @@ Battleground* ScriptMgr::CreateBattleground(BattlegroundTypeId /*typeId*/)
     return NULL;
 }
 
-OutdoorPvP* ScriptMgr::CreateOutdoorPvP(OutdoorPvPData const* data)
+OutdoorPvP* ScriptMgr::CreateOutdoorPvP(uint32 scriptId, Map* map)
 {
-    ASSERT(data);
-
-    GET_SCRIPT_RET(OutdoorPvPScript, data->ScriptId, tmpscript, NULL);
-    return tmpscript->GetOutdoorPvP();
+    GET_SCRIPT_RET(OutdoorPvPScript, scriptId, tmpscript, NULL);
+    return tmpscript->GetOutdoorPvP(map);
 }
 
 std::vector<ChatCommand> ScriptMgr::GetChatCommands()

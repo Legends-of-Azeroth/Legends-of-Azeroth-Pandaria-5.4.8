@@ -24,17 +24,18 @@
 #include "ZoneScript.h"
 
 class GameObject;
+class Map;
 
 enum OutdoorPvPTypes
 {
     OUTDOOR_PVP_HP = 1,
-    OUTDOOR_PVP_NA = 2,
-    OUTDOOR_PVP_TF = 3,
-    OUTDOOR_PVP_ZM = 4,
-    OUTDOOR_PVP_SI = 5
-};
+    OUTDOOR_PVP_NA,
+    OUTDOOR_PVP_TF,
+    OUTDOOR_PVP_ZM,
+    OUTDOOR_PVP_SI,
 
-#define MAX_OUTDOORPVP_TYPES 6
+    MAX_OUTDOORPVP_TYPES
+};
 
 enum ObjectiveStates
 {
@@ -91,7 +92,7 @@ class OPvPCapturePoint
 {
     public:
 
-        OPvPCapturePoint(OutdoorPvP* pvp);
+        explicit OPvPCapturePoint(OutdoorPvP* pvp);
 
         virtual ~OPvPCapturePoint() { }
 
@@ -115,7 +116,7 @@ class OPvPCapturePoint
         virtual int32 HandleOpenGo(Player* player, ObjectGuid guid);
 
         // returns true if the state of the objective has changed, in this case, the OutdoorPvP must send a world state ui update.
-        virtual bool Update(uint32 diff);
+        virtual void Update(uint32 diff);
 
         virtual void ChangeState() = 0;
 
@@ -195,7 +196,7 @@ class OutdoorPvP : public ZoneScript
     public:
 
         // ctor
-        OutdoorPvP();
+        explicit OutdoorPvP(Map* map);
 
         // dtor
         virtual ~OutdoorPvP();
@@ -203,7 +204,7 @@ class OutdoorPvP : public ZoneScript
         // deletes all gos/creatures spawned by the pvp
         void DeleteSpawns();
 
-        typedef std::map<uint32/*lowguid*/, OPvPCapturePoint*> OPvPCapturePointMap;
+        typedef std::map<uint32/*lowguid*/, std::unique_ptr<OPvPCapturePoint>> OPvPCapturePointMap;
 
         virtual void FillInitialWorldStates(WorldStateBuilder& /*builder*/) { }
 
@@ -227,7 +228,7 @@ class OutdoorPvP : public ZoneScript
         void SendUpdateWorldState(uint32 field, uint32 value);
 
         // called by OutdoorPvPMgr, updates the objectives and if needed, sends new worldstateui information
-        virtual bool Update(uint32 diff);
+        virtual void Update(uint32 diff);
 
         // handle npc/player kill
         virtual void HandleKill(Player* killer, Unit* killed);
@@ -239,7 +240,9 @@ class OutdoorPvP : public ZoneScript
         // awards rewards for player kill
         virtual void AwardKillBonus(Player* /*player*/) { }
 
-        uint32 GetTypeId() {return m_TypeId;}
+        uint32 GetTypeId() const {return m_TypeId;}
+
+        Map* GetMap() const { return m_map; }
 
         virtual bool HandleDropFlag(Player* player, uint32 spellId);
 
@@ -248,6 +251,8 @@ class OutdoorPvP : public ZoneScript
         virtual bool CanTalkTo(Player* player, Creature* c, GossipMenuItems const& gso);
 
         void TeamApplyBuff(TeamId team, uint32 spellId, uint32 spellId2 = 0);
+
+        void SendDefenseMessage(uint32 zoneId, uint32 id);
 
     protected:
 
@@ -260,6 +265,8 @@ class OutdoorPvP : public ZoneScript
 
         bool m_sendUpdate;
 
+        Map* m_map;
+
         // world state stuff
         virtual void SendRemoveWorldStates(Player* /*player*/) { }
 
@@ -270,17 +277,17 @@ class OutdoorPvP : public ZoneScript
 
         virtual void HandlePlayerResurrects(Player* player, uint32 zone);
 
-        void AddCapturePoint(OPvPCapturePoint* cp)
+        void AddCapturePoint(std::unique_ptr<OPvPCapturePoint> cp)
         {
-            m_capturePoints[cp->m_capturePointGUID] = cp;
+            m_capturePoints[cp->m_capturePointGUID] = std::move(cp);
         }
 
-        OPvPCapturePoint * GetCapturePoint(uint32 lowguid) const
+        OPvPCapturePoint* GetCapturePoint(uint32 lowguid) const
         {
             OutdoorPvP::OPvPCapturePointMap::const_iterator itr = m_capturePoints.find(lowguid);
             if (itr != m_capturePoints.end())
-                return itr->second;
-            return NULL;
+                return itr->second.get();
+            return nullptr;
         }
 
         void RegisterZone(uint32 zoneid);
