@@ -20,6 +20,7 @@
 
 // Includes list
 void AddSC_mod_exemple();
+void AddSC_mod_ollama_chat();
 void AddSC_mod_playerbots();
 
 
@@ -30,6 +31,7 @@ void AddModulesScripts()
 {
     // Modules
         AddSC_mod_exemple();
+    AddSC_mod_ollama_chat();
     AddSC_mod_playerbots();
 
 }
