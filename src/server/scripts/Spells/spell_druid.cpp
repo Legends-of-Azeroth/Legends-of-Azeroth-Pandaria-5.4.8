@@ -4640,7 +4640,7 @@ class spell_dru_rake : public AuraScript
 
     void Register() override
     {
-        DoEffectCalcAmount += AuraEffectCalcAmountFn(spell_dru_rake::CalculateAmount, EFFECT_0, SPELL_AURA_PERIODIC_DAMAGE);
+        DoEffectCalcAmount += AuraEffectCalcAmountFn(spell_dru_rake::CalculateAmount, EFFECT_1, SPELL_AURA_PERIODIC_DAMAGE);
     }
 };
 

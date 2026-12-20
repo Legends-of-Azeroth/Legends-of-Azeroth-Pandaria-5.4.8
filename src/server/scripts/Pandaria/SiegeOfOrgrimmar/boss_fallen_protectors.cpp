@@ -3088,7 +3088,7 @@ class spell_fallen_protectors_shared_torment : public SpellScript
 
     void Register() override
     {
-        OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_fallen_protectors_shared_torment::SelectTargets, EFFECT_0, TARGET_UNIT_SRC_AREA_ENTRY);
+        OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_fallen_protectors_shared_torment::SelectTargets, EFFECT_1, TARGET_UNIT_SRC_AREA_ENTRY);
     }
 };
 
@@ -3328,7 +3328,7 @@ void AddSC_fallen_protectors()
     new spell_script<spell_bond_of_the_golden_lotus>("spell_bond_of_the_golden_lotus");
     new spell_script<spell_noxious_poison_missle>("spell_noxious_poison_missle");
     new aura_script<spell_he_instance_poison>("spell_he_instance_poison");
-    new spell_script<spell_fallen_protectors_shared_torment>("spell_fallen_protectors_shared_torment");
+    RegisterSpellScript(spell_fallen_protectors_shared_torment);
     new aura_script<spell_fallen_protectors_debilitation>("spell_fallen_protectors_debilitation");
     new aura_script<spell_he_fixate>("spell_he_fixate");
     new spell_script<spell_rook_corruptiong_chain_eff>("spell_rook_corruptiong_chain_eff");

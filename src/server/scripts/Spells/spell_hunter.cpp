@@ -2893,8 +2893,23 @@ class spell_hunt_deterrence : public AuraScript
 
     void Register() override
     {
-        DoEffectCalcAmount += AuraEffectCalcAmountFn(spell_hunt_deterrence::CalculateAmount, EFFECT_ALL, SPELL_AURA_MOD_ATTACKER_MELEE_HIT_CHANCE);
-        DoEffectCalcAmount += AuraEffectCalcAmountFn(spell_hunt_deterrence::CalculateAmount, EFFECT_ALL, SPELL_AURA_MOD_ATTACKER_RANGED_HIT_CHANCE);
+        DoEffectCalcAmount += AuraEffectCalcAmountFn(spell_hunt_deterrence::CalculateAmount, EFFECT_1, SPELL_AURA_MOD_ATTACKER_RANGED_HIT_CHANCE);
+    }
+};
+
+// 110617 - Druid Deterrence (melee hit chance)
+class spell_dru_deterrence : public AuraScript
+{
+    PrepareAuraScript(spell_dru_deterrence);
+
+    void CalculateAmount(AuraEffect const*, float& amount, bool&)
+    {
+        amount *= 2;
+    }
+
+    void Register() override
+    {
+        DoEffectCalcAmount += AuraEffectCalcAmountFn(spell_dru_deterrence::CalculateAmount, EFFECT_0, SPELL_AURA_MOD_ATTACKER_MELEE_HIT_CHANCE);
     }
 };
 
@@ -3311,6 +3326,7 @@ void AddSC_hunter_spell_scripts()
     RegisterSpellScript(spell_hunt_mastery_roar_target_fix);
     RegisterSpellScript(spell_hunt_glyph_of_distracting_shot_taunt);
     RegisterSpellScript(spell_hunt_deterrence);
+    RegisterSpellScript(spell_dru_deterrence);
     RegisterSpellScript(spell_hunt_glyph_of_deterrence);
     RegisterCreatureAI(npc_pet_hunter_snake);
     RegisterCreatureAI(npc_hunter_thunderhawk);
