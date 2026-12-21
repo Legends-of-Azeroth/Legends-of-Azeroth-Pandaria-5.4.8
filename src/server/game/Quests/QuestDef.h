@@ -357,6 +357,7 @@ class Quest
         int32  GetPrevQuestId() const { return _prevQuestID; }
         uint32 GetNextQuestId() const { return _nextQuestID; }
         int32  GetExclusiveGroup() const { return _exclusiveGroup; }
+        int32  GetBreadcrumbForQuestId() const { return _breadcrumbForQuestId; }
         uint32 GetNextQuestInChain() const { return _nextQuestInChain; }
         int32  GetRewArenaPoints() const {return _rewardArenaPoints; }
         uint32 GetXPDifficulty() const { return _rewardXPDifficulty; }
@@ -440,6 +441,7 @@ class Quest
         uint32 GetRewCurrencyCount() const { return _rewCurrencyCount; }
 
         std::vector<uint32> DependentPreviousQuests;
+        std::vector<uint32> DependentBreadcrumbQuests;
 
     private:
         uint32 _rewChoiceItemsCount;
@@ -507,6 +509,7 @@ class Quest
         int32 _prevQuestID = 0;
         uint32 _nextQuestID = 0;
         int32 _exclusiveGroup = 0;
+        int32 _breadcrumbForQuestId = 0;
         uint32 _rewardMailTemplateId = 0;
         uint32 _rewardMailDelay = 0;
         uint32 _requiredSkillId = 0;
