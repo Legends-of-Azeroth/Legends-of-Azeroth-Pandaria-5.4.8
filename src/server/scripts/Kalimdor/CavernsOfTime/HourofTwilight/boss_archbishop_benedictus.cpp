@@ -1,5 +1,5 @@
 /*
-* This file is part of the Pandaria 5.4.8 Project. See THANKS file for Copyright information
+* This file is part of the Legends of Azeroth Pandaria Project. See THANKS file for Copyright information
 *
 * This program is free software; you can redistribute it and/or modify it
 * under the terms of the GNU General Public License as published by the
@@ -636,37 +636,25 @@ class spell_archbishop_benedictus_righteous_snear_aoe : public SpellScriptLoader
 };
 
 // light wall cosmetic 102629
-class spell_light_wall_cosmetic : public SpellScriptLoader
+class spell_light_wall_cosmetic : public SpellScript
 {
-    public:
-        spell_light_wall_cosmetic() : SpellScriptLoader("spell_light_wall_cosmetic") { }
+    PrepareSpellScript(spell_light_wall_cosmetic);
 
-        class spell_light_wall_cosmetic_SpellScript : public SpellScript
+    void FilterTargets(std::list<WorldObject*>& targets)
+    {
+        targets.remove_if ([](WorldObject* target) -> bool
         {
-            PrepareSpellScript(spell_light_wall_cosmetic_SpellScript);
+            if (Creature* creature = target->ToCreature())
+                return creature->GetEntry() != NPC_LIGHT_WALL_STALKER;
 
+            return true;
+        });
+    }
 
-            void FilterTargets(std::list<WorldObject*>& targets)
-            {
-                targets.remove_if ([](WorldObject* target) -> bool
-                {
-                    if (Creature* creature = target->ToCreature())
-                        return creature->GetEntry() != NPC_LIGHT_WALL_STALKER;
-
-                    return true;
-                });
-            }
-
-            void Register() override
-            {
-                OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_light_wall_cosmetic_SpellScript::FilterTargets, EFFECT_0, TARGET_DEST_NEARBY_ENTRY);
-            }
-        };
-
-        SpellScript* GetSpellScript() const override
-        {
-            return new spell_light_wall_cosmetic_SpellScript();
-        }
+    void Register() override
+    {
+        OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_light_wall_cosmetic::FilterTargets, EFFECT_0, TARGET_UNIT_NEARBY_ENTRY);
+    }
 };
 
 void AddSC_boss_archbishop_benedictus()
@@ -675,5 +663,5 @@ void AddSC_boss_archbishop_benedictus()
     new npc_archbishop_benedictus_purifying_light();
     new npc_twilight_light_wave();
     new spell_archbishop_benedictus_righteous_snear_aoe();
-    new spell_light_wall_cosmetic();
+    RegisterSpellScript(spell_light_wall_cosmetic);
 }

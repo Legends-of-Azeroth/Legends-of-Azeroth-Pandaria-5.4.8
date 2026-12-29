@@ -2812,7 +2812,7 @@ void WorldObject::SetZoneScript()
             if (Battlefield* bf = sBattlefieldMgr->GetBattlefieldToZoneId(GetZoneId()))
                 m_zoneScript = bf;
             else
-                m_zoneScript = sOutdoorPvPMgr->GetZoneScript(GetZoneId());
+                m_zoneScript = sOutdoorPvPMgr->GetOutdoorPvPToZoneId(GetMap(), GetZoneId());
         }
     }
 }
@@ -3626,6 +3626,13 @@ void WorldObject::UpdateAreaAndZonePhase()
     // only update visibilty once, to prevent objects appearing for a moment while adding in multiple phases
     if (updateNeeded && IsInWorld())
         UpdateObjectVisibility();
+
+#ifdef VALE_PHASE
+    // Keep phase-dependent Vale of Eternal Blossoms music in sync with the
+    // active phase (original vs. 5.4 destroyed).
+    if (GetTypeId() == TYPEID_PLAYER && IsInWorld())
+        ToPlayer()->UpdateValeMusic();
+#endif
 }
 
 bool WorldObject::HasPhaseList(uint32 phase)

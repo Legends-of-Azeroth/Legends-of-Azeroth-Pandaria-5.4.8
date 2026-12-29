@@ -2125,44 +2125,33 @@ class spell_icc_sprit_alarm : public SpellScriptLoader
         }
     };
 
-class spell_icc_geist_alarm : public SpellScriptLoader
+class spell_icc_geist_alarm : public SpellScript
 {
-    public:
-        spell_icc_geist_alarm() : SpellScriptLoader("spell_icc_geist_alarm") { }
+    PrepareSpellScript(spell_icc_geist_alarm);
 
-        class spell_icc_geist_alarm_SpellScript : public SpellScript
+    void HandleEvent(SpellEffIndex effIndex)
+    {
+        Unit* caster = GetCaster();
+        if (!caster)
+            return;
+
+        PreventHitDefaultEffect(effIndex);
+
+        Position pos = { 4356.851563f, 3002.722412f, 360.514130f, M_PI / 2 };
+        for (uint32 i = 0; i < 10; ++i)
         {
-            PrepareSpellScript(spell_icc_geist_alarm_SpellScript);
-
-            void HandleEvent(SpellEffIndex effIndex)
-            {
-                Unit* caster = GetCaster();
-                if (!caster)
-                    return;
-
-                PreventHitDefaultEffect(effIndex);
-
-                Position pos = { 4356.851563f, 3002.722412f, 360.514130f, M_PI / 2 };
-                for (uint32 i = 0; i < 10; ++i)
-                {
-                    Position sumPos = pos.GetPosition();
-                    sumPos.RelocateOffset(frand(0, M_PI * 2), frand(0, 10.0f));
-                    if (Creature* summon = caster->SummonCreature(NPC_VENGEFUL_FLESHREAPER, sumPos, TEMPSUMMON_DEAD_DESPAWN))
-                        summon->AI()->DoAction(i);
-                }
-            }
-
-            void Register() override
-            {
-                OnEffectHit += SpellEffectFn(spell_icc_geist_alarm_SpellScript::HandleEvent, EFFECT_1, SPELL_EFFECT_APPLY_AURA);
-            }
-        };
-
-        SpellScript* GetSpellScript() const override
-        {
-            return new spell_icc_geist_alarm_SpellScript();
+            Position sumPos = pos.GetPosition();
+            sumPos.RelocateOffset(frand(0, M_PI * 2), frand(0, 10.0f));
+            if (Creature* summon = caster->SummonCreature(NPC_VENGEFUL_FLESHREAPER, sumPos, TEMPSUMMON_DEAD_DESPAWN))
+                summon->AI()->DoAction(i);
         }
-    };
+    }
+
+    void Register() override
+    {
+        OnEffectHit += SpellEffectFn(spell_icc_geist_alarm::HandleEvent, EFFECT_1, SPELL_EFFECT_SEND_EVENT);
+    }
+};
 
 class go_icc_trap : public GameObjectScript
 {
@@ -3771,7 +3760,7 @@ void AddSC_icecrown_citadel()
     new npc_arthas_teleport_visual();
     new spell_icc_stoneform();
     new spell_icc_sprit_alarm();
-    new spell_icc_geist_alarm();
+    RegisterSpellScript(spell_icc_geist_alarm);
     new go_icc_trap();
     new spell_icc_harvest_blight_specimen();
     new spell_trigger_spell_from_caster("spell_svalna_caress_of_death", SPELL_IMPALING_SPEAR_KILL);

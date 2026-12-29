@@ -15,6 +15,7 @@
 * with this program. If not, see <http://www.gnu.org/licenses/>.
 */
 
+#include "BattlegroundMgr.h"
 #include "CellImpl.h"
 #include "Config.h"
 #include "Corpse.h"
@@ -31,7 +32,9 @@
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "Opcodes.h"
+#include "OutdoorPvPMgr.h"
 #include "Player.h"
+#include "ScriptMgr.h"
 #include "Transport.h"
 #include "World.h"
 #include "WorldPacket.h"
@@ -430,12 +433,19 @@ bool MapManager::IsValidMAP(uint32 mapid, bool startUp)
 
 void MapManager::UnloadAll()
 {
-    for (MapMapType::iterator iter = i_maps.begin(); iter != i_maps.end();)
+    // first unload maps and clean up per-map subsystems
+    for (MapMapType::iterator iter = i_maps.begin(); iter != i_maps.end(); ++iter)
     {
         iter->second->UnloadAll();
-        delete iter->second;
-        i_maps.erase(iter++);
+        sOutdoorPvPMgr->DestroyOutdoorPvPForMap(iter->second);
+        sBattlegroundMgr->DestroyBattlefieldsForMap(iter->second);
+        sScriptMgr->OnDestroyMap(iter->second);
     }
+
+    // then delete them
+    for (MapMapType::iterator iter = i_maps.begin(); iter != i_maps.end(); ++iter)
+        delete iter->second;
+    i_maps.clear();
 
     if (m_updater.activated())
         m_updater.deactivate();

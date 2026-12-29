@@ -21,33 +21,43 @@
 #define OUTDOORPVP_OBJECTIVE_UPDATE_INTERVAL 1000
 
 #include "OutdoorPvP.h"
+#include "Hash.h"
+#include "ScriptMgr.h"
 
+#include <array>
+#include <memory>
+#include <unordered_map>
+#include <vector>
+
+class Map;
 class Player;
 class GameObject;
 class Creature;
-class ZoneScript;
 struct GossipMenuItems;
-
-struct OutdoorPvPData
-{
-    OutdoorPvPTypes TypeId;
-    uint32 ScriptId;
-};
+enum LocaleConstant : uint8;
 
 // class to handle player enter / leave / areatrigger / GO use events
 class OutdoorPvPMgr
 {
     private:
         OutdoorPvPMgr();
-        ~OutdoorPvPMgr() { };
+        ~OutdoorPvPMgr() = default;
 
     public:
+        OutdoorPvPMgr(OutdoorPvPMgr const&) = delete;
+        OutdoorPvPMgr(OutdoorPvPMgr&&) = delete;
+
+        OutdoorPvPMgr& operator= (OutdoorPvPMgr const&) = delete;
+        OutdoorPvPMgr& operator= (OutdoorPvPMgr&&) = delete;
+
         static OutdoorPvPMgr* instance();
         // create outdoor pvp events
         void InitOutdoorPvP();
+        void CreateOutdoorPvPForMap(Map* map);
 
         // cleanup
         void Die();
+        void DestroyOutdoorPvPForMap(Map* map);
 
         // called when a player enters an outdoor pvp area
         void HandlePlayerEnterZone(Player* player, uint32 areaflag);
@@ -59,15 +69,13 @@ class OutdoorPvPMgr
         void HandlePlayerResurrects(Player* player, uint32 areaflag);
 
         // return assigned outdoor pvp
-        OutdoorPvP* GetOutdoorPvPToZoneId(uint32 zoneid);
+        OutdoorPvP* GetOutdoorPvPToZoneId(Map* map, uint32 zoneid);
 
         // handle custom (non-exist in dbc) spell if registered
         bool HandleCustomSpell(Player* player, uint32 spellId, GameObject* go);
 
         // handle custom go if registered
         bool HandleOpenGo(Player* player, ObjectGuid guid);
-
-        ZoneScript* GetZoneScript(uint32 zoneId);
 
         void AddZone(uint32 zoneid, OutdoorPvP* handle);
 
@@ -79,21 +87,23 @@ class OutdoorPvPMgr
 
         void HandleDropFlag(Player* player, uint32 spellId);
 
+        std::string GetDefenseMessage(uint32 zoneId, uint32 id, LocaleConstant locale) const;
+
     private:
-        typedef std::vector<OutdoorPvP*> OutdoorPvPSet;
-        typedef std::map<uint32 /* zoneid */, OutdoorPvP*> OutdoorPvPMap;
-        typedef std::map<OutdoorPvPTypes, OutdoorPvPData*> OutdoorPvPDataMap;
+        typedef std::unordered_map<std::pair<Map*, uint32 /*zoneid*/>, OutdoorPvP*> OutdoorPvPMap;
+        typedef std::array<uint32, MAX_OUTDOORPVP_TYPES> OutdoorPvPScriptIds;
 
         // contains all initiated outdoor pvp events
         // used when initing / cleaning up
-        OutdoorPvPSet  m_OutdoorPvPSet;
+        std::unordered_map<Map*, std::vector<std::unique_ptr<OutdoorPvP>>> m_OutdoorPvPByMap;
 
         // maps the zone ids to an outdoor pvp event
         // used in player event handling
-        OutdoorPvPMap   m_OutdoorPvPMap;
+        OutdoorPvPMap m_OutdoorPvPMap;
 
         // Holds the outdoor PvP templates
-        OutdoorPvPDataMap m_OutdoorPvPDatas;
+        OutdoorPvPScriptIds m_OutdoorMapIds = { 0, 530, 530, 530, 530, 1 };
+        OutdoorPvPScriptIds m_OutdoorPvPDatas = {};
 
         // update interval
         uint32 m_UpdateTimer;

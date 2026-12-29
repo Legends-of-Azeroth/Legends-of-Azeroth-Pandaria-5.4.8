@@ -23,6 +23,9 @@
 #include "Vehicle.h"
 #include "CombatAI.h"
 #include "Random.h"
+#include "SpellScript.h"
+#include "SpellAuraEffects.h"
+#include "Player.h"
 
 enum ZoneKunLaiSummitSpellData
 {
@@ -2630,6 +2633,201 @@ struct npc_broketooth_leaper : public hozen_grind_baseAI
     }
 };
 
+namespace DailyRepairs
+{
+    bool IsQuarry(uint32 entry)
+    {
+        return entry == 67436 || entry == 67438 || entry == 67439 || entry == 67498 || entry == 67508;
+    }
+
+    uint32 QuarryItem(uint32 entry)
+    {
+        if (entry == 67436) return 91834;
+        if (entry == 67438 || entry == 67498) return 91835;
+        return 91836;
+    }
+
+    bool Active(Player* player, uint32 quest)
+    {
+        return player && player->IsAlive() && player->GetQuestStatus(quest) == QUEST_STATUS_INCOMPLETE;
+    }
+}
+
+struct npc_daily_repair_targetAI : public ScriptedAI
+{
+    npc_daily_repair_targetAI(Creature* creature) : ScriptedAI(creature) { }
+    ObjectGuid captor;
+    uint32 releaseTimer = 0;
+
+    void Reset() override
+    {
+        captor = ObjectGuid::Empty;
+        releaseTimer = 0;
+        if (DailyRepairs::IsQuarry(me->GetEntry()))
+        {
+            me->SetFaction(14);
+            me->RemoveFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP | UNIT_NPC_FLAG_QUESTGIVER);
+            me->SetStandState(UNIT_STAND_STATE_STAND);
+            me->SetReactState(REACT_AGGRESSIVE);
+        }
+    }
+
+    ObjectGuid GetGUID(int32 = 0) const override { return captor; }
+
+    void DamageTaken(Unit* attacker, uint32& damage) override
+    {
+        if (!DailyRepairs::IsQuarry(me->GetEntry())) return;
+        if (captor) { damage = 0; return; }
+        Player* player = attacker ? attacker->GetCharmerOrOwnerPlayerOrPlayerItself() : nullptr;
+        if (!player || !me->HealthBelowPctDamaged(20, damage)) return;
+        damage = 0;
+        captor = player->GetGUID();
+        releaseTimer = 120000;
+        me->SetHealth(std::max(1u, me->CountPctFromMaxHealth(20)));
+        me->CombatStop(true);
+        me->GetThreatManager().RemoveMeFromThreatLists();
+        me->GetThreatManager().ClearAllThreat();
+        me->SetFaction(35);
+        me->SetReactState(REACT_PASSIVE);
+        me->SetStandState(UNIT_STAND_STATE_SIT);
+        me->SetFlag(UNIT_FIELD_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP | UNIT_NPC_FLAG_QUESTGIVER);
+    }
+
+    void SpellHit(WorldObject* caster, SpellInfo const* spell) override
+    {
+        Player* player = caster ? caster->ToPlayer() : nullptr;
+        if (!player || !player->IsAlive() || !me->IsAlive()) return;
+        if (me->GetEntry() == 33308 && spell->Id == 62990 && DailyRepairs::Active(player, 13627) &&
+            player->HasItemCount(45046, 1) && !player->HasItemCount(45045, 12))
+        {
+            if (player->AddItem(45045, 2)) me->DespawnOrUnsummon();
+        }
+        else if (me->GetEntry() == 67285 && spell->Id == 135422 && DailyRepairs::Active(player, 32446) &&
+            player->HasItemCount(93180, 1) && !player->HasItemCount(93179, 6))
+        {
+            if (player->AddItem(93179, 1)) player->Kill(me);
+        }
+    }
+
+    bool OnGossipHello(Player* player) override
+    {
+        player->PlayerTalkClass->ClearMenus();
+        if (!player->IsAlive() || !me->IsWithinDistInMap(player, INTERACTION_DISTANCE)) return true;
+        uint32 entry = me->GetEntry();
+        if (DailyRepairs::IsQuarry(entry))
+        {
+            if (GetGUID() != player->GetGUID()) return true;
+            player->PrepareQuestMenu(me->GetGUID());
+            SendGossipMenuFor(player, DEFAULT_GOSSIP_MESSAGE, me->GetGUID());
+        }
+        else if (entry == 68700 && DailyRepairs::Active(player, 32156) && !player->HasItemCount(93009, 7))
+        {
+            if (player->AddItem(93009, 1)) me->DespawnOrUnsummon();
+        }
+        else if (DailyRepairs::Active(player, 32133))
+        {
+            uint32 spell = entry == 67742 ? 133536 : entry == 67743 ? 133543 : entry == 67744 ? 133544 : 0;
+            if (spell) player->CastSpell(player, spell, true);
+        }
+        if (DailyRepairs::Active(player, 32143))
+        {
+            uint32 spell = entry == 67544 ? 133245 : entry == 67546 ? 133257 : entry == 67547 ? 133337 : 0;
+            if (spell) player->CastSpell(player, spell, true);
+        }
+        return true;
+    }
+
+    void OnQuestAccept(Player* player, Quest const* quest) override
+    {
+        if (DailyRepairs::IsQuarry(me->GetEntry()) && GetGUID() == player->GetGUID() &&
+            quest->GetQuestId() >= 32181 && quest->GetQuestId() <= 32186)
+            me->DespawnOrUnsummon(1000);
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (releaseTimer)
+        {
+            if (releaseTimer <= diff) me->DespawnOrUnsummon();
+            else releaseTimer -= diff;
+            return;
+        }
+        if (UpdateVictim()) DoMeleeAttackIfReady();
+    }
+};
+
+struct npc_daily_scoutAI : public ScriptedAI
+{
+    npc_daily_scoutAI(Creature* creature) : ScriptedAI(creature) { }
+    bool OnGossipHello(Player* player) override
+    {
+        if (me->IsWithinDistInMap(player, INTERACTION_DISTANCE))
+        {
+            if (me->GetEntry() == 67985 && DailyRepairs::Active(player, 32523))
+                player->KilledMonsterCredit(67985);
+            if (me->GetEntry() == 67998 && DailyRepairs::Active(player, 32567))
+                player->KilledMonsterCredit(67998);
+        }
+        player->PrepareGossipMenu(me, player->GetDefaultGossipMenuForSource(me));
+        player->SendPreparedGossip(me);
+        return true;
+    }
+};
+
+struct npc_daily_torch_keeperAI : public ScriptedAI
+{
+    npc_daily_torch_keeperAI(Creature* creature) : ScriptedAI(creature) { }
+    void OnQuestAccept(Player* player, Quest const* quest) override
+    {
+        if (quest->GetQuestId() == 31492) player->CastSpell(player, 126656, true);
+    }
+    bool OnGossipHello(Player* player) override
+    {
+        player->PlayerTalkClass->ClearMenus();
+        player->PrepareQuestMenu(me->GetGUID());
+        if (DailyRepairs::Active(player, 31492) && !player->IsMounted())
+            AddGossipItemFor(player, GOSSIP_ICON_CHAT, "I need another Torch of Strength.", GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF);
+        SendGossipMenuFor(player, DEFAULT_GOSSIP_MESSAGE, me->GetGUID());
+        return true;
+    }
+    bool OnGossipSelect(Player* player, uint32 /*menuId*/, uint32 action) override
+    {
+        CloseGossipMenuFor(player);
+        if (action == GOSSIP_ACTION_INFO_DEF &&
+            me->IsWithinDistInMap(player, INTERACTION_DISTANCE) && DailyRepairs::Active(player, 31492) && !player->IsMounted())
+            player->CastSpell(player, 126656, true);
+        return true;
+    }
+};
+
+struct go_daily_strong_brazierAI : public GameObjectAI
+{
+    go_daily_strong_brazierAI(GameObject* go) : GameObjectAI(go) { }
+    bool OnGossipHello(Player* player, bool /*isUse*/) override
+    {
+        if (me->IsWithinDistInMap(player, INTERACTION_DISTANCE) && DailyRepairs::Active(player, 31492) &&
+            player->HasAura(126656) && !player->IsMounted())
+            player->CastSpell(player, 131051, true);
+        return true;
+    }
+};
+
+class spell_daily_burn_out : public SpellScript
+{
+    PrepareSpellScript(spell_daily_burn_out);
+    void HandleAfterCast()
+    {
+        Player* player = GetCaster()->ToPlayer();
+        WorldLocation const* dest = GetExplTargetDest();
+        if (!DailyRepairs::Active(player, 32154) || !dest || !player->HasItemCount(93187, 1)) return;
+        for (uint32 entry : { 68784u, 68785u, 68786u })
+            if (Creature* marker = player->FindNearestCreature(entry, 60.0f, true))
+                if (marker->GetDistance(*dest) <= 12.0f)
+                    player->KilledMonsterCredit(entry);
+    }
+    void Register() override { AfterCast += SpellCastFn(spell_daily_burn_out::HandleAfterCast); }
+};
+
 void AddSC_kun_lai_summit()
 {
     new creature_script<npc_nessos_the_oracle>("npc_nessos_the_oracle");
@@ -2661,7 +2859,7 @@ void AddSC_kun_lai_summit()
     new creature_script<npc_varatus_the_conqueror>("npc_varatus_the_conqueror");
     new aura_script<spell_summ_lorewalker_cho_bashon>("spell_summ_lorewalker_cho_bashon");
     new aura_script<spell_celestial_experience_whirlwind_of_anger>("spell_celestial_experience_whirlwind_of_anger");
-    new spell_script<spell_celestial_experience_devastation>("spell_celestial_experience_devastation");
+    RegisterSpellScript(spell_celestial_experience_devastation);
     new scene_memory_wine();
     new creature_script<npc_kota_kon>("npc_kota_kon");
     new creature_script<npc_korda_torros>("npc_korda_torros");
@@ -2669,9 +2867,15 @@ void AddSC_kun_lai_summit()
     new creature_script<npc_scritch>("npc_scritch");
     new creature_script<npc_the_yowler>("npc_the_yowler");
     new creature_script<npc_kun_lai_grandpa_grumplefloot>("npc_kun_lai_grandpa_grumplefloot");
-    new spell_script<spell_kunlai_release_old_poot_poot>("spell_kunlai_release_old_poot_poot");
+    RegisterSpellScript(spell_kunlai_release_old_poot_poot);
     new creature_script<npc_kunlai_old_poof_poof>("npc_kunlai_old_poof_poof");
     new creature_script<npc_ooking_shaman>("npc_ooking_shaman");
     new creature_script<npc_silverback_piker>("npc_silverback_piker");
     new creature_script<npc_broketooth_leaper>("npc_broketooth_leaper");
+    // Daily repairs quest
+    RegisterCreatureAI(npc_daily_repair_targetAI);
+    RegisterCreatureAI(npc_daily_scoutAI);
+    RegisterCreatureAI(npc_daily_torch_keeperAI);
+    RegisterGameObjectAI(go_daily_strong_brazierAI);
+    RegisterSpellScript(spell_daily_burn_out);
 }

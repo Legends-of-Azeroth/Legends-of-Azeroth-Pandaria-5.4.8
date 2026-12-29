@@ -30,6 +30,48 @@ Few thing to get it working beside importing databases:
 + the first start may take times, be patient let everything load and randomize
 
 
+## Vale of Eternal Blossoms (original phase)
+Restore the Vale of Eternal Blossoms to its pre-5.4 (restored) look, or switch
+back to the default 5.4 (destroyed) look. Talk to Chromie near the Seat of
+Knowledge to toggle. The choice is saved per character and is not reset when
+you leave the zone.
+
+The restored state (phase `3402`) swaps the Vale terrain back to the base 5.0
+map (client map `2000`) and hides the 5.4 destruction content (the sha-outbreak
+area phase and the Horde-destroyed spawns); the destroyed state (phase `3403`)
+is the stock 5.4 Vale. The restored Golden Pagoda quest hub and the phase-aware
+Vale music are brought back as well. The state is stored as a hidden rewarded
+quest (`900001`) so it persists across logins.
+
+### Build
++ CMake option `VALE_PHASE` (default OFF). Build with `-DVALE_PHASE=1` to
+  include the feature; the script and the related core code are excluded from
+  compilation when it is off.
++ Apply `sql/updates/master/custom/vale_phase.sql` to the world database.
+
+### Client patch (required)
+The restored terrain is a client-side terrain swap (map `2000`, phase `3402`).
+Generate the client MPQs and the patched `Map.dbc`/`Phase.dbc` from your own
+5.4.8 client with `contrib/vale-patch-builder` (full docs in its README).
+
+Build the tool:
+
+```sh
+python3 contrib/vale-patch-builder/build.py linux
+```
+
+Run it against your client (Windows prebuilt exe or the built binary):
+
+```text
+ValePatchBuilder.exe --client "C:\Games\World of Warcraft" --server-dbc "C:\Server\data\dbc"
+```
+
+It writes two `wow-update-*.MPQ` archives into `Data` and patches the server
+`Map.dbc`/`Phase.dbc`. Without this client patch the restored Vale shows
+missing/broken terrain.
+
+Thanks [Webduelist](https://github.com/Webduelist) for the Vale of Eternal Blossoms original-phase feature.
+
 ## Copyright
 License: GPL 2.0
 

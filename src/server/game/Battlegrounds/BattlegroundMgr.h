@@ -23,6 +23,8 @@
 #include "Battleground.h"
 #include "BattlegroundQueue.h"
 
+class Map;
+
 typedef std::map<uint32, Battleground*> BattlegroundContainer;
 typedef std::set<uint32> BattlegroundClientIdsContainer;
 
@@ -101,6 +103,7 @@ class BattlegroundMgr
 
         void CreateInitialBattlegrounds(bool reload = false);
         void DeleteAllBattlegrounds();
+        void DestroyBattlefieldsForMap(Map* map);
 
         void SendToBattleground(Player* player, uint32 InstanceID, BattlegroundTypeId bgTypeId);
 

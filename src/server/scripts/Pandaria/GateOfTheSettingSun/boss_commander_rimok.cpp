@@ -1,5 +1,5 @@
 /*
-* This file is part of the Pandaria 5.4.8 Project. See THANKS file for Copyright information
+* This file is part of the Legends of Azeroth Pandaria Project. See THANKS file for Copyright information
 *
 * This program is free software; you can redistribute it and/or modify it
 * under the terms of the GNU General Public License as published by the
@@ -349,70 +349,55 @@ class PlayerTargetSelector
         }
 };
 
-class spell_rimok_saboteur_bombard : public SpellScriptLoader
+class spell_rimok_saboteur_bombard : public AuraScript
 {
-    public:
-        spell_rimok_saboteur_bombard() : SpellScriptLoader("spell_rimok_saboteur_bombard") { }
+    PrepareAuraScript(spell_rimok_saboteur_bombard);
 
-        class spell_rimok_saboteur_bombard_AuraScript : public AuraScript
+    void OnPeriodic(AuraEffect const* /*aurEff*/)
+    {
+        PreventDefaultAction();
+
+        if (Unit* caster = GetCaster())
         {
-            PrepareAuraScript(spell_rimok_saboteur_bombard_AuraScript);
-
-            void OnPeriodic(AuraEffect const* /*aurEff*/)
+            if (InstanceScript* instance = caster->GetInstanceScript())
             {
-                PreventDefaultAction();
+                Map::PlayerList const &PlayerList = instance->instance->GetPlayers();
 
-                if (Unit* caster = GetCaster())
-                {
-                    if (InstanceScript* instance = caster->GetInstanceScript())
-                    {
-                        Map::PlayerList const &PlayerList = instance->instance->GetPlayers();
+                if (PlayerList.isEmpty())
+                    return;
 
-                        if (PlayerList.isEmpty())
-                            return;
+                Map::PlayerList::const_iterator it = PlayerList.begin();
+                for (uint8 i = 0; i < urand(0, PlayerList.getSize() - 1); ++i, ++it);
 
-                        Map::PlayerList::const_iterator it = PlayerList.begin();
-                        for (uint8 i = 0; i < urand(0, PlayerList.getSize() - 1); ++i, ++it);
+                if (it == PlayerList.end())
+                    return;
 
-                        if (it == PlayerList.end())
-                            return;
-
-                        if (Player* player = it->GetSource())
-                            caster->CastSpell(player, GetSpellInfo()->Effects[0].TriggerSpell, true);
-                    }
-                }
+                if (Player* player = it->GetSource())
+                    caster->CastSpell(player, GetSpellInfo()->Effects[0].TriggerSpell, true);
             }
-
-            void Register() override
-            {
-                OnEffectPeriodic += AuraEffectPeriodicFn(spell_rimok_saboteur_bombard_AuraScript::OnPeriodic, EFFECT_0, SPELL_AURA_PERIODIC_TRIGGER_SPELL);
-            }
-        };
-
-        class spell_bombard_rimok_SpellScript : public SpellScript
-        {
-            PrepareSpellScript(spell_bombard_rimok_SpellScript);
-
-            void FilterTargets(std::list<WorldObject*>& targets)
-            {
-                targets.remove_if (PlayerTargetSelector());
-            }
-
-            void Register() override
-            {
-                OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_bombard_rimok_SpellScript::FilterTargets, EFFECT_0, TARGET_UNIT_SRC_AREA_ENTRY);
-            }
-        };
-
-        SpellScript* GetSpellScript() const override
-        {
-            return new spell_bombard_rimok_SpellScript();
         }
+    }
 
-        AuraScript* GetAuraScript() const override
-        {
-            return new spell_rimok_saboteur_bombard_AuraScript();
-        }
+    void Register() override
+    {
+        OnEffectPeriodic += AuraEffectPeriodicFn(spell_rimok_saboteur_bombard::OnPeriodic, EFFECT_0, SPELL_AURA_PERIODIC_TRIGGER_SPELL);
+    }
+};
+
+// Bombard damage - 120202
+class spell_bombard_rimok : public SpellScript
+{
+    PrepareSpellScript(spell_bombard_rimok);
+
+    void FilterTargets(std::list<WorldObject*>& targets)
+    {
+        targets.remove_if (PlayerTargetSelector());
+    }
+
+    void Register() override
+    {
+        OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_bombard_rimok::FilterTargets, EFFECT_0, TARGET_UNIT_SRC_AREA_ENTRY);
+    }
 };
 
 class spell_rimok_viscous_fluid : public SpellScriptLoader
@@ -449,6 +434,7 @@ void AddSC_boss_commander_rimok()
     new npc_krikthik_swarmer();
     new npc_krikthik_saboteur();
     new npc_add_generator();
-    new spell_rimok_saboteur_bombard();
+    RegisterSpellScript(spell_rimok_saboteur_bombard);
+    RegisterSpellScript(spell_bombard_rimok);
     new spell_rimok_viscous_fluid();
 }
