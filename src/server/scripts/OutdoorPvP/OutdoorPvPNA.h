@@ -256,21 +256,21 @@ class OPvPCapturePointNA : public OPvPCapturePoint
 
         OPvPCapturePointNA(OutdoorPvP* pvp);
 
-        bool Update(uint32 diff);
+        void Update(uint32 diff) override;
 
-        void ChangeState();
+        void ChangeState() override;
 
-        void SendChangePhase();
+        void SendChangePhase() override;
 
-        void FillInitialWorldStates(WorldStateBuilder& builder);
+        void FillInitialWorldStates(WorldStateBuilder& builder) override;
 
         // used when player is activated/inactivated in the area
-        bool HandlePlayerEnter(Player* player);
-        void HandlePlayerLeave(Player* player);
+        bool HandlePlayerEnter(Player* player) override;
+        void HandlePlayerLeave(Player* player) override;
 
-        bool HandleCustomSpell(Player* player, uint32 spellId, GameObject* go);
+        bool HandleCustomSpell(Player* player, uint32 spellId, GameObject* go) override;
 
-        int32 HandleOpenGo(Player* player, ObjectGuid guid);
+        int32 HandleOpenGo(Player* player, ObjectGuid guid) override;
 
         uint32 GetAliveGuardsCount();
         uint32 GetControllingFaction() const;
@@ -313,24 +313,23 @@ class OutdoorPvPNA : public OutdoorPvP
 {
     public:
 
-        OutdoorPvPNA();
+        OutdoorPvPNA(Map* map);
 
-        bool SetupOutdoorPvP();
+        bool SetupOutdoorPvP() override;
 
-        void HandlePlayerEnterZone(Player* player, uint32 zone);
-        void HandlePlayerLeaveZone(Player* player, uint32 zone);
+        void HandlePlayerEnterZone(Player* player, uint32 zone) override;
+        void HandlePlayerLeaveZone(Player* player, uint32 zone) override;
 
-        bool Update(uint32 diff);
+        void Update(uint32 diff) override;
 
-        void FillInitialWorldStates(WorldStateBuilder& builder);
+        void FillInitialWorldStates(WorldStateBuilder& builder) override;
 
-        void SendRemoveWorldStates(Player* player);
+        void SendRemoveWorldStates(Player* player) override;
 
-        void HandleKillImpl(Player* player, Unit* killed);
+        void HandleKillImpl(Player* player, Unit* killed) override;
 
     private:
 
-        OPvPCapturePointNA * m_obj;
 };
 
 #endif

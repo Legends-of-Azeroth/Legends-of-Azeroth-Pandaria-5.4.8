@@ -348,7 +348,7 @@ void WorldSession::QueuePacket(WorldPacket* new_packet)
 
 bool WorldSession::HandleSocketClosed()
 {
-    if (m_Socket && !m_Socket->IsOpen() && GetPlayer() && !PlayerLogout() && GetPlayer()->m_taxi.empty() && GetPlayer()->IsInWorld() && !World::IsStopped())
+    if (m_Socket && !m_Socket->IsOpen() && GetPlayer() && !PlayerLogout() && !_logoutTime && GetPlayer()->m_taxi.empty() && GetPlayer()->IsInWorld() && !World::IsStopped())
     {
         m_Socket = nullptr;
         GetPlayer()->TradeCancel(false);
@@ -590,6 +590,18 @@ void WorldSession::LogoutPlayer(bool save)
 
     if (_player)
     {
+        if (_logoutTime)
+        {
+            if (_player->CanFreeMove())
+            {
+                _player->SetRooted(false);
+                _player->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_STUNNED);
+                if (_player->GetStandState() == UNIT_STAND_STATE_SIT)
+                    _player->SetStandState(UNIT_STAND_STATE_STAND);
+            }
+            SetLogoutStartTime(0);
+        }
+
         //sScriptMgr->OnBeforePlayerLogout(_player);
 
         if (uint64 lguid = _player->GetLootGUID())

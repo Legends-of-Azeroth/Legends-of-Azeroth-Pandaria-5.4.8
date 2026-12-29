@@ -16,6 +16,7 @@
 */
 
 #include "Common.h"
+#include "Map.h"
 #include "ObjectMgr.h"
 #include "World.h"
 #include "WorldPacket.h"
@@ -89,6 +90,28 @@ void BattlegroundMgr::DeleteAllBattlegrounds()
     }
 
     bgDataStore.clear();
+}
+
+void BattlegroundMgr::DestroyBattlefieldsForMap(Map* map)
+{
+    if (BattlegroundMap* bgMap = dynamic_cast<BattlegroundMap*>(map))
+    {
+        Battleground* bg = bgMap->GetBG();
+        if (bg)
+        {
+            BattlegroundDataContainer::iterator itr = bgDataStore.find(bg->GetTypeID());
+            if (itr != bgDataStore.end())
+            {
+                BattlegroundData& data = itr->second;
+                BattlegroundContainer::iterator bgItr = data.m_Battlegrounds.find(bg->GetInstanceID());
+                if (bgItr != data.m_Battlegrounds.end())
+                {
+                    delete bgItr->second;
+                    data.m_Battlegrounds.erase(bgItr);
+                }
+            }
+        }
+    }
 }
 
 // used to update running battlegrounds, and delete finished ones
