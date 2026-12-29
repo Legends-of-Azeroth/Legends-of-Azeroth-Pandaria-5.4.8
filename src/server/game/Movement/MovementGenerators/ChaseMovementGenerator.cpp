@@ -23,8 +23,13 @@
 #include "MoveSpline.h"
 #include "MoveSplineInit.h"
 #include "PathGenerator.h"
+#include "NpcSpacing.h"
+#include "ThreatManager.h"
 #include "Unit.h"
 #include "Util.h"
+#include "World.h"
+#include <algorithm>
+#include <vector>
 
 static bool HasLostTarget(Unit* owner, Unit* target)
 {
@@ -66,7 +71,9 @@ static void DoMovementInform(Unit* owner, Unit* target)
 }
 
 ChaseMovementGenerator::ChaseMovementGenerator(Unit *target, Optional<ChaseRange> range, Optional<ChaseAngle> angle) : AbstractFollower(ASSERT_NOTNULL(target)), _range(range),
-    _angle(angle), _rangeCheckTimer(RANGE_CHECK_INTERVAL)
+    _angle(angle), _rangeCheckTimer(RANGE_CHECK_INTERVAL),
+    _surroundEnabled(sWorld ? sWorld->getBoolConfig(CONFIG_CREATURE_COMBAT_SURROUND) : true),
+    _surroundTimer(0)
 {
     Priority = MOTION_PRIORITY_NORMAL;
     Flags = MOVEMENTGENERATOR_FLAG_INITIALIZATION_PENDING;
@@ -118,7 +125,14 @@ bool ChaseMovementGenerator::Update(Unit* owner, uint32 diff)
     float const minTarget = (_range ? _range->MinTolerance : 0.0f) + hitboxSum;
     float const maxRange = _range ? _range->MaxRange + hitboxSum : owner->GetMeleeRange(target); // melee range already includes hitboxes
     float const maxTarget = _range ? _range->MaxTolerance + hitboxSum : CONTACT_DISTANCE + hitboxSum;
+    _surroundTimer.Update(diff);
+
     Optional<ChaseAngle> angle = mutualChase ? Optional<ChaseAngle>() : _angle;
+    if (canUseSurround(owner, target))
+    {
+        float surroundRel = getSurroundAngle(owner, target);
+        angle = ChaseAngle(surroundRel, M_PI_4);
+    }
 
     // periodically check if we're already in the expected range...
     _rangeCheckTimer.Update(diff);
@@ -254,4 +268,80 @@ void ChaseMovementGenerator::Finalize(Unit* owner, bool active, bool/* movementI
         if (Creature* cOwner = owner->ToCreature())
             cOwner->SetCannotReachTarget(false);
     }
+}
+bool ChaseMovementGenerator::canUseSurround(Unit* owner, Unit* target) const
+{
+    if (!_surroundEnabled || !owner || !target)
+        return false;
+
+    if (!owner->IsCreature())
+        return false;
+
+    if (_range.has_value() || _angle.has_value())
+        return false;
+
+    if (NpcSpacing::IsScripted(owner->ToCreature()))
+        return false;
+
+    if (target->GetVehicle())
+        return false;
+
+    auto const& threatenedByMe = target->GetThreatManager().GetThreatenedByMeList();
+    auto itr = threatenedByMe.find(owner->GetGUID());
+    return itr != threatenedByMe.end() && itr->second;
+}
+
+float ChaseMovementGenerator::getSurroundAngle(Unit* owner, Unit* target)
+{
+    if (!_surroundTimer.Passed())
+        return _surroundAngle.has_value() ? *_surroundAngle : target->GetRelativeAngle(owner);
+
+    _surroundTimer.Reset(1000);
+
+    std::vector<Creature*> attackers;
+    auto const& threatenedByMe = target->GetThreatManager().GetThreatenedByMeList();
+    attackers.reserve(threatenedByMe.size());
+
+    for (auto const& pair : threatenedByMe)
+    {
+        ThreatReference* reference = pair.second;
+        if (!reference)
+            continue;
+
+        Creature* attacker = reference->GetOwner();
+        if (!attacker || !attacker->IsAlive() || !attacker->IsInWorld() || attacker->GetVictim() != target)
+            continue;
+
+        attackers.push_back(attacker);
+    }
+
+    if (attackers.size() < 2)
+    {
+        _surroundAngle.reset();
+        return target->GetRelativeAngle(owner);
+    }
+
+    std::sort(attackers.begin(), attackers.end(), [](Creature const* left, Creature const* right)
+    {
+        return left->GetGUID() < right->GetGUID();
+    });
+
+    auto itr = std::find_if(attackers.begin(), attackers.end(), [owner](Creature const* attacker)
+    {
+        return attacker->GetGUID() == owner->GetGUID();
+    });
+
+    if (itr == attackers.end())
+    {
+        _surroundAngle.reset();
+        return target->GetRelativeAngle(owner);
+    }
+
+    float slot = float(std::distance(attackers.begin(), itr));
+    float count = float(attackers.size());
+    float absoluteAngle = (2.0f * float(M_PI) * slot) / count;
+    float relativeAngle = Position::NormalizeOrientation(absoluteAngle - target->GetOrientation());
+
+    _surroundAngle = relativeAngle;
+    return relativeAngle;
 }

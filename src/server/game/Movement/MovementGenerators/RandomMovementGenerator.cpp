@@ -24,6 +24,7 @@
 #include "CreatureGroups.h"
 #include "MoveSplineInit.h"
 #include "MoveSpline.h"
+#include "NpcSpacing.h"
 #include "SmartAI.h"
 #include "ScriptedCreature.h"
 
@@ -101,6 +102,20 @@ void RandomMovementGenerator<Creature>::_setRandomLocation(Creature* creature)
         i_nextMoveTime.Reset(0);
     else
         i_nextMoveTime.Reset(urand(500, 10000));
+
+    // NPC spacing: avoid wandering into an already occupied spot
+    {
+        float spacingAngle = angle;
+        float spacingDistance = range;
+        Position spacingOrigin(respX, respY, respZ);
+        Position spacingDest(destX, destY, destZ);
+        if (NpcSpacing::AdjustRandomDestination(creature, spacingOrigin, spacingDistance, spacingAngle, spacingDest))
+        {
+            destX = spacingDest.GetPositionX();
+            destY = spacingDest.GetPositionY();
+            destZ = spacingDest.GetPositionZ();
+        }
+    }
 
     creature->AddUnitState(UNIT_STATE_ROAMING_MOVE);
 

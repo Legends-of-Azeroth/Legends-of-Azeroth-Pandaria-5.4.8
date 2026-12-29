@@ -426,6 +426,38 @@ vmap.enableIndoorCheck = 1
 DetectPosCollision = 1
 
 #
+#    Creature.CombatSurround
+#        Description: Allow multiple creatures chasing the same target to spread around it.
+#        Default:     1 - (Enabled)
+#                     0 - (Disabled)
+
+Creature.CombatSurround = 1
+
+#
+#    Creature.Spacing.Enable
+#        Description: Enable NPC spacing system to reduce overlapping spawns and movement.
+#        Default:     1 - (Enabled)
+#                     0 - (Disabled)
+
+Creature.Spacing.Enable = 1
+
+#
+#    Creature.Spacing.SpawnSeparation
+#        Description: Separate creatures that spawn on the exact same spot.
+#        Default:     1 - (Enabled)
+#                     0 - (Disabled)
+
+Creature.Spacing.SpawnSeparation = 1
+
+#
+#    Creature.Spacing.Movement
+#        Description: Adjust random movement destinations to avoid overlapping creatures.
+#        Default:     1 - (Enabled)
+#                     0 - (Disabled)
+
+Creature.Spacing.Movement = 1
+
+#
 #    TargetPosRecalculateRange
 #        Description: Max distance from movement target point (+moving unit size) and targeted
 #                     object (+size) after that new target movement point calculated.

@@ -1014,6 +1014,10 @@ void World::LoadConfigSettings(bool reload)
     }
 
     m_bool_configs[CONFIG_DETECT_POS_COLLISION] = sConfigMgr->GetBoolDefault("DetectPosCollision", true);
+    m_bool_configs[CONFIG_CREATURE_COMBAT_SURROUND] = sConfigMgr->GetBoolDefault("Creature.CombatSurround", true);
+    m_bool_configs[CONFIG_CREATURE_SPACING_ENABLE] = sConfigMgr->GetBoolDefault("Creature.Spacing.Enable", true);
+    m_bool_configs[CONFIG_CREATURE_SPACING_SPAWN] = sConfigMgr->GetBoolDefault("Creature.Spacing.SpawnSeparation", true);
+    m_bool_configs[CONFIG_CREATURE_SPACING_MOVEMENT] = sConfigMgr->GetBoolDefault("Creature.Spacing.Movement", true);
 
     m_int_configs[CONFIG_CHANNEL_CONSTANT_LOCALE]      = sConfigMgr->GetIntDefault("Channel.ConstantLocale", 0);
     m_bool_configs[CONFIG_RESTRICTED_LFG_CHANNEL]      = sConfigMgr->GetBoolDefault("Channel.RestrictedLfg", true);

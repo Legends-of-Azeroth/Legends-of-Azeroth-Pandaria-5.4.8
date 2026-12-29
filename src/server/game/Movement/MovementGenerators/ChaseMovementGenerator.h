@@ -54,6 +54,13 @@ class ChaseMovementGenerator : public MovementGenerator, public AbstractFollower
         TimeTracker _rangeCheckTimer;
         bool _movingTowards = true;
         bool _mutualChase = true;
+
+        bool _surroundEnabled;
+        Optional<float> _surroundAngle;
+        TimeTracker _surroundTimer;
+
+        bool canUseSurround(Unit* owner, Unit* target) const;
+        float getSurroundAngle(Unit* owner, Unit* target);
 };
 
 #endif

@@ -35,6 +35,7 @@
 #include "ScriptSystem.h"
 #include "MoveSpline.h"
 #include "MoveSplineInit.h"
+#include "Optional.h"
 #include "PathGenerator.h"
 #include "ObjectAccessor.h"
 #include <cassert>
@@ -300,8 +301,17 @@ void MotionMaster::Update(uint32 diff)
     if (!_owner)
         return;
 
+    // #894: AC MotionMaster::UpdateMotion (MotionMaster.cpp:107) has no root/stun early return - the waypoint generator
+    // itself sees UNIT_STATE_NOT_MOVE, stops the spline and records the stall, then relaunches to the same node on
+    // release. Skipping it here meant the stall was never recorded and the released patroller was parked for
+    // STOP_TIME_FOR_PLAYER (3 min, wave t894). Only the waypoint generator is let through; the others keep the skip.
+    // The home generator is let through too, so a rooted or stunned creature can finish its evade.
     if (_owner->HasUnitState(UNIT_STATE_ROOT | UNIT_STATE_STUNNED))
-        return;
+    {
+        MovementGenerator* top = Empty() ? nullptr : GetCurrentMovementGenerator();
+        if (!top || (top->GetMovementGeneratorType() != WAYPOINT_MOTION_TYPE && top->GetMovementGeneratorType() != HOME_MOTION_TYPE))
+            return;
+    }
 
     ASSERT(!Empty());
 
@@ -627,7 +637,9 @@ void MotionMaster::MoveChase(Unit* target, float dist, float angle)
             _owner->GetEntry(), _owner->GetGUID().GetCounter(),
             target->GetTypeId() == TYPEID_PLAYER ? "player" : "creature",
             target->GetTypeId() == TYPEID_PLAYER ? target->GetGUID().GetCounter() : target->ToCreature()->GetDBTableGUIDLow());
-        Mutate(new ChaseMovementGenerator(target, ChaseRange(dist), ChaseAngle(angle)), MOTION_SLOT_ACTIVE);
+        Mutate(new ChaseMovementGenerator(target,
+            dist != 0.0f ? Optional<ChaseRange>(ChaseRange(dist)) : Optional<ChaseRange>(),
+            angle != 0.0f ? Optional<ChaseAngle>(ChaseAngle(angle)) : Optional<ChaseAngle>()), MOTION_SLOT_ACTIVE);
     }
 }
 
@@ -716,6 +728,15 @@ void MotionMaster::MoveKnockbackFrom(float srcX, float srcY, float speedXY, floa
     if (_owner->GetTypeId() == TYPEID_PLAYER)
         return;
 
+    // #972 AC parity (MotionMaster.cpp:626, as MoveKnockbackFromForPlayer below): a knock-up with no horizontal
+    // speed (SPELL_EFFECT_KNOCK_BACK with MiscValue 0, e.g. Torn Earth 55715 on the Iron Sentinel 29984) has no
+    // spline to launch - distance 0 at velocity 0 fails MoveSplineInitArgs::Validate.
+    if (speedXY <= 0.1f && speedZ <= 0.1f)
+        return;
+
+    if (speedXY <= 0.1f)
+        speedXY = 0.1f;
+
     float x, y, z;
     float moveTimeHalf = speedZ / Movement::gravity;
     float dist = 2 * moveTimeHalf * speedXY;
@@ -749,6 +770,12 @@ void MotionMaster::MoveJumpTo(float angle, float speedXY, float speedZ)
 void MotionMaster::MoveJump(float x, float y, float z, float speedXY, float speedZ, uint32 id)
 {
     TC_LOG_DEBUG("misc", "Unit (GUID: {}) jump to point (X: {} Y: {} Z: {})", _owner->GetGUID().GetCounter(), x, y, z);
+
+    // #1014 AC parity (MotionMaster.cpp:679-680): a jump with no horizontal speed (SPELL_EFFECT_PULL_TOWARDS with
+    // MiscValue < 10 on a player, a zero JumpTo speed) has no spline to launch - velocity 0 fails
+    // MoveSplineInitArgs::Validate.
+    if (speedXY <= 0.1f)
+        return;
 
     float moveTimeHalf = speedZ / Movement::gravity;
     float max_height = -Movement::computeFallElevation(moveTimeHalf, false, -speedZ);
