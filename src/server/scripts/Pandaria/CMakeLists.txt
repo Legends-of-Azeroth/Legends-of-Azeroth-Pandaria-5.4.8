@@ -20,6 +20,7 @@ set(scripts_STAT_SRCS
   Pandaria/zone_krasarang_wilds.cpp
   Pandaria/zone_kun_lai_summit.cpp
   Pandaria/zone_the_jade_forest.cpp
+  Pandaria/zone_unleash_hell.cpp
   Pandaria/zone_the_veiled_stair.cpp
   Pandaria/zone_townlong_steppes.cpp
   Pandaria/zone_vale_of_eternal_blossoms.cpp

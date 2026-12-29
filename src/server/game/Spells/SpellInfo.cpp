@@ -315,7 +315,7 @@ SpellImplicitTargetInfo::StaticData  SpellImplicitTargetInfo::_data[TOTAL_SPELL_
     {TARGET_OBJECT_TYPE_UNIT, TARGET_REFERENCE_TYPE_CASTER, TARGET_SELECT_CATEGORY_DEFAULT, TARGET_CHECK_DEFAULT,  TARGET_DIR_NONE},        // 102 TARGET_UNIT_PASSENGER_6
     {TARGET_OBJECT_TYPE_UNIT, TARGET_REFERENCE_TYPE_CASTER, TARGET_SELECT_CATEGORY_DEFAULT, TARGET_CHECK_DEFAULT,  TARGET_DIR_NONE},        // 103 TARGET_UNIT_PASSENGER_7
     {TARGET_OBJECT_TYPE_UNIT, TARGET_REFERENCE_TYPE_CASTER, TARGET_SELECT_CATEGORY_CONE,    TARGET_CHECK_ENEMY,    TARGET_DIR_FRONT},       // 104 TARGET_UNIT_CONE_ENEMY_104
-    {TARGET_OBJECT_TYPE_UNIT, TARGET_REFERENCE_TYPE_NONE,   TARGET_SELECT_CATEGORY_NYI,     TARGET_CHECK_DEFAULT,  TARGET_DIR_NONE},        // 105 TARGET_UNIT_UNK_105
+    {TARGET_OBJECT_TYPE_UNIT, TARGET_REFERENCE_TYPE_CASTER, TARGET_SELECT_CATEGORY_DEFAULT, TARGET_CHECK_DEFAULT,  TARGET_DIR_NONE},        // 105 TARGET_UNIT_CASTER_AND_PASSENGERS
     {TARGET_OBJECT_TYPE_DEST, TARGET_REFERENCE_TYPE_CASTER, TARGET_SELECT_CATEGORY_CHANNEL, TARGET_CHECK_DEFAULT,  TARGET_DIR_NONE},        // 106 TARGET_DEST_CHANNEL_CASTER
     {TARGET_OBJECT_TYPE_NONE, TARGET_REFERENCE_TYPE_DEST,   TARGET_SELECT_CATEGORY_NYI,     TARGET_CHECK_DEFAULT,  TARGET_DIR_NONE},        // 107 TARGET_UNK_DEST_AREA_UNK_107
     {TARGET_OBJECT_TYPE_GOBJ, TARGET_REFERENCE_TYPE_CASTER, TARGET_SELECT_CATEGORY_CONE,    TARGET_CHECK_DEFAULT,  TARGET_DIR_FRONT},       // 108 TARGET_GAMEOBJECT_CONE
@@ -612,8 +612,10 @@ int32 SpellEffectInfo::CalcValue(Unit const* caster, int32 const* bp, Unit const
             int32 level = int32(caster->GetLevel());
             if (level > int32(_spellInfo->MaxLevel) && _spellInfo->MaxLevel > 0)
                 level = int32(_spellInfo->MaxLevel);
-            if (level >= int32(_spellInfo->BaseLevel))
-                level -= int32(_spellInfo->BaseLevel);
+            // a caster below the spell's base level gets no per-level bonus
+            level -= int32(_spellInfo->BaseLevel);
+            if (level < 0)
+                level = 0;
             basePoints += int32(level * basePointsPerLevel);
         }
 
@@ -691,26 +693,40 @@ float SpellEffectInfo::CalcDamageMultiplier(Unit* caster, Spell* spell) const
     return multiplier;
 }
 
-bool SpellEffectInfo::HasRadius() const
+// #970: port of TC master SpellInfo.cpp SpellEffectInfo::HasRadius (CPP SpellInfo.cpp:641-652).
+bool SpellEffectInfo::HasRadius(SpellTargetIndex targetIndex) const
 {
-    return RadiusEntry != NULL;
+    switch (targetIndex)
+    {
+        case SpellTargetIndex::TargetA:
+            return RadiusEntry != NULL;
+        case SpellTargetIndex::TargetB:
+            return MaxRadiusEntry != NULL;
+        default:
+            return false;
+    }
 }
 
 bool SpellEffectInfo::HasMaxRadius() const
 {
-    return MaxRadiusEntry != NULL;
+    return HasRadius(SpellTargetIndex::TargetB);
 }
 
-float SpellEffectInfo::CalcRadius(Unit* caster, Spell* spell) const
+// #970: port of TC master / CPP SpellEffectInfo::CalcRadius(caster, targetIndex, spell) (CPP SpellInfo.cpp:654-690): TargetA reads
+// TargetA's radius (none -> 0), TargetB reads TargetB's and falls back to TargetA's when it has none. The radius value itself is
+// unchanged (SpellRadius.dbc "nffxf": base + per level * level, capped at RadiusMax, then SPELLMOD_RADIUS); CPP's random distance
+// for *_RANDOM dests stays in Spell.cpp here.
+float SpellEffectInfo::CalcRadius(Unit* caster, SpellTargetIndex targetIndex, Spell* spell) const
 {
+    // TargetA -> RadiusEntry
+    // TargetB -> MaxRadiusEntry
+    // Aura effects have RadiusEntry == MaxRadiusEntry (mostly)
     SpellRadiusEntry const* entry = RadiusEntry;
-    if (!HasRadius())
-    {
-        // TODO: Check this
-        if (!HasMaxRadius())
-            return 0.0f;
+    if (targetIndex == SpellTargetIndex::TargetB && HasRadius(targetIndex))
         entry = MaxRadiusEntry;
-    }
+
+    if (!entry)
+        return 0.0f;
 
     float radius = entry->RadiusMin;
     if (caster)
@@ -722,6 +738,17 @@ float SpellEffectInfo::CalcRadius(Unit* caster, Spell* spell) const
     }
 
     return radius;
+}
+
+float SpellEffectInfo::CalcRadius(Unit* caster, Spell* spell) const
+{
+    // #970: TC master / CPP have no target-less form; their default is TargetA, which is 0 when only EffectRadiusMaxIndex is
+    // filled. 5.4.8 data leaves EffectRadiusIndex empty on 12k+ effects whose area belongs to TargetB, among them persistent and
+    // area auras (Consecration 81298, Healing Well 88201, Starfall 88073), so callers without a target keep the TargetB fallback.
+    if (!HasRadius(SpellTargetIndex::TargetA) && HasRadius(SpellTargetIndex::TargetB))
+        return CalcRadius(caster, SpellTargetIndex::TargetB, spell);
+
+    return CalcRadius(caster, SpellTargetIndex::TargetA, spell);
 }
 
 uint32 SpellEffectInfo::GetProvidedTargetMask() const

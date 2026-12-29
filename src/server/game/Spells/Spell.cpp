@@ -813,8 +813,9 @@ void Spell::SelectSpellTargets()
         if (implicitTargetMask & (TARGET_FLAG_GAMEOBJECT | TARGET_FLAG_GAMEOBJECT_ITEM))
             m_targets.SetTargetFlag(TARGET_FLAG_GAMEOBJECT);
 
-        SelectEffectImplicitTargets(SpellEffIndex(i), m_spellInfo->Effects[i].TargetA, processedAreaEffectsMask);
-        SelectEffectImplicitTargets(SpellEffIndex(i), m_spellInfo->Effects[i].TargetB, processedAreaEffectsMask);
+        // #970: each implicit target reads its own radius (TC master Spell.cpp SelectSpellTargets, CPP Spell.cpp:835-836)
+        SelectEffectImplicitTargets(SpellEffIndex(i), m_spellInfo->Effects[i].TargetA, SpellTargetIndex::TargetA, processedAreaEffectsMask);
+        SelectEffectImplicitTargets(SpellEffIndex(i), m_spellInfo->Effects[i].TargetB, SpellTargetIndex::TargetB, processedAreaEffectsMask);
 
         // Select targets of effect based on effect type
         // those are used when no valid target could be added for spell effect based on spell target type
@@ -882,7 +883,7 @@ void Spell::SelectSpellTargets()
     }
 }
 
-void Spell::SelectEffectImplicitTargets(SpellEffIndex effIndex, SpellImplicitTargetInfo const& targetType, uint32& processedEffectMask)
+void Spell::SelectEffectImplicitTargets(SpellEffIndex effIndex, SpellImplicitTargetInfo const& targetType, SpellTargetIndex targetIndex, uint32& processedEffectMask)
 {
     if (!targetType.GetTarget())
         return;
@@ -906,7 +907,9 @@ void Spell::SelectEffectImplicitTargets(SpellEffIndex effIndex, SpellImplicitTar
                     effects[effIndex].TargetA.GetTarget() == effects[j].TargetA.GetTarget() &&
                     effects[effIndex].TargetB.GetTarget() == effects[j].TargetB.GetTarget() &&
                     effects[effIndex].ImplicitTargetConditions == effects[j].ImplicitTargetConditions &&
-                    effects[effIndex].CalcRadius(m_caster) == effects[j].CalcRadius(m_caster) &&
+                    // #970: both targets' radii must match (CPP Spell.cpp:1000-1001, TC master Spell.cpp SelectEffectImplicitTargets)
+                    effects[effIndex].CalcRadius(m_caster, SpellTargetIndex::TargetA) == effects[j].CalcRadius(m_caster, SpellTargetIndex::TargetA) &&
+                    effects[effIndex].CalcRadius(m_caster, SpellTargetIndex::TargetB) == effects[j].CalcRadius(m_caster, SpellTargetIndex::TargetB) &&
                     CheckScriptEffectImplicitTargets(effIndex, j))
                 {
                     effectMask |= 1 << j;
@@ -927,10 +930,10 @@ void Spell::SelectEffectImplicitTargets(SpellEffIndex effIndex, SpellImplicitTar
             SelectImplicitNearbyTargets(effIndex, targetType, effectMask);
             break;
         case TARGET_SELECT_CATEGORY_CONE:
-            SelectImplicitConeTargets(effIndex, targetType, effectMask);
+            SelectImplicitConeTargets(effIndex, targetType, targetIndex, effectMask);
             break;
         case TARGET_SELECT_CATEGORY_AREA:
-            SelectImplicitAreaTargets(effIndex, targetType, effectMask);
+            SelectImplicitAreaTargets(effIndex, targetType, targetIndex, effectMask);
             break;
         case TARGET_SELECT_CATEGORY_RECIPIENT:
             SelectImplicitRecipientTargets(effIndex, targetType, effectMask);
@@ -953,13 +956,13 @@ void Spell::SelectEffectImplicitTargets(SpellEffIndex effIndex, SpellImplicitTar
                      switch (targetType.GetReferenceType())
                      {
                          case TARGET_REFERENCE_TYPE_CASTER:
-                             SelectImplicitCasterDestTargets(effIndex, targetType);
+                             SelectImplicitCasterDestTargets(effIndex, targetType, targetIndex);
                              break;
                          case TARGET_REFERENCE_TYPE_TARGET:
-                             SelectImplicitTargetDestTargets(effIndex, targetType);
+                             SelectImplicitTargetDestTargets(effIndex, targetType, targetIndex);
                              break;
                          case TARGET_REFERENCE_TYPE_DEST:
-                             SelectImplicitDestDestTargets(effIndex, targetType);
+                             SelectImplicitDestDestTargets(effIndex, targetType, targetIndex);
                              break;
                          default:
                              ASSERT(false && "Spell::SelectEffectImplicitTargets: received not implemented select target reference type for TARGET_TYPE_OBJECT_DEST");
@@ -1127,7 +1130,7 @@ void Spell::SelectImplicitNearbyTargets(SpellEffIndex effIndex, SpellImplicitTar
     SelectImplicitChainTargets(effIndex, targetType, target, effMask);
 }
 
-void Spell::SelectImplicitConeTargets(SpellEffIndex effIndex, SpellImplicitTargetInfo const& targetType, uint32 effMask)
+void Spell::SelectImplicitConeTargets(SpellEffIndex effIndex, SpellImplicitTargetInfo const& targetType, SpellTargetIndex targetIndex, uint32 effMask)
 {
     if (targetType.GetReferenceType() != TARGET_REFERENCE_TYPE_CASTER)
     {
@@ -1151,7 +1154,7 @@ void Spell::SelectImplicitConeTargets(SpellEffIndex effIndex, SpellImplicitTarge
                 coneAngle = M_PI * restrictions->ConeAngle / 180;            
         }
 
-    float radius = m_spellInfo->Effects[effIndex].CalcRadius(m_caster) * m_spellValue->RadiusMod;
+    float radius = m_spellInfo->Effects[effIndex].CalcRadius(m_caster, targetIndex) * m_spellValue->RadiusMod; // #970: CPP Spell.cpp:1316 / 1403
 
     if (uint32 containerTypeMask = GetSearcherTypeMask(objectType, condList))
     {
@@ -1189,7 +1192,7 @@ void Spell::SelectImplicitConeTargets(SpellEffIndex effIndex, SpellImplicitTarge
     }
 }
 
-void Spell::SelectImplicitAreaTargets(SpellEffIndex effIndex, SpellImplicitTargetInfo const& targetType, uint32 effMask)
+void Spell::SelectImplicitAreaTargets(SpellEffIndex effIndex, SpellImplicitTargetInfo const& targetType, SpellTargetIndex targetIndex, uint32 effMask)
 {
     Unit* referer = NULL;
     switch (targetType.GetReferenceType())
@@ -1241,7 +1244,7 @@ void Spell::SelectImplicitAreaTargets(SpellEffIndex effIndex, SpellImplicitTarge
              return;
     }
     std::list<WorldObject*> targets;
-    float radius = m_spellInfo->Effects[effIndex].CalcRadius(m_caster) * m_spellValue->RadiusMod;
+    float radius = m_spellInfo->Effects[effIndex].CalcRadius(m_caster, targetIndex) * m_spellValue->RadiusMod; // #970: CPP Spell.cpp:1316 / 1403
     SearchAreaTargets(targets, radius, center, referer, targetType, m_spellInfo->Effects[effIndex].ImplicitTargetConditions);
 
     // Custom entries
@@ -1433,7 +1436,7 @@ void Spell::SelectImplicitRecipientTargets(SpellEffIndex effIndex, SpellImplicit
             AddUnitTarget(target, effMask, false);
 }
 
-void Spell::SelectImplicitCasterDestTargets(SpellEffIndex effIndex, SpellImplicitTargetInfo const& targetType)
+void Spell::SelectImplicitCasterDestTargets(SpellEffIndex effIndex, SpellImplicitTargetInfo const& targetType, SpellTargetIndex targetIndex)
 {
     SpellDestination dest(*m_caster);
 
@@ -1501,8 +1504,7 @@ void Spell::SelectImplicitCasterDestTargets(SpellEffIndex effIndex, SpellImplici
             if (!unitCaster)
                 break;
 
-            //float dist = spellEffectInfo.CalcRadius(unitCaster);
-            float dist = m_spellInfo->Effects[effIndex].CalcRadius(m_caster);
+            float dist = m_spellInfo->Effects[effIndex].CalcRadius(m_caster, targetIndex); // #970: CPP Spell.cpp:1528
             float angle = targetType.CalcDirectionAngle();
 
             Position pos = dest._position;
@@ -1513,7 +1515,7 @@ void Spell::SelectImplicitCasterDestTargets(SpellEffIndex effIndex, SpellImplici
         }        
         default:
         {
-            float dist = m_spellInfo->Effects[effIndex].CalcRadius(m_caster);
+            float dist = m_spellInfo->Effects[effIndex].CalcRadius(m_caster, targetIndex); // #970: CPP Spell.cpp:1574
             float angle = targetType.CalcDirectionAngle();
             float objSize = m_caster->GetObjectSize();
 
@@ -1532,7 +1534,7 @@ void Spell::SelectImplicitCasterDestTargets(SpellEffIndex effIndex, SpellImplici
                 case TARGET_DEST_CASTER_BACK_RIGHT:
                 {
                     static float const DefaultTotemDistance = 3.0f;
-                    if (!m_spellInfo->Effects[effIndex].HasRadius())
+                    if (!m_spellInfo->Effects[effIndex].HasRadius(targetIndex)) // #970: CPP Spell.cpp:1590
                         dist = DefaultTotemDistance;
                     break;
                 }                   
@@ -1587,7 +1589,7 @@ void Spell::SelectImplicitCasterDestTargets(SpellEffIndex effIndex, SpellImplici
     m_targets.SetDst(dest);
 }
 
-void Spell::SelectImplicitTargetDestTargets(SpellEffIndex effIndex, SpellImplicitTargetInfo const& targetType)
+void Spell::SelectImplicitTargetDestTargets(SpellEffIndex effIndex, SpellImplicitTargetInfo const& targetType, SpellTargetIndex targetIndex)
 {
     WorldObject* target = m_targets.GetObjectTarget();
 
@@ -1603,7 +1605,7 @@ void Spell::SelectImplicitTargetDestTargets(SpellEffIndex effIndex, SpellImplici
         {
             float angle = targetType.CalcDirectionAngle();
             float objSize = target->GetObjectSize();
-            float dist = m_spellInfo->Effects[effIndex].CalcRadius(m_caster);
+            float dist = m_spellInfo->Effects[effIndex].CalcRadius(m_caster, targetIndex); // #970: CPP Spell.cpp:1628
             if (dist < objSize)
                 dist = objSize;
             else if (targetType.GetTarget() == TARGET_DEST_TARGET_RANDOM)
@@ -1618,7 +1620,7 @@ void Spell::SelectImplicitTargetDestTargets(SpellEffIndex effIndex, SpellImplici
     m_targets.SetDst(dest);
 }
 
-void Spell::SelectImplicitDestDestTargets(SpellEffIndex effIndex, SpellImplicitTargetInfo const& targetType)
+void Spell::SelectImplicitDestDestTargets(SpellEffIndex effIndex, SpellImplicitTargetInfo const& targetType, SpellTargetIndex targetIndex)
 {
     // set destination to caster if no dest provided
     // can only happen if previous destination target could not be set for some reason
@@ -1638,11 +1640,14 @@ void Spell::SelectImplicitDestDestTargets(SpellEffIndex effIndex, SpellImplicitT
             return;
         case TARGET_DEST_TRAJ:
             SelectImplicitTrajTargets(effIndex);
-            return;
+            // Keep script destination handlers working for trajectory targets
+            // (the machine-gun round relies on this to get an impact point).
+            dest = *m_targets.GetDst();
+            break;
         default:
         {
             float angle = targetType.CalcDirectionAngle();
-            float dist = m_spellInfo->Effects[effIndex].CalcRadius(m_caster);
+            float dist = m_spellInfo->Effects[effIndex].CalcRadius(m_caster, targetIndex); // #970: CPP Spell.cpp:1662
             if (targetType.GetTarget() == TARGET_DEST_DEST_RANDOM)
                 dist *= (float)rand_norm();
 
@@ -1683,6 +1688,24 @@ void Spell::SelectImplicitCasterObjectTargets(SpellEffIndex effIndex, SpellImpli
         case TARGET_UNIT_VEHICLE:
             target = m_caster->GetVehicleBase();
             break;
+        case TARGET_UNIT_CASTER_AND_PASSENGERS:
+        {
+            target = m_caster;
+            checkIfValid = false;
+
+            // The caster may be the vehicle itself or one of its passengers; in both
+            // cases every occupant of that vehicle (including the caster) is a target.
+            Vehicle* vehicle = m_caster->GetVehicleKit();
+            if (!vehicle)
+                vehicle = m_caster->GetVehicle();
+
+            if (vehicle)
+                for (SeatMap::const_iterator itr = vehicle->Seats.begin(); itr != vehicle->Seats.end(); ++itr)
+                    if (Unit* passenger = ObjectAccessor::GetUnit(*m_caster, itr->second.Passenger.Guid))
+                        if (passenger != m_caster)
+                            AddUnitTarget(passenger, 1 << effIndex, checkIfValid);
+            break;
+        }
         case TARGET_UNIT_PASSENGER_0:
         case TARGET_UNIT_PASSENGER_1:
         case TARGET_UNIT_PASSENGER_2:
@@ -7523,7 +7546,11 @@ SpellCastResult Spell::CheckRange(bool strict)
     // If I'm not wrong, this is needed to put animation to the dest and not to the unit target.
     // And ofc check below will fail becasue of not including target's combat reach.
     // I don't know is this safe but it seems to be (need to check client tho).
-    else if (m_targets.HasDst() && !m_targets.HasTraj())
+    else if (m_targets.HasDst() && !m_targets.HasTraj()
+        // A vehicle weapon's impact spell (e.g. the glaive thrower's 84874 / 70738, 150 yd) is triggered as a missile child of
+        // a long-range parent cast from the vehicle bar (range index 13).  The parent already passed its own range check, and
+        // the child inherits only the destination, not the missile speed, so it must not be range-checked a second time.
+        && !((_triggeredCastFlags & TRIGGERED_IGNORE_POWER_AND_REAGENT_COST) && m_caster->GetVehicleKit()))
     {
         Unit* caster = m_caster;
         if (m_spellInfo->Id == 119909 || m_spellInfo->Id == 119913) // Whiplash & Fellash casterd through Command Deamon

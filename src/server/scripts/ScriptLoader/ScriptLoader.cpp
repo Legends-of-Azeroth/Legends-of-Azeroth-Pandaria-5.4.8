@@ -128,6 +128,7 @@ void AddSC_world_map_scripts();
 void AddSC_tarecgosa_scripts();
 void AddSC_fangs_of_father_scripts();
 void AddSC_npc_toy();
+void AddSC_zeppelins();  // #498
 
 //eastern kingdoms
 void AddSC_boss_alizabal();                  //Baradin Hold
@@ -336,6 +337,10 @@ void AddSC_blasted_lands();
 void AddSC_burning_steppes();
 void AddSC_duskwood();
 void AddSC_eastern_plaguelands();
+void AddSC_eastern_plaguelands_caravan();
+void AddSC_eastern_plaguelands_chapel();
+void AddSC_eastern_plaguelands_darrowshire();
+void AddSC_eastern_plaguelands_finale();
 void AddSC_eversong_woods();
 void AddSC_ghostlands();
 void AddSC_gilneas();
@@ -345,6 +350,12 @@ void AddSC_isle_of_queldanas();
 void AddSC_loch_modan();
 void AddSC_redridge_mountains();
 void AddSC_silverpine_forest();
+void AddSC_hillsbrad_purgation();
+void AddSC_hillsbrad_sludge_stormpike();
+void AddSC_hillsbrad_brazie();
+void AddSC_hillsbrad_azurelode();
+void AddSC_hillsbrad_durnholde();
+void AddSC_hillsbrad_headland();
 void AddSC_stormwind_city();
 void AddSC_stranglethorn_vale();
 void AddSC_swamp_of_sorrows();
@@ -825,6 +836,8 @@ void AddSC_event_hallows_end();
 void AddSC_event_midsummer_fire_festival();
 void AddSC_event_pilgrims_bounty();
 void AddSC_event_winter_veil();
+void AddSC_event_darkmoon_ring_toss();
+void AddSC_event_darkmoon_cannon();
 
 // Pandaria
 // Gate of the Setting Sun
@@ -1020,6 +1033,7 @@ void AddSC_the_veiled_stair();
 void AddSC_krasarang_wilds();
 void AddSC_kun_lai_summit();
 void AddSC_jade_forest();
+void AddSC_unleash_hell();
 void AddSC_townlong_steppes();
 void AddSC_vale_of_eternal_blossoms();
 void AddSC_valley_of_the_four_winds();
@@ -1043,7 +1057,6 @@ void AddSC_boss_sha_of_anger();
 void AddSC_generic_pet_scripts();
 void AddSC_monk_pet_scripts();
 void AddSC_priest_pet_scripts();
-void AddSC_warlock_pet_scripts();
 
 // battlegrounds
 
@@ -1163,6 +1176,7 @@ void AddWorldScripts()
     AddSC_tarecgosa_scripts();
     AddSC_fangs_of_father_scripts();
     AddSC_npc_toy();
+    AddSC_zeppelins();  // #498
 #endif
 }
 
@@ -1375,6 +1389,10 @@ void AddEasternKingdomsScripts()
     AddSC_burning_steppes();
     AddSC_duskwood();
     AddSC_eastern_plaguelands();
+    AddSC_eastern_plaguelands_caravan();
+    AddSC_eastern_plaguelands_chapel();
+    AddSC_eastern_plaguelands_darrowshire();
+    AddSC_eastern_plaguelands_finale();
     AddSC_eversong_woods();
     AddSC_ghostlands();
     AddSC_gilneas();
@@ -1384,6 +1402,12 @@ void AddEasternKingdomsScripts()
     AddSC_loch_modan();
     AddSC_redridge_mountains();
     AddSC_silverpine_forest();
+    AddSC_hillsbrad_purgation();
+    AddSC_hillsbrad_sludge_stormpike();
+    AddSC_hillsbrad_brazie();
+    AddSC_hillsbrad_azurelode();
+    AddSC_hillsbrad_durnholde();
+    AddSC_hillsbrad_headland();
     AddSC_stormwind_city();
     AddSC_stranglethorn_vale();
     AddSC_swamp_of_sorrows();
@@ -1889,6 +1913,8 @@ void AddEventScripts()
     AddSC_event_midsummer_fire_festival();
     AddSC_event_pilgrims_bounty();
     AddSC_event_winter_veil();
+    AddSC_event_darkmoon_ring_toss();
+    AddSC_event_darkmoon_cannon();
 #endif
 }
 
@@ -2088,6 +2114,7 @@ void AddPandariaScripts()
     AddSC_krasarang_wilds();
     AddSC_kun_lai_summit();
     AddSC_jade_forest();
+    AddSC_unleash_hell();
     AddSC_townlong_steppes();
     AddSC_vale_of_eternal_blossoms();
     AddSC_valley_of_the_four_winds();
@@ -2115,7 +2142,8 @@ void AddPetScripts()
     AddSC_generic_pet_scripts();
     AddSC_monk_pet_scripts();
     AddSC_priest_pet_scripts();
-    AddSC_warlock_pet_scripts();
+    // AddSC_warlock_pet_scripts() (Pet/pet_warlock.cpp) is not loaded: its only script is an older npc_wild_imp, and
+    // spell_warlock.cpp registers npc_wild_imp already; a second script with that name stops the server at startup.
 #endif
 }
 
@@ -2153,6 +2181,7 @@ void AddSC_custom_reward();
 void AddSC_boost_profession();
 void AddSC_custom_items();
 void AddSC_solocraft_system();
+void AddSC_npc_vale_chromie();
 
 void AddCustomScripts()
 {
@@ -2164,6 +2193,7 @@ void AddCustomScripts()
 //AddSC_boost_profession();
 //AddSC_custom_items();
 	AddSC_solocraft_system();
+	AddSC_npc_vale_chromie();
 
 #endif
     AddSC_Anticheat();
