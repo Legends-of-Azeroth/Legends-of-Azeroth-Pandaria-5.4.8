@@ -1714,9 +1714,11 @@ class TC_GAME_API Player : public Unit, public GridObject<Player>
     bool SatisfyQuestSkill(Quest const* qInfo, bool msg) const;
     bool SatisfyQuestLevel(Quest const* qInfo, bool msg);
     bool SatisfyQuestLog(bool msg);
-    bool SatisfyQuestDependentQuests(Quest const* qInfo, bool msg) const;
+    bool SatisfyQuestDependentQuests(Quest const* qInfo, bool msg);
     bool SatisfyQuestPreviousQuest(Quest const* qInfo, bool msg) const;
     bool SatisfyQuestDependentPreviousQuests(Quest const* qInfo, bool msg) const;
+    bool SatisfyQuestBreadcrumbQuest(Quest const* qInfo, bool msg);
+    bool SatisfyQuestDependentBreadcrumbQuests(Quest const* qInfo, bool msg) const;
     bool SatisfyQuestClass(Quest const* qInfo, bool msg) const;
     bool SatisfyQuestRace(Quest const* qInfo, bool msg);
     bool SatisfyQuestReputation(Quest const* qInfo, bool msg);
@@ -2216,6 +2218,14 @@ public:
     void UpdatePvP(bool state);
     void UpdateZone(uint32 newZone, uint32 newArea);
     void UpdateArea(uint32 newArea);
+
+#ifdef VALE_PHASE
+    // Vale of Eternal Blossoms pre-5.4 / 5.4 phase toggle
+    void SetValeDestroyed(bool destroyed);
+    void ApplyValePhase(bool update = true);
+    void UpdateValeMusic(bool force = false);
+#endif
+
     void SetNeedsZoneUpdate(bool needsUpdate) { m_needsZoneUpdate = needsUpdate; }
 
     void UpdateZoneDependentAuras(uint32 zone_id);    // zones
@@ -3484,6 +3494,13 @@ protected:
 
     RewardedQuestSet m_RewardedQuests;
     QuestStatusSaveMap m_RewardedQuestsSave;
+
+#ifdef VALE_PHASE
+    // Vale of Eternal Blossoms music state (phase-aware zone music)
+    uint32 _valeMusicArea = 0;
+    uint32 _valeMusicSound = 0;
+    bool   _valeMusicOriginal = false;
+#endif
 
     boost::dynamic_bitset<uint8> _completedQuestBits;
 

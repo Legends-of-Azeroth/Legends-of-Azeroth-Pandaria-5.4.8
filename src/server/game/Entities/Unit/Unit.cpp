@@ -6378,13 +6378,10 @@ void Unit::SendAttackStateUpdate(uint32 HitInfo, Unit* target, uint8 /*SwingType
     SendAttackStateUpdate(&dmgInfo);
 }
 
-bool Unit::HandleAuraProcOnPowerAmount(Unit* victim, uint32 /*damage*/, AuraEffect* triggeredByAura, SpellInfo const* procSpell, uint32 procFlag, uint32 /*procEx*/, uint32 cooldown, ProcTriggerContext const& context)
+bool Unit::HandleAuraProcOnPowerAmount(Unit* victim, uint32 /*damage*/, AuraEffect* triggeredByAura, SpellInfo const* /*procSpell*/, uint32 procFlag, uint32 /*procEx*/, uint32 cooldown, ProcTriggerContext const& context)
 {
     // Get triggered aura spell info
     SpellInfo const* auraSpellInfo = triggeredByAura->GetSpellInfo();
-
-    // Get effect index used for the proc
-    uint32 effIndex = triggeredByAura->GetEffIndex();
 
     // Power amount required to proc the spell
     int32 powerAmountRequired = triggeredByAura->GetAmount();
@@ -6433,59 +6430,6 @@ bool Unit::HandleAuraProcOnPowerAmount(Unit* victim, uint32 /*damage*/, AuraEffe
 
     if (GetPower(powerRequired) != powerAmountRequired)
         return false;
-
-    // Custom requirements (not listed in procEx) Warning! damage dealing after this
-    // Custom triggered spells
-    switch (auraSpellInfo->SpellFamilyName)
-    {
-        case SPELLFAMILY_DRUID:
-        {
-            // Eclipse Mastery Driver Passive
-            if (auraSpellInfo->Id == 79577)
-            {
-                uint32 solarEclipseMarker = 67483;
-                uint32 lunarEclipseMarker = 67484;
-
-                switch (effIndex)
-                {
-                    case 0:
-                    {
-                        if (HasAura(trigger_spell_id))
-                            return false;
-
-                        // Do not proc if proc spell isnt starfire and starsurge
-                        if (procSpell->Id != 2912 && procSpell->Id != 78674)
-                            return false;
-
-                        if (HasAura(solarEclipseMarker))
-                        {
-                            RemoveAurasDueToSpell(solarEclipseMarker);
-                            CastSpell(this, lunarEclipseMarker, true);
-                        }
-                        break;
-                    }
-                    case 1:
-                    {
-                        if (HasAura(trigger_spell_id))
-                            return false;
-
-                        // Do not proc if proc spell isnt wrath and starsurge
-                        if (procSpell->Id != 5176 && procSpell->Id != 78674)
-                            return false;
-
-                        if (HasAura(lunarEclipseMarker))
-                        {
-                            RemoveAurasDueToSpell(lunarEclipseMarker);
-                            CastSpell(this, solarEclipseMarker, true);
-                        }
-
-                        break;
-                    }
-                }
-            }
-            break;
-        }
-    }
 
     if (cooldown && GetTypeId() == TYPEID_PLAYER && ToPlayer()->HasSpellCooldown(trigger_spell_id))
         return false;
@@ -12492,6 +12436,9 @@ void Unit::SetSpeed(UnitMoveType mtype, float rate, bool forced)
 
 void Unit::setDeathState(DeathState s)
 {
+    // Death state needs to be updated before RemoveAllAurasOnDeath() is called, to prevent entering combat
+    m_deathState = s;
+
     if (s != ALIVE && s != JUST_RESPAWNED)
     {
         
@@ -12545,8 +12492,6 @@ void Unit::setDeathState(DeathState s)
         RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_SKINNABLE); // clear skinnable for creature and player (at battleground)
     else if (s == ALIVE)
         ClearComboPointHolders();
-
-    m_deathState = s;
 }
 
 /*########################################
@@ -13443,6 +13388,71 @@ int32 Unit::GetMaxPower(Powers power) const
     return GetInt32Value(UNIT_FIELD_MAX_POWER + powerIndex);
 }
 
+namespace
+{
+    enum class WarlockSpec { None, Affliction, Demonology, Destruction };
+
+    // Each bit in the mask below corresponds to one existing client aura.
+    uint32 const WarlockSpells[10] = {
+        104756, 104759, 123171, // Soul Shards: 1/3, 2/3/4, fourth
+        123728, 123730, 123731, // Glyph of Verdant Spheres equivalents
+        116855, 116920,         // Searing Embers, Cremation
+        122738, 131755          // Master Demonologist, Maximum Fury
+    };
+
+    uint16 WarlockMask(WarlockSpec spec, int shards, int embers, int fury, bool spheres)
+    {
+        uint16 mask = 0;
+        if (spec == WarlockSpec::Affliction || (spec == WarlockSpec::Destruction && spheres))
+        {
+            int count = spec == WarlockSpec::Affliction ? shards / 100 : embers / 10;
+            if (count < 0) count = 0;
+            if (count > 4) count = 4;
+            // Four resources use the two-sphere model plus the fourth model.
+            uint16 const counts[] = { 0, 1, 2, 3, 6 };
+            mask = counts[count] << (spheres ? 3 : 0);
+        }
+        else if (spec == WarlockSpec::Destruction)
+        {
+            if (embers >= 20) mask |= 1u << 6;
+            if (embers >= 30) mask |= 1u << 7;
+        }
+        else if (spec == WarlockSpec::Demonology)
+        {
+            if (fury >= 500) mask |= 1u << 8;
+            if (fury >= 980) mask |= 1u << 9;
+        }
+        return mask;
+    }
+
+    void UpdateWarlockPowerVisuals(Player* player)
+    {
+        if (!player || player->GetClass() != CLASS_WARLOCK || !player->IsInWorld())
+            return;
+
+        WarlockSpec spec = WarlockSpec::None;
+        if (player->IsAlive())
+            switch (player->GetSpecialization())
+            {
+                case SPEC_WARLOCK_AFFLICTION: spec = WarlockSpec::Affliction; break;
+                case SPEC_WARLOCK_DEMONOLOGY: spec = WarlockSpec::Demonology; break;
+                case SPEC_WARLOCK_DESTRUCTION: spec = WarlockSpec::Destruction; break;
+                default: break;
+            }
+
+        uint16 mask = WarlockMask(spec, player->GetPower(POWER_SOUL_SHARDS),
+            player->GetPower(POWER_BURNING_EMBERS), player->GetPower(POWER_DEMONIC_FURY), player->HasAura(56241));
+        for (size_t i = 0; i < 10; ++i)
+        {
+            bool wanted = (mask & (1u << i)) != 0;
+            if (wanted && !player->HasAura(WarlockSpells[i]))
+                player->CastSpell(player, WarlockSpells[i], true);
+            else if (!wanted && player->HasAura(WarlockSpells[i]))
+                player->RemoveAurasDueToSpell(WarlockSpells[i]);
+        }
+    }
+}
+
 void Unit::SetPower(Powers power, int32 val)
 {
     uint32 powerIndex = GetPowerIndex(power);
@@ -13529,28 +13539,8 @@ void Unit::SetPower(Powers power, int32 val)
         }
     }
 
-    if (power == POWER_SHADOW_ORBS)
-    {
-        if (val > 0)
-        {
-            if (!HasAura(77487))
-            {
-                if (HasAura(57985))     // Glyph of Shadow Ravens
-                    CastSpell(this, 127850, true);
-                else                    // Shadow Orb visual
-                    CastSpell(this, 77487, true);
-            }
-        }
-        else
-        {
-            RemoveAurasDueToSpell(77487);
-            RemoveAurasDueToSpell(127850);
-        }
-        if (val == GetMaxPower(power))  // Devouring Plague announcement
-            CastSpell(this, 124495, true);
-        else
-            RemoveAurasDueToSpell(124495);
-    }
+    if (power == POWER_SOUL_SHARDS || power == POWER_BURNING_EMBERS || power == POWER_DEMONIC_FURY)
+        UpdateWarlockPowerVisuals(ToPlayer());
 }
 
 void Unit::SetMaxPower(Powers power, int32 val)
@@ -18237,7 +18227,7 @@ void Unit::WriteMovementInfo(WorldPacket& data, Movement::ExtraMovementStatusEle
             break;
         case MSETimestamp:
             if (hasTimestamp)
-                data << getMSTime();
+                data << (mi.time ? mi.time : getMSTime());
             break;
         case MSEPositionX:
             data << GetPositionX();

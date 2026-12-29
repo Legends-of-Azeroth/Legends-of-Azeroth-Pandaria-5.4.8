@@ -7975,6 +7975,123 @@ void Player::UpdateArea(uint32 newArea)
         SetGroupUpdateFlag(GROUP_UPDATE_FLAG_AREA | GROUP_UPDATE_FLAG_PHASE);
 }
 
+#ifdef VALE_PHASE
+// Vale of Eternal Blossoms restoration support.
+// The marker quest is never offered to players; it is only used as a persistent
+// per-character flag.  The phase itself is kept on the player permanently and
+// is changed only by the Chromie gossip script (or another script), so leaving
+// the zone can never reset it.
+void Player::ApplyValePhase(bool update)
+{
+    uint32 const markerQuest = 900001;
+    bool const destroyed = m_RewardedQuests.find(markerQuest) != m_RewardedQuests.end();
+
+    bool changed = SetPhased(3402, false, !destroyed);
+    changed = SetPhased(3403, false, destroyed) || changed;
+
+    if (!changed)
+        return;
+
+    RebuildTerrainSwaps();
+
+    if (update && IsInWorld())
+    {
+        GetSession()->SendSetPhaseShift(GetPhases(), GetTerrainSwaps(), GetWorldMapSwaps());
+        UpdateObjectVisibility();
+        UpdateValeMusic(true);
+    }
+}
+
+void Player::SetValeDestroyed(bool destroyed)
+{
+    uint32 const markerQuest = 900001;
+
+    if (destroyed)
+    {
+        m_RewardedQuests.insert(markerQuest);
+        m_RewardedQuestsSave[markerQuest] = true;
+    }
+    else
+    {
+        m_RewardedQuests.erase(markerQuest);
+        m_RewardedQuestsSave[markerQuest] = false;
+    }
+
+    PhaseUpdateData phaseUpdateData;
+    phaseUpdateData.AddQuestUpdate(markerQuest);
+    phaseMgr.NotifyConditionChanged(phaseUpdateData);
+
+    // Persist the marker immediately. Without this a crash before logout would
+    // lose the toggle, and the player would log back into the other Vale state.
+    CharacterDatabaseTransaction trans = CharacterDatabaseTransaction(nullptr);
+    _SaveQuestStatus(trans);
+
+    // Apply the phase list directly; it is intentionally not driven by
+    // `phase_area`, which would drop it whenever the player left the zone.
+    ApplyValePhase(true);
+
+    // Re-evaluate the 5.4 sha-outbreak area phase against the new marker state.
+    UpdateAreaAndZonePhase();
+}
+
+void Player::UpdateValeMusic(bool force)
+{
+    if (GetMapId() != 870 || GetZoneId() != 5840)
+    {
+        _valeMusicArea = 0;
+        _valeMusicSound = 0;
+        _valeMusicOriginal = false;
+        return;
+    }
+
+    bool const original = HasPhaseList(3402);
+    uint32 const area = GetAreaId();
+
+    time_t const now = sWorld->GetGameTime();
+    struct tm localTime;
+#ifdef _WIN32
+    localtime_s(&localTime, &now);
+#else
+    localtime_r(&now, &localTime);
+#endif
+    bool const day = localTime.tm_hour >= 6 && localTime.tm_hour < 18;
+
+    uint32 soundId;
+    if (original)
+    {
+        // Pre-5.4 Vale always uses the original "general walk" music, even in
+        // the subzones that 5.4 re-scored with the corrupted tracks.
+        soundId = day ? 29205 : 30638;
+    }
+    else
+    {
+        // 5.4 Vale: only Whitepetal Lake and the Golden Pagoda use corrupted
+        // music; the rest of the zone keeps the general track.
+        switch (area)
+        {
+            case 6036: // The Golden Pagoda (corrupted - worst)
+                soundId = day ? 39683 : 39684;
+                break;
+            case 6034: // Whitepetal Lake (corrupted - moderate)
+                soundId = day ? 39685 : 39686;
+                break;
+            default:
+                soundId = day ? 29205 : 30638;
+                break;
+        }
+    }
+
+    if (!force && area == _valeMusicArea && soundId == _valeMusicSound && original == _valeMusicOriginal)
+        return;
+
+    PlayDirectMusic(soundId, this);
+
+    _valeMusicArea = area;
+    _valeMusicSound = soundId;
+    _valeMusicOriginal = original;
+}
+#endif
+
 void Player::UpdateZone(uint32 newZone, uint32 newArea)
 {
     phaseMgr.AddUpdateFlag(PHASE_UPDATE_FLAG_ZONE_UPDATE);
@@ -8014,6 +8131,12 @@ void Player::UpdateZone(uint32 newZone, uint32 newArea)
         GetMap()->GetOrGenerateZoneDefaultWeather(newZone);
 
     GetMap()->SendZoneDynamicInfo(newZone, this);
+
+#ifdef VALE_PHASE
+    // The zone dynamic music is sent above; immediately re-apply the
+    // phase-specific Vale music so the correct track wins.
+    UpdateValeMusic(true);
+#endif
 
     sScriptMgr->OnPlayerUpdateZone(this, newZone, newArea);
 
@@ -8761,10 +8884,6 @@ void Player::_ApplyWeaponDependentAuraMods(Item* item, WeaponAttackType attackTy
     if (AuraEffect* driver = GetAuraEffect(108562, EFFECT_0))
         driver->RecalculateAmount();
 
-    // Glyph of Bladed Judgment
-    if (AuraEffect* driver = GetAuraEffect(203782, EFFECT_0))
-        driver->RecalculateAmount();
-
     // We CAN'T do it right now, it causes bugs.
     m_Events.Schedule(1, [=]
     {
@@ -9127,6 +9246,7 @@ void Player::CastItemUseSpell(Item* item, SpellCastTargets const& targets, uint8
         Spell* spell = new Spell(this, spellInfo, TRIGGERED_NONE);
         spell->m_CastItem = item;
         spell->m_cast_count = cast_count;                   //set count of casts
+        spell->m_glyphIndex = glyphIndex;                   // glyph index
         spell->SetSpellValue(SPELLVALUE_BASE_POINT0, learning_spell_id);
         spell->prepare(&targets);
         return;
@@ -9954,7 +10074,7 @@ void Player::SendInitWorldStates(uint32 zoneid, uint32 areaid)
     // data depends on zoneid/mapid...
     Battleground* bg = GetBattleground();
     uint32 mapid = GetMapId();
-    OutdoorPvP* pvp = sOutdoorPvPMgr->GetOutdoorPvPToZoneId(zoneid);
+    OutdoorPvP* pvp = sOutdoorPvPMgr->GetOutdoorPvPToZoneId(GetMap(), zoneid);
     InstanceScript* instance = GetInstanceScript();
     Battlefield* bf = sBattlefieldMgr->GetBattlefieldToZoneId(zoneid);
 
@@ -16961,9 +17081,10 @@ bool Player::SatisfyQuestLog(bool msg)
     return false;
 }
 
-bool Player::SatisfyQuestDependentQuests(Quest const* qInfo, bool msg) const
+bool Player::SatisfyQuestDependentQuests(Quest const* qInfo, bool msg)
 {
-    return SatisfyQuestPreviousQuest(qInfo, msg) && SatisfyQuestDependentPreviousQuests(qInfo, msg);
+    return SatisfyQuestPreviousQuest(qInfo, msg) && SatisfyQuestDependentPreviousQuests(qInfo, msg) &&
+        SatisfyQuestBreadcrumbQuest(qInfo, msg) && SatisfyQuestDependentBreadcrumbQuests(qInfo, msg);
 }
 
 bool Player::SatisfyQuestPreviousQuest(Quest const* qInfo, bool msg) const
@@ -17047,6 +17168,45 @@ bool Player::SatisfyQuestDependentPreviousQuests(Quest const* qInfo, bool msg) c
     }
 
     return false;
+}
+
+bool Player::SatisfyQuestBreadcrumbQuest(Quest const* qInfo, bool msg)
+{
+    uint32 targetId = std::abs(qInfo->GetBreadcrumbForQuestId());
+    if (!targetId)
+        return true;
+
+    Quest const* target = sObjectMgr->GetQuestTemplate(targetId);
+    if (target && CanTakeQuest(target, false))
+        return true;
+
+    if (msg)
+    {
+        SendCanTakeQuestResponse(QUEST_ERR_NONE);
+        TC_LOG_DEBUG("misc", "SatisfyQuestBreadcrumbQuest: Sent QUEST_ERR_NONE (questId: {}) because its target quest {} is not available.", qInfo->GetQuestId(), targetId);
+    }
+
+    return false;
+}
+
+bool Player::SatisfyQuestDependentBreadcrumbQuests(Quest const* qInfo, bool msg) const
+{
+    for (uint32 breadcrumbId : qInfo->DependentBreadcrumbQuests)
+    {
+        QuestStatus status = GetQuestStatus(breadcrumbId);
+        if (status == QUEST_STATUS_INCOMPLETE || status == QUEST_STATUS_COMPLETE || status == QUEST_STATUS_FAILED)
+        {
+            if (msg)
+            {
+                SendCanTakeQuestResponse(QUEST_ERR_NONE);
+                TC_LOG_DEBUG("misc", "SatisfyQuestDependentBreadcrumbQuests: Sent QUEST_ERR_NONE (questId: {}) because its breadcrumb quest {} is in the log.", qInfo->GetQuestId(), breadcrumbId);
+            }
+
+            return false;
+        }
+    }
+
+    return true;
 }
 
 bool Player::SatisfyQuestClass(Quest const* qInfo, bool msg) const
@@ -19384,6 +19544,13 @@ bool Player::LoadFromDB(ObjectGuid guid, CharacterDatabaseQueryHolder const& hol
 
     _LoadDeserterInfo(holder.GetPreparedResult(PLAYER_LOGIN_QUERY_LOAD_DESERTER_INFO));
     _LoadBattlegroundStats(holder.GetPreparedResult(PLAYER_LOGIN_QUERY_LOAD_BATTLGEROUND_STATS));
+
+#ifdef VALE_PHASE
+    // Restore the character's Vale phase from the hidden marker quest. This is
+    // applied here (before the player is added to the map) so the first
+    // SMSG_PHASE_SHIFT_CHANGE already contains the correct phase/terrain swap.
+    ApplyValePhase(false);
+#endif
 
     return true;
 }
@@ -26343,7 +26510,10 @@ bool Player::HasQuestForGO(int32 goId) const
 
 void Player::UpdateForQuestWorldObjects()
 {
-    if (m_clientGUIDs.empty())
+    // Leaving an LFG group can teleport us before the group refreshes quest
+    // objects. The old visibility cache survives until AddPlayerToMap, but
+    // the client has already received SMSG_NEW_WORLD and retired those objects.
+    if (!IsInWorld() || m_clientGUIDs.empty())
         return;
 
     UpdateData udata(GetMapId());
@@ -26480,7 +26650,7 @@ void Player::AutoUnequipOffhandIfNeed(bool force /*= false*/)
 
 OutdoorPvP* Player::GetOutdoorPvP() const
 {
-    return sOutdoorPvPMgr->GetOutdoorPvPToZoneId(GetZoneId());
+    return sOutdoorPvPMgr->GetOutdoorPvPToZoneId(GetMap(), GetZoneId());
 }
 
 bool Player::HasItemFitToSpellRequirements(SpellInfo const* spellInfo, Item const* ignoreItem) const

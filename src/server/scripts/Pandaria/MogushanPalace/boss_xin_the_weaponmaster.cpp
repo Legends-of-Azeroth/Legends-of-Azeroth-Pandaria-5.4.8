@@ -1,5 +1,5 @@
 /*
-* This file is part of the Pandaria 5.4.8 Project. See THANKS file for Copyright information
+* This file is part of the Legends of Azeroth Pandaria Project. See THANKS file for Copyright information
 *
 * This program is free software; you can redistribute it and/or modify it
 * under the terms of the GNU General Public License as published by the
@@ -1024,54 +1024,43 @@ class spell_dart_damage : public SpellScriptLoader
         }
 };
 
-class spell_dart : public SpellScriptLoader
+class spell_dart : public SpellScript
 {
-    public:
-        spell_dart() : SpellScriptLoader("spell_dart") { }
+    PrepareSpellScript(spell_dart);
 
-        class spell_dart_SpellScript : public SpellScript
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return true;
+    }
+
+    // set up initial variables and check if caster is creature
+    // this will let use safely use ToCreature() casts in entire script
+    bool Load() override
+    {
+        return true;
+    }
+
+    void SelectTarget(std::list<WorldObject*>& targetList)
+    {
+        if (!GetCaster())
+            return;
+
+        if (targetList.empty())
         {
-            PrepareSpellScript(spell_dart_SpellScript);
-
-            bool Validate(SpellInfo const* /*spellInfo*/) override
-            {
-                return true;
-            }
-
-            // set up initial variables and check if caster is creature
-            // this will let use safely use ToCreature() casts in entire script
-            bool Load() override
-            {
-                return true;
-            }
-
-            void SelectTarget(std::list<WorldObject*>& targetList)
-            {
-                if (!GetCaster())
-                    return;
-
-                if (targetList.empty())
-                {
-                    FinishCast(SPELL_FAILED_NO_VALID_TARGETS);
-                    return;
-                }
-
-                //Select the two targets.
-                std::list<WorldObject*> targets = targetList;
-                targetList.remove_if (OnlyTriggerInFrontPredicate(GetCaster()));
-                targetList.remove_if (CheckIfValidTarget());
-            }
-
-            void Register() override
-            {
-                OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_dart_SpellScript::SelectTarget, EFFECT_0, TARGET_UNIT_SRC_AREA_ENTRY);
-            }
-        };
-
-        SpellScript* GetSpellScript() const override
-        {
-            return new spell_dart_SpellScript();
+            FinishCast(SPELL_FAILED_NO_VALID_TARGETS);
+            return;
         }
+
+        //Select the two targets.
+        std::list<WorldObject*> targets = targetList;
+        targetList.remove_if (OnlyTriggerInFrontPredicate(GetCaster()));
+        targetList.remove_if (CheckIfValidTarget());
+    }
+
+    void Register() override
+    {
+        OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_dart::SelectTarget, EFFECT_0, TARGET_UNIT_SRC_AREA_ENEMY);
+    }
 };
 
 class TargetCheck
@@ -1266,7 +1255,7 @@ void AddSC_boss_xin_the_weaponmaster()
     new npc_fire_ring_trigger();
     new npc_faintly_glowing_gem();
     new npc_mp_quilen_guardian();
-    new spell_dart();
+    RegisterSpellScript(spell_dart);
     new spell_dart_damage();
     new spell_activate_blades();
     new spell_turn_off_blades();

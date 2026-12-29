@@ -4914,8 +4914,6 @@ class spell_brawlers_guild_rain_dance : public SpellScript
     void Register() override
     {
         OnDestinationTargetSelect += SpellDestinationTargetSelectFn(spell_brawlers_guild_rain_dance::SelectTargets, EFFECT_0, TARGET_DEST_CASTER_RANDOM);
-        OnDestinationTargetSelect += SpellDestinationTargetSelectFn(spell_brawlers_guild_rain_dance::SelectTargets, EFFECT_2, TARGET_DEST_CASTER_RANDOM);
-        OnDestinationTargetSelect += SpellDestinationTargetSelectFn(spell_brawlers_guild_rain_dance::SelectTargets, EFFECT_3, TARGET_DEST_CASTER_RANDOM);
     }
 };
 

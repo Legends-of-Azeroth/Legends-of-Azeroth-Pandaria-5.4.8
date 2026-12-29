@@ -3160,7 +3160,7 @@ class spell_focused_lightning_aoe_trash : public SpellScript
 
     void Register() override
     {
-        OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_focused_lightning_aoe_trash::SelectTargets, EFFECT_0, TARGET_UNIT_SRC_AREA_ENTRY);
+        OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_focused_lightning_aoe_trash::SelectTargets, EFFECT_0, TARGET_UNIT_SRC_AREA_ENEMY);
         OnEffectHitTarget += SpellEffectFn(spell_focused_lightning_aoe_trash::HandleEffectHitTarget, EFFECT_0, SPELL_EFFECT_DUMMY);
     }
 };
@@ -4057,7 +4057,7 @@ void AddSC_throne_of_thunder()
     new creature_script<npc_skittering_spiderling>("npc_skittering_spiderling");
     new creature_script<npc_rotting_scavenger>("npc_rotting_scavenger");
 
-    new spell_script<spell_focused_lightning_aoe_trash>("spell_focused_lightning_aoe_trash");
+    RegisterSpellScript(spell_focused_lightning_aoe_trash);
     new aura_script<spell_storm_weapon>("spell_storm_weapon");
     new spell_script<spell_storm_energy>("spell_storm_energy");
     new spell_storm_weapon_aura();

@@ -1,5 +1,5 @@
 /*
-* This file is part of the Pandaria 5.4.8 Project. See THANKS file for Copyright information
+* This file is part of the Legends of Azeroth Pandaria Project. See THANKS file for Copyright information
 *
 * This program is free software; you can redistribute it and/or modify it
 * under the terms of the GNU General Public License as published by the
@@ -132,32 +132,11 @@ class boss_flameweaver_koegler : public CreatureScript
             {
                 _JustDied();
                 Talk(TALK_DEATH);
-
-                if (instance)
-                {
-                    instance->SetData(BOSS_FLAMEWEAVER_KOEGLER, DONE);
-                    instance->SendEncounterUnit(ENCOUNTER_FRAME_DISENGAGE, me);
-                }
-
-                if (instance)
-                {
-                    if (Creature* Crusader = ObjectAccessor::GetCreature(*me, instance->GetGuidData(NPC_HOODED_CRUSADER)))
-                    {
-                        Crusader->SetVisible(true);
-                        Crusader->AI()->DoAction(ACTION_KODEX);
-                    }
-                }
             }
 
             void EnterEvadeMode(EvadeReason why = EVADE_REASON_OTHER) override
             {
-                _DespawnAtEvade();
-
-                if (instance)
-                {
-                    instance->SendEncounterUnit(ENCOUNTER_FRAME_DISENGAGE, me);
-                    instance->SetData(BOSS_FLAMEWEAVER_KOEGLER, FAIL);
-                }
+                BossAI::EnterEvadeMode();
                 summons.DespawnAll();
             }
 
@@ -165,13 +144,6 @@ class boss_flameweaver_koegler : public CreatureScript
             {
                 _JustEngagedWith();
                 Talk(TALK_AGGRO);
-
-                if (instance)
-                {
-                    instance->SetData(BOSS_FLAMEWEAVER_KOEGLER, IN_PROGRESS);
-                    instance->SendEncounterUnit(ENCOUNTER_FRAME_ENGAGE, me);
-                }
-
                 nonCombatEvents.CancelEvent(EVENT_DRAGON_BREATH_INTRO);
                 me->RemoveAllAuras();
                 GetEvents();
@@ -349,42 +321,31 @@ class boss_flameweaver_koegler : public CreatureScript
 };
 
 // Book burner 113364
-class spell_koegler_book_burner : public SpellScriptLoader
+class spell_koegler_book_burner : public SpellScript
 {
-    public:
-        spell_koegler_book_burner() : SpellScriptLoader("spell_koegler_book_burner") { }
+    PrepareSpellScript(spell_koegler_book_burner);
 
-        class spell_koegler_book_burner_SpellScript : public SpellScript
-        {
-            PrepareSpellScript(spell_koegler_book_burner_SpellScript);
+    void HandleScript(SpellEffIndex /*effIndex*/)
+    {
+        Unit* target = GetHitUnit();
+        Unit* caster = GetCaster();
 
-            void HandleScript(SpellEffIndex /*effIndex*/)
-            {
-                Unit* target = GetHitUnit();
-                Unit* caster = GetCaster();
+        if (!target || !caster)
+            return;
 
-                if (!target || !caster)
-                    return;
+        if (target->GetTypeId() == TYPEID_PLAYER)
+            return;
 
-                if (target->GetTypeId() == TYPEID_PLAYER)
-                    return;
+        if (!target->HasAura(SPELL_BURNING_BOOKS))
+            target->CastSpell(target, SPELL_BURNING_BOOKS, true);
 
-                if (!target->HasAura(SPELL_BURNING_BOOKS))
-                    target->CastSpell(target, SPELL_BURNING_BOOKS, true);
+        SetHitDamage(0);
+    }
 
-                SetHitDamage(0);
-            }
-
-            void Register() override
-            {
-                OnEffectHitTarget += SpellEffectFn(spell_koegler_book_burner_SpellScript::HandleScript, EFFECT_1, SPELL_EFFECT_SCHOOL_DAMAGE);
-            }
-        };
-
-        SpellScript* GetSpellScript() const override
-        {
-            return new spell_koegler_book_burner_SpellScript();
-        }
+    void Register() override
+    {
+        OnEffectHitTarget += SpellEffectFn(spell_koegler_book_burner::HandleScript, EFFECT_1, SPELL_EFFECT_SCHOOL_DAMAGE);
+    }
 };
 
 // Dragon Breath Targeting 59198
@@ -453,37 +414,26 @@ class npc_dragon_breath_targeting : public CreatureScript
 };
 
 // Dragon Breath 113641
-class spell_dragon_breath_sc : public SpellScriptLoader
+class spell_dragon_breath_sc : public SpellScript
 {
-    public:
-        spell_dragon_breath_sc() : SpellScriptLoader("spell_dragon_breath_sc") { }
+    PrepareSpellScript(spell_dragon_breath_sc);
 
-        class spell_dragon_breath_sc_SpellScript : public SpellScript
-        {
-            PrepareSpellScript(spell_dragon_breath_sc_SpellScript);
+    void HandleAfterCast()
+    {
+        if (Unit* caster = GetCaster())
+            caster->SummonCreature(NPC_DRAGON_BREATH_TARGET, DragonBreathMover, TEMPSUMMON_TIMED_DESPAWN, Milliseconds(10 * IN_MILLISECONDS));
+    }
 
-            void HandleAfterCast()
-            {
-                if (Unit* caster = GetCaster())
-                    caster->SummonCreature(NPC_DRAGON_BREATH_TARGET, DragonBreathMover, TEMPSUMMON_TIMED_DESPAWN, Milliseconds(10 * IN_MILLISECONDS));
-            }
-
-            void Register() override
-            {
-                AfterCast += SpellCastFn(spell_dragon_breath_sc_SpellScript::HandleAfterCast);
-            }
-        };
-
-        SpellScript* GetSpellScript() const override
-        {
-            return new spell_dragon_breath_sc_SpellScript();
-        }
+    void Register() override
+    {
+        AfterCast += SpellCastFn(spell_dragon_breath_sc::HandleAfterCast);
+    }
 };
 
 void AddSC_boss_flameweaver_koegler()
 {
     new boss_flameweaver_koegler();
     new npc_dragon_breath_targeting();
-    new spell_koegler_book_burner();
-    new spell_dragon_breath_sc();
+    RegisterSpellScript(spell_koegler_book_burner);
+    RegisterSpellScript(spell_dragon_breath_sc);
 }

@@ -183,80 +183,58 @@ class spell_dk_gorefiends_grasp : public SpellScript
 
 // Called by Death Coil (damage) - 47632, Frost Strike - 49143 and Runic Strike - 56815
 // Runic Empowerment - 81229
-class spell_dk_runic_empowerment : public SpellScriptLoader
+class spell_dk_runic_empowerment : public SpellScript
 {
-    public:
-        spell_dk_runic_empowerment() : SpellScriptLoader("spell_dk_runic_empowerment") { }
+    PrepareSpellScript(spell_dk_runic_empowerment);
 
-        class spell_dk_runic_empowerment_SpellScript : public SpellScript
+    void HandleOnHit()
+    {
+        Player* const player = GetCaster()->ToPlayer();
+        if (!player || !player->HasAura(DK_SPELL_RUNIC_EMPOWERMENT))
+            return;
+
+        if (!roll_chance(45))
+            return;
+
+        uint8 runes[MAX_RUNES];
+        uint8* runesEnd = runes;
+
+        for (uint8 i = 0; i < MAX_RUNES; ++i)
+            if (player->GetRune(i).State == RuneState::FullyDepleted)
+                *runesEnd++ = i;
+
+        if (auto const count = std::distance(runes, runesEnd))
         {
-            PrepareSpellScript(spell_dk_runic_empowerment_SpellScript);
+            uint8 const* itr = runes;
+            std::advance(itr, irand(0, count - 1));
 
-            void HandleOnHit()
-            {
-                Player* const player = GetCaster()->ToPlayer();
-                if (!player || !player->HasAura(DK_SPELL_RUNIC_EMPOWERMENT))
-                    return;
-
-                if (!roll_chance(45))
-                    return;
-
-                uint8 runes[MAX_RUNES];
-                uint8* runesEnd = runes;
-
-                for (uint8 i = 0; i < MAX_RUNES; ++i)
-                    if (player->GetRune(i).State == RuneState::FullyDepleted)
-                        *runesEnd++ = i;
-
-                if (auto const count = std::distance(runes, runesEnd))
-                {
-                    uint8 const* itr = runes;
-                    std::advance(itr, irand(0, count - 1));
-
-                    player->ActivateRune(*itr);
-                    player->ResyncRunes(MAX_RUNES);
-                }
-            }
-
-            void Register() override
-            {
-                OnHit += SpellHitFn(spell_dk_runic_empowerment_SpellScript::HandleOnHit);
-            }
-        };
-
-        SpellScript* GetSpellScript() const override
-        {
-            return new spell_dk_runic_empowerment_SpellScript();
+            player->ActivateRune(*itr);
+            player->ResyncRunes(MAX_RUNES);
         }
+    }
+
+    void Register() override
+    {
+        OnHit += SpellHitFn(spell_dk_runic_empowerment::HandleOnHit);
+    }
 };
 
 // Might of Ursoc - 113072
-class spell_dk_might_of_ursoc : public SpellScriptLoader
+class spell_dk_might_of_ursoc : public AuraScript
 {
-    public:
-        spell_dk_might_of_ursoc() : SpellScriptLoader("spell_dk_might_of_ursoc") { }
+    PrepareAuraScript(spell_dk_might_of_ursoc);
 
-        class spell_dk_might_of_ursoc_AuraScript : public AuraScript
-        {
-            PrepareAuraScript(spell_dk_might_of_ursoc_AuraScript);
+    void OnApply(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        if (Unit* caster = GetCaster())
+            if (caster->GetHealthPct() < 15.0f)
+                caster->SetHealth(caster->CountPctFromMaxHealth(15));
+    }
 
-            void OnApply(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
-            {
-                if (Unit* caster = GetCaster())
-                    if (caster->GetHealthPct() < 15.0f)
-                        caster->SetHealth(caster->CountPctFromMaxHealth(15));
-            }
-
-            void Register() override
-            {
-                AfterEffectApply += AuraEffectApplyFn(spell_dk_might_of_ursoc_AuraScript::OnApply, EFFECT_0, SPELL_AURA_MOD_INCREASE_HEALTH_2, AURA_EFFECT_HANDLE_REAL);
-            }
-        };
-
-        AuraScript* GetAuraScript() const override
-        {
-            return new spell_dk_might_of_ursoc_AuraScript();
-        }
+    void Register() override
+    {
+        AfterEffectApply += AuraEffectApplyFn(spell_dk_might_of_ursoc::OnApply, EFFECT_0, SPELL_AURA_MOD_INCREASE_HEALTH_2, AURA_EFFECT_HANDLE_REAL);
+    }
 };
 
 // 118009 - Desecrated ground
@@ -307,65 +285,54 @@ class spell_dk_necrotic_strike : public AuraScript
 };
 
 // Festering Strike - 85948
-class spell_dk_festering_strike : public SpellScriptLoader
+class spell_dk_festering_strike : public SpellScript
 {
-    public:
-        spell_dk_festering_strike() : SpellScriptLoader("spell_dk_festering_strike") { }
+    PrepareSpellScript(spell_dk_festering_strike);
 
-        class spell_dk_festering_strike_SpellScript : public SpellScript
+    void HandleOnHit()
+    {
+        if (Player* _player = GetCaster()->ToPlayer())
         {
-            PrepareSpellScript(spell_dk_festering_strike_SpellScript);
-
-            void HandleOnHit()
+            if (Unit* target = GetHitUnit())
             {
-                if (Player* _player = GetCaster()->ToPlayer())
+                if (Aura *BP = target->GetAura(SPELL_DK_BLOOD_PLAGUE, _player->GetGUID()))
                 {
-                    if (Unit* target = GetHitUnit())
+                    uint32 dur = BP->GetDuration() + 6000;
+                    BP->SetDuration(dur);
+
+                    if (dur > uint32(BP->GetMaxDuration()))
+                        BP->SetMaxDuration(dur);
+
+                    if (auto const PV = target->GetAura(81326, _player->GetGUID()))
                     {
-                        if (Aura *BP = target->GetAura(SPELL_DK_BLOOD_PLAGUE, _player->GetGUID()))
-                        {
-                            uint32 dur = BP->GetDuration() + 6000;
-                            BP->SetDuration(dur);
-
-                            if (dur > uint32(BP->GetMaxDuration()))
-                                BP->SetMaxDuration(dur);
-
-                            if (auto const PV = target->GetAura(81326, _player->GetGUID()))
-                            {
-                                PV->SetDuration(dur);
-                                if (dur > uint32(PV->GetMaxDuration()))
-                                    PV->SetMaxDuration(dur);
-                            }
-                        }
-                        if (Aura *FF = target->GetAura(SPELL_DK_FROST_FEVER, _player->GetGUID()))
-                        {
-                            uint32 dur = FF->GetDuration() + 6000;
-                            FF->SetDuration(dur);
-
-                            if (dur > uint32(FF->GetMaxDuration()))
-                                FF->SetMaxDuration(dur);
-                        }
-                        if (Aura *COI = target->GetAura(DK_SPELL_CHAINS_OF_ICE, _player->GetGUID()))
-                        {
-                            uint32 dur = COI->GetDuration() + 6000;
-                            COI->SetDuration(dur);
-
-                            if (dur > uint32(COI->GetMaxDuration()))
-                                COI->SetMaxDuration(dur);
-                        }
+                        PV->SetDuration(dur);
+                        if (dur > uint32(PV->GetMaxDuration()))
+                            PV->SetMaxDuration(dur);
                     }
                 }
-            }
-            void Register() override
-            {
-                OnHit += SpellHitFn(spell_dk_festering_strike_SpellScript::HandleOnHit);
-            }
-        };
+                if (Aura *FF = target->GetAura(SPELL_DK_FROST_FEVER, _player->GetGUID()))
+                {
+                    uint32 dur = FF->GetDuration() + 6000;
+                    FF->SetDuration(dur);
 
-        SpellScript* GetSpellScript() const override
-        {
-            return new spell_dk_festering_strike_SpellScript();
+                    if (dur > uint32(FF->GetMaxDuration()))
+                        FF->SetMaxDuration(dur);
+                }
+                if (Aura *COI = target->GetAura(DK_SPELL_CHAINS_OF_ICE, _player->GetGUID()))
+                {
+                    uint32 dur = COI->GetDuration() + 6000;
+                    COI->SetDuration(dur);
+
+                    if (dur > uint32(COI->GetMaxDuration()))
+                        COI->SetMaxDuration(dur);
+                }
+            }
         }
+    }
+    void Register() override
+    {
+        OnHit += SpellHitFn(spell_dk_festering_strike::HandleOnHit);
+    }
 };
 
 // 108200 - Remorseless Winter
@@ -622,122 +589,89 @@ class spell_dk_death_strike_heal : public SpellScript
 };
 
 // Purgatory - 116888
-class spell_dk_purgatory : public SpellScriptLoader
+class spell_dk_purgatory : public AuraScript
 {
-    public:
-        spell_dk_purgatory() : SpellScriptLoader("spell_dk_purgatory") { }
+    PrepareAuraScript(spell_dk_purgatory);
 
-        class spell_dk_purgatory_AuraScript : public AuraScript
+    void OnRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        if (Player* _player = GetTarget()->ToPlayer())
         {
-            PrepareAuraScript(spell_dk_purgatory_AuraScript);
-
-            void OnRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
-            {
-                if (Player* _player = GetTarget()->ToPlayer())
-                {
-                    AuraRemoveMode removeMode = GetTargetApplication()->GetRemoveMode();
-                    if (removeMode == AURA_REMOVE_BY_EXPIRE)
-                        _player->CastSpell(_player, DK_SPELL_PURGATORY_INSTAKILL, true);
-                }
-            }
-
-            void Register() override
-            {
-                OnEffectRemove += AuraEffectRemoveFn(spell_dk_purgatory_AuraScript::OnRemove, EFFECT_0, SPELL_AURA_SCHOOL_HEAL_ABSORB, AURA_EFFECT_HANDLE_REAL);
-            }
-        };
-
-        AuraScript* GetAuraScript() const override
-        {
-            return new spell_dk_purgatory_AuraScript();
+            AuraRemoveMode removeMode = GetTargetApplication()->GetRemoveMode();
+            if (removeMode == AURA_REMOVE_BY_EXPIRE)
+                _player->CastSpell(_player, DK_SPELL_PURGATORY_INSTAKILL, true);
         }
+    }
+
+    void Register() override
+    {
+        OnEffectRemove += AuraEffectRemoveFn(spell_dk_purgatory::OnRemove, EFFECT_0, SPELL_AURA_SCHOOL_HEAL_ABSORB, AURA_EFFECT_HANDLE_REAL);
+    }
 };
 
 // Purgatory - 114556
-class spell_dk_purgatory_absorb : public SpellScriptLoader
+class spell_dk_purgatory_absorb : public AuraScript
 {
-    public:
-        spell_dk_purgatory_absorb() : SpellScriptLoader("spell_dk_purgatory_absorb") { }
+    PrepareAuraScript(spell_dk_purgatory_absorb);
 
-        class spell_dk_purgatory_absorb_AuraScript : public AuraScript
+    void CalculateAmount(AuraEffect const* /*auraEffect*/, float& amount, bool& /*canBeRecalculated*/)
+    {
+        amount = -1;
+    }
+
+    void Absorb(AuraEffect * /*auraEffect*/, DamageInfo& dmgInfo, uint32& absorbAmount)
+    {
+        Unit* target = GetTarget();
+
+        if (dmgInfo.GetDamage() < target->GetHealth())
+            return;
+
+        // No damage received under Shroud of Purgatory
+        if (target->ToPlayer()->HasAura(DK_SPELL_SHROUD_OF_PURGATORY))
         {
-            PrepareAuraScript(spell_dk_purgatory_absorb_AuraScript);
-
-            void CalculateAmount(AuraEffect const* /*auraEffect*/, float& amount, bool& /*canBeRecalculated*/)
-            {
-                amount = -1;
-            }
-
-            void Absorb(AuraEffect * /*auraEffect*/, DamageInfo& dmgInfo, uint32& absorbAmount)
-            {
-                Unit* target = GetTarget();
-
-                if (dmgInfo.GetDamage() < target->GetHealth())
-                    return;
-
-                // No damage received under Shroud of Purgatory
-                if (target->ToPlayer()->HasAura(DK_SPELL_SHROUD_OF_PURGATORY))
-                {
-                    absorbAmount = dmgInfo.GetDamage();
-                    return;
-                }
-
-                if (target->ToPlayer()->HasAura(DK_SPELL_PERDITION))
-                    return;
-
-                int32 bp = dmgInfo.GetDamage();
-
-                target->CastCustomSpell(target, DK_SPELL_SHROUD_OF_PURGATORY, &bp, NULL, NULL, true);
-                target->CastSpell(target, DK_SPELL_PERDITION, true);
-                target->SetHealth(1);
-                absorbAmount = dmgInfo.GetDamage();
-            }
-
-            void Register() override
-            {
-                DoEffectCalcAmount += AuraEffectCalcAmountFn(spell_dk_purgatory_absorb_AuraScript::CalculateAmount, EFFECT_0, SPELL_AURA_SCHOOL_ABSORB);
-                OnEffectAbsorb += AuraEffectAbsorbFn(spell_dk_purgatory_absorb_AuraScript::Absorb, EFFECT_0);
-            }
-        };
-
-        AuraScript* GetAuraScript() const override
-        {
-            return new spell_dk_purgatory_absorb_AuraScript();
+            absorbAmount = dmgInfo.GetDamage();
+            return;
         }
+
+        if (target->ToPlayer()->HasAura(DK_SPELL_PERDITION))
+            return;
+
+        int32 bp = dmgInfo.GetDamage();
+
+        target->CastCustomSpell(target, DK_SPELL_SHROUD_OF_PURGATORY, &bp, NULL, NULL, true);
+        target->CastSpell(target, DK_SPELL_PERDITION, true);
+        target->SetHealth(1);
+        absorbAmount = dmgInfo.GetDamage();
+    }
+
+    void Register() override
+    {
+        DoEffectCalcAmount += AuraEffectCalcAmountFn(spell_dk_purgatory_absorb::CalculateAmount, EFFECT_0, SPELL_AURA_SCHOOL_ABSORB);
+        OnEffectAbsorb += AuraEffectAbsorbFn(spell_dk_purgatory_absorb::Absorb, EFFECT_0);
+    }
 };
 
 // Unholy Blight - 115994
-class spell_dk_unholy_blight : public SpellScriptLoader
+class spell_dk_unholy_blight : public SpellScript
 {
-    public:
-        spell_dk_unholy_blight() : SpellScriptLoader("spell_dk_unholy_blight") { }
+    PrepareSpellScript(spell_dk_unholy_blight);
 
-        class spell_dk_unholy_blight_SpellScript : public SpellScript
+    void HandleOnHit()
+    {
+        if (Player* _player = GetCaster()->ToPlayer())
         {
-            PrepareSpellScript(spell_dk_unholy_blight_SpellScript);
-
-            void HandleOnHit()
+            if (Unit* target = GetHitUnit())
             {
-                if (Player* _player = GetCaster()->ToPlayer())
-                {
-                    if (Unit* target = GetHitUnit())
-                    {
-                        _player->CastSpell(target, SPELL_DK_BLOOD_PLAGUE, true);
-                        _player->CastSpell(target, SPELL_DK_FROST_FEVER, true);
-                    }
-                }
+                _player->CastSpell(target, SPELL_DK_BLOOD_PLAGUE, true);
+                _player->CastSpell(target, SPELL_DK_FROST_FEVER, true);
             }
-
-            void Register() override
-            {
-                OnHit += SpellHitFn(spell_dk_unholy_blight_SpellScript::HandleOnHit);
-            }
-        };
-
-        SpellScript* GetSpellScript() const override
-        {
-            return new spell_dk_unholy_blight_SpellScript();
         }
+    }
+
+    void Register() override
+    {
+        OnHit += SpellHitFn(spell_dk_unholy_blight::HandleOnHit);
+    }
 };
 
 // 45524 - Chains of Ice
@@ -781,112 +715,85 @@ class spell_dk_outbreak : public SpellScript
 };
 
 // 50462 - Anti-Magic Shell (on raid member)
-class spell_dk_anti_magic_shell_raid : public SpellScriptLoader
+class spell_dk_anti_magic_shell_raid : public AuraScript
 {
-    public:
-        spell_dk_anti_magic_shell_raid() : SpellScriptLoader("spell_dk_anti_magic_shell_raid") { }
+    PrepareAuraScript(spell_dk_anti_magic_shell_raid);
 
-        class spell_dk_anti_magic_shell_raid_AuraScript : public AuraScript
-        {
-            PrepareAuraScript(spell_dk_anti_magic_shell_raid_AuraScript);
+    uint32 absorbPct;
 
-            uint32 absorbPct;
+    bool Load() override
+    {
+        absorbPct = GetSpellInfo()->Effects[EFFECT_0].CalcValue(GetCaster());
+        return true;
+    }
 
-            bool Load() override
-            {
-                absorbPct = GetSpellInfo()->Effects[EFFECT_0].CalcValue(GetCaster());
-                return true;
-            }
+    void CalculateAmount(AuraEffect const* /*aurEff*/, float& amount, bool& /*canBeRecalculated*/)
+    {
+        // TODO: this should absorb limited amount of damage, but no info on calculation formula
+        amount = -1;
+    }
 
-            void CalculateAmount(AuraEffect const* /*aurEff*/, float& amount, bool& /*canBeRecalculated*/)
-            {
-                // TODO: this should absorb limited amount of damage, but no info on calculation formula
-                amount = -1;
-            }
+    void Absorb(AuraEffect * /*aurEff*/, DamageInfo& dmgInfo, uint32& absorbAmount)
+    {
+         absorbAmount = CalculatePct(dmgInfo.GetDamage(), absorbPct);
+    }
 
-            void Absorb(AuraEffect * /*aurEff*/, DamageInfo& dmgInfo, uint32& absorbAmount)
-            {
-                 absorbAmount = CalculatePct(dmgInfo.GetDamage(), absorbPct);
-            }
-
-            void Register() override
-            {
-                 DoEffectCalcAmount += AuraEffectCalcAmountFn(spell_dk_anti_magic_shell_raid_AuraScript::CalculateAmount, EFFECT_0, SPELL_AURA_SCHOOL_ABSORB);
-                 OnEffectAbsorb += AuraEffectAbsorbFn(spell_dk_anti_magic_shell_raid_AuraScript::Absorb, EFFECT_0);
-            }
-        };
-
-        AuraScript* GetAuraScript() const override
-        {
-            return new spell_dk_anti_magic_shell_raid_AuraScript();
-        }
+    void Register() override
+    {
+         DoEffectCalcAmount += AuraEffectCalcAmountFn(spell_dk_anti_magic_shell_raid::CalculateAmount, EFFECT_0, SPELL_AURA_SCHOOL_ABSORB);
+         OnEffectAbsorb += AuraEffectAbsorbFn(spell_dk_anti_magic_shell_raid::Absorb, EFFECT_0);
+    }
 };
 
 // 50462 - Anti-Magic Shell (on raid member)
-class spell_dk_deaths_advance: public SpellScriptLoader
+class spell_dk_deaths_advance_aura : public AuraScript
 {
-    public:
-        spell_dk_deaths_advance() : SpellScriptLoader("spell_dk_deaths_advance") { }
+    PrepareAuraScript(spell_dk_deaths_advance_aura);
 
-        class spell_dk_deaths_advance_AuraScript : public AuraScript
-        {
-            PrepareAuraScript(spell_dk_deaths_advance_AuraScript);
+    uint32 absorbPct;
 
-            uint32 absorbPct;
+    bool Load() override
+    {
+        absorbPct = GetSpellInfo()->Effects[EFFECT_0].CalcValue(GetCaster());
+        return true;
+    }
 
-            bool Load() override
-            {
-                absorbPct = GetSpellInfo()->Effects[EFFECT_0].CalcValue(GetCaster());
-                return true;
-            }
+    void CalculateEffect(AuraEffect const* /*aurEff*/, float& amount, bool& /*canBeRecalculated*/)
+    {
+        Unit* caster = GetCaster();
+        if (!caster)
+            return;
 
-            void CalculateEffect(AuraEffect const* /*aurEff*/, float& amount, bool& /*canBeRecalculated*/)
-            {
-                Unit* caster = GetCaster();
-                if (!caster)
-                    return;
+        if (caster->HasAura(90259))
+            amount = 0;
+    }
 
-                if (caster->HasAura(90259))
-                    amount = 0;
-            }
+    void Register() override
+    {
+        DoEffectCalcAmount += AuraEffectCalcAmountFn(spell_dk_deaths_advance_aura::CalculateEffect, EFFECT_0, SPELL_AURA_MOD_SPEED_NOT_STACK);
+        DoEffectCalcAmount += AuraEffectCalcAmountFn(spell_dk_deaths_advance_aura::CalculateEffect, EFFECT_1, SPELL_AURA_MOD_MINIMUM_SPEED);
+    }
+};
 
-            void Register() override
-            {
-                 DoEffectCalcAmount += AuraEffectCalcAmountFn(spell_dk_deaths_advance_AuraScript::CalculateEffect, EFFECT_0, SPELL_AURA_MOD_SPEED_NOT_STACK);
-                 DoEffectCalcAmount += AuraEffectCalcAmountFn(spell_dk_deaths_advance_AuraScript::CalculateEffect, EFFECT_1, SPELL_AURA_MOD_MINIMUM_SPEED);
-            }
-        };
+class spell_dk_deaths_advance_spell : public SpellScript
+{
+    PrepareSpellScript(spell_dk_deaths_advance_spell);
 
-        AuraScript* GetAuraScript() const override
-        {
-            return new spell_dk_deaths_advance_AuraScript();
-        }
+    SpellCastResult CheckClass()
+    {
+        if (GetSpellInfo()->Id == 96268)
+            return SPELL_CAST_OK;
 
-        class spell_dk_deaths_advance_SpellScript : public SpellScript
-        {
-            PrepareSpellScript(spell_dk_deaths_advance_SpellScript);
+        if (GetCaster()->HasAura(90259))
+            return SPELL_FAILED_DONT_REPORT;
 
-            SpellCastResult CheckClass()
-            {
-                if (GetSpellInfo()->Id == 96268)
-                    return SPELL_CAST_OK;
+        return SPELL_CAST_OK;
+    }
 
-                if (GetCaster()->HasAura(90259))
-                    return SPELL_FAILED_DONT_REPORT;
-
-                return SPELL_CAST_OK;
-            }
-
-            void Register() override
-            {
-                OnCheckCast += SpellCheckCastFn(spell_dk_deaths_advance_SpellScript::CheckClass);
-            }
-        };
-
-        SpellScript* GetSpellScript() const override
-        {
-            return new spell_dk_deaths_advance_SpellScript();
-        }
+    void Register() override
+    {
+        OnCheckCast += SpellCheckCastFn(spell_dk_deaths_advance_spell::CheckClass);
+    }
 };
 
 // 48707 - Anti-Magic Shell
@@ -928,247 +835,192 @@ class spell_dk_anti_magic_shell : public AuraScript
 };
 
 // 50461 - Anti-Magic Zone
-class spell_dk_anti_magic_zone : public SpellScriptLoader
+class spell_dk_anti_magic_zone : public AuraScript
 {
-    public:
-        spell_dk_anti_magic_zone() : SpellScriptLoader("spell_dk_anti_magic_zone") { }
+    PrepareAuraScript(spell_dk_anti_magic_zone);
 
-        class spell_dk_anti_magic_zone_AuraScript : public AuraScript
-        {
-            PrepareAuraScript(spell_dk_anti_magic_zone_AuraScript);
+    uint32 absorbPct;
 
-            uint32 absorbPct;
+    bool Load() override
+    {
+        absorbPct = GetSpellInfo()->Effects[EFFECT_0].CalcValue(GetCaster());
+        return true;
+    }
 
-            bool Load() override
-            {
-                absorbPct = GetSpellInfo()->Effects[EFFECT_0].CalcValue(GetCaster());
-                return true;
-            }
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        if (!sSpellMgr->GetSpellInfo(DK_SPELL_ANTI_MAGIC_SHELL_TALENT))
+            return false;
+        return true;
+    }
 
-            bool Validate(SpellInfo const* /*spellInfo*/) override
-            {
-                if (!sSpellMgr->GetSpellInfo(DK_SPELL_ANTI_MAGIC_SHELL_TALENT))
-                    return false;
-                return true;
-            }
+    void CalculateAmount(AuraEffect const* /*aurEff*/, float& amount, bool& /*canBeRecalculated*/)
+    {
+        amount = 136800;
+        if (Player* player = GetCaster()->ToPlayer())
+             amount += int32(player->GetStat(STAT_STRENGTH) * 4);
+    }
 
-            void CalculateAmount(AuraEffect const* /*aurEff*/, float& amount, bool& /*canBeRecalculated*/)
-            {
-                amount = 136800;
-                if (Player* player = GetCaster()->ToPlayer())
-                     amount += int32(player->GetStat(STAT_STRENGTH) * 4);
-            }
+    void Absorb(AuraEffect * /*aurEff*/, DamageInfo& dmgInfo, uint32& absorbAmount)
+    {
+         absorbAmount = CalculatePct(dmgInfo.GetDamage(), absorbPct);
+    }
 
-            void Absorb(AuraEffect * /*aurEff*/, DamageInfo& dmgInfo, uint32& absorbAmount)
-            {
-                 absorbAmount = CalculatePct(dmgInfo.GetDamage(), absorbPct);
-            }
-
-            void Register() override
-            {
-                 DoEffectCalcAmount += AuraEffectCalcAmountFn(spell_dk_anti_magic_zone_AuraScript::CalculateAmount, EFFECT_0, SPELL_AURA_SCHOOL_ABSORB);
-                 OnEffectAbsorb += AuraEffectAbsorbFn(spell_dk_anti_magic_zone_AuraScript::Absorb, EFFECT_0);
-            }
-        };
-
-        AuraScript* GetAuraScript() const override
-        {
-            return new spell_dk_anti_magic_zone_AuraScript();
-        }
+    void Register() override
+    {
+         DoEffectCalcAmount += AuraEffectCalcAmountFn(spell_dk_anti_magic_zone::CalculateAmount, EFFECT_0, SPELL_AURA_SCHOOL_ABSORB);
+         OnEffectAbsorb += AuraEffectAbsorbFn(spell_dk_anti_magic_zone::Absorb, EFFECT_0);
+    }
 };
 
 // 47496 - Explode, Ghoul spell for Corpse Explosion
-class spell_dk_ghoul_explode : public SpellScriptLoader
+class spell_dk_ghoul_explode : public SpellScript
 {
-    public:
-        spell_dk_ghoul_explode() : SpellScriptLoader("spell_dk_ghoul_explode") { }
+    PrepareSpellScript(spell_dk_ghoul_explode);
 
-        class spell_dk_ghoul_explode_SpellScript : public SpellScript
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        if (!sSpellMgr->GetSpellInfo(DK_SPELL_CORPSE_EXPLOSION_TRIGGERED))
+            return false;
+        return true;
+    }
+
+    void Suicide(SpellEffIndex /*effIndex*/)
+    {
+        if (Unit* unitTarget = GetHitUnit())
         {
-            PrepareSpellScript(spell_dk_ghoul_explode_SpellScript);
-
-            bool Validate(SpellInfo const* /*spellInfo*/) override
-            {
-                if (!sSpellMgr->GetSpellInfo(DK_SPELL_CORPSE_EXPLOSION_TRIGGERED))
-                    return false;
-                return true;
-            }
-
-            void Suicide(SpellEffIndex /*effIndex*/)
-            {
-                if (Unit* unitTarget = GetHitUnit())
-                {
-                    // Corpse Explosion (Suicide)
-                    unitTarget->CastSpell(unitTarget, DK_SPELL_CORPSE_EXPLOSION_TRIGGERED, true);
-                }
-            }
-
-            void Register() override
-            {
-                OnEffectHitTarget += SpellEffectFn(spell_dk_ghoul_explode_SpellScript::Suicide, EFFECT_1, SPELL_EFFECT_SCHOOL_DAMAGE);
-            }
-        };
-
-        SpellScript* GetSpellScript() const override
-        {
-            return new spell_dk_ghoul_explode_SpellScript();
+            // Corpse Explosion (Suicide)
+            unitTarget->CastSpell(unitTarget, DK_SPELL_CORPSE_EXPLOSION_TRIGGERED, true);
         }
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget += SpellEffectFn(spell_dk_ghoul_explode::Suicide, EFFECT_1, SPELL_EFFECT_SCHOOL_DAMAGE);
+    }
 };
 
 // Death Gate - 52751
-class spell_dk_death_gate : public SpellScriptLoader
+class spell_dk_death_gate : public SpellScript
 {
-    public:
-        spell_dk_death_gate() : SpellScriptLoader("spell_dk_death_gate") { }
+    PrepareSpellScript(spell_dk_death_gate);
 
-        class spell_dk_death_gate_SpellScript : public SpellScript
+    SpellCastResult CheckClass()
+    {
+        if (GetCaster()->GetClass() != CLASS_DEATH_KNIGHT)
         {
-            PrepareSpellScript(spell_dk_death_gate_SpellScript);
-
-            SpellCastResult CheckClass()
-            {
-                if (GetCaster()->GetClass() != CLASS_DEATH_KNIGHT)
-                {
-                    SetCustomCastResultMessage(SPELL_CUSTOM_ERROR_MUST_BE_DEATH_KNIGHT);
-                    return SPELL_FAILED_CUSTOM_ERROR;
-                }
-
-                return SPELL_CAST_OK;
-            }
-
-            void HandleScript(SpellEffIndex effIndex)
-            {
-                PreventHitDefaultEffect(effIndex);
-                if (Unit* target = GetHitUnit())
-                    target->CastSpell(target, GetEffectValue(), false);
-            }
-
-            void Register() override
-            {
-                OnCheckCast += SpellCheckCastFn(spell_dk_death_gate_SpellScript::CheckClass);
-                OnEffectHitTarget += SpellEffectFn(spell_dk_death_gate_SpellScript::HandleScript, EFFECT_0, SPELL_EFFECT_SCRIPT_EFFECT);
-            }
-        };
-
-        SpellScript* GetSpellScript() const override
-        {
-            return new spell_dk_death_gate_SpellScript();
+            SetCustomCastResultMessage(SPELL_CUSTOM_ERROR_MUST_BE_DEATH_KNIGHT);
+            return SPELL_FAILED_CUSTOM_ERROR;
         }
+
+        return SPELL_CAST_OK;
+    }
+
+    void HandleScript(SpellEffIndex effIndex)
+    {
+        PreventHitDefaultEffect(effIndex);
+        if (Unit* target = GetHitUnit())
+            target->CastSpell(target, GetEffectValue(), false);
+    }
+
+    void Register() override
+    {
+        OnCheckCast += SpellCheckCastFn(spell_dk_death_gate::CheckClass);
+        OnEffectHitTarget += SpellEffectFn(spell_dk_death_gate::HandleScript, EFFECT_0, SPELL_EFFECT_SCRIPT_EFFECT);
+    }
 };
 
-class spell_dk_death_pact : public SpellScriptLoader
+class spell_dk_death_pact : public SpellScript
 {
-    public:
-        spell_dk_death_pact() : SpellScriptLoader("spell_dk_death_pact") { }
+    PrepareSpellScript(spell_dk_death_pact);
 
-        class spell_dk_death_pact_SpellScript : public SpellScript
+    SpellCastResult CheckCast()
+    {
+        // Check if we have valid targets, otherwise skip spell casting here
+        if (Player* player = GetCaster()->ToPlayer())
+            for (Unit::ControlList::const_iterator itr = player->m_Controlled.begin(); itr != player->m_Controlled.end(); ++itr)
+                if (Creature* undeadPet = (*itr)->ToCreature())
+                    if (undeadPet->IsAlive() &&
+                        undeadPet->GetOwnerGUID() == player->GetGUID() &&
+                        undeadPet->GetCreatureType() == CREATURE_TYPE_UNDEAD &&
+                        undeadPet->IsWithinDist(player, 100.0f, false))
+                        return SPELL_CAST_OK;
+
+        return SPELL_FAILED_NO_PET;
+    }
+
+    void FilterTargets(std::list<WorldObject*>& targets)
+    {
+        Unit* unit_to_add = NULL;
+        for (std::list<WorldObject*>::iterator itr = targets.begin(); itr != targets.end(); ++itr)
         {
-            PrepareSpellScript(spell_dk_death_pact_SpellScript);
-
-            SpellCastResult CheckCast()
+            if (Unit* unit = (*itr)->ToUnit())
+            if (unit->GetOwnerGUID() == GetCaster()->GetGUID() && unit->GetCreatureType() == CREATURE_TYPE_UNDEAD)
             {
-                // Check if we have valid targets, otherwise skip spell casting here
-                if (Player* player = GetCaster()->ToPlayer())
-                    for (Unit::ControlList::const_iterator itr = player->m_Controlled.begin(); itr != player->m_Controlled.end(); ++itr)
-                        if (Creature* undeadPet = (*itr)->ToCreature())
-                            if (undeadPet->IsAlive() &&
-                                undeadPet->GetOwnerGUID() == player->GetGUID() &&
-                                undeadPet->GetCreatureType() == CREATURE_TYPE_UNDEAD &&
-                                undeadPet->IsWithinDist(player, 100.0f, false))
-                                return SPELL_CAST_OK;
-
-                return SPELL_FAILED_NO_PET;
+                unit_to_add = unit;
+                break;
             }
-
-            void FilterTargets(std::list<WorldObject*>& targets)
-            {
-                Unit* unit_to_add = NULL;
-                for (std::list<WorldObject*>::iterator itr = targets.begin(); itr != targets.end(); ++itr)
-                {
-                    if (Unit* unit = (*itr)->ToUnit())
-                    if (unit->GetOwnerGUID() == GetCaster()->GetGUID() && unit->GetCreatureType() == CREATURE_TYPE_UNDEAD)
-                    {
-                        unit_to_add = unit;
-                        break;
-                    }
-                }
-
-                targets.clear();
-                if (unit_to_add)
-                    targets.push_back(unit_to_add);
-            }
-
-            void Register() override
-            {
-                OnCheckCast += SpellCheckCastFn(spell_dk_death_pact_SpellScript::CheckCast);
-                OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_dk_death_pact_SpellScript::FilterTargets, EFFECT_1, TARGET_UNIT_DEST_AREA_ALLY);
-            }
-        };
-
-        SpellScript* GetSpellScript() const override
-        {
-            return new spell_dk_death_pact_SpellScript();
         }
+
+        targets.clear();
+        if (unit_to_add)
+            targets.push_back(unit_to_add);
+    }
+
+    void Register() override
+    {
+        OnCheckCast += SpellCheckCastFn(spell_dk_death_pact::CheckCast);
+        OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_dk_death_pact::FilterTargets, EFFECT_1, TARGET_UNIT_DEST_AREA_ALLY);
+    }
 };
 
 // Scourge Strike - 55090
-class spell_dk_scourge_strike : public SpellScriptLoader
+class spell_dk_scourge_strike : public SpellScript
 {
-    public:
-        spell_dk_scourge_strike() : SpellScriptLoader("spell_dk_scourge_strike") { }
+    PrepareSpellScript(spell_dk_scourge_strike);
+    float multiplier;
 
-        class spell_dk_scourge_strike_SpellScript : public SpellScript
+    bool Load() override
+    {
+        multiplier = 1.0f;
+        return true;
+    }
+
+    void HandleDummy(SpellEffIndex /*effIndex*/)
+    {
+        Unit* caster = GetCaster();
+        if (Unit* unitTarget = GetHitUnit())
         {
-            PrepareSpellScript(spell_dk_scourge_strike_SpellScript);
-            float multiplier;
-
-            bool Load() override
-            {
-                multiplier = 1.0f;
-                return true;
-            }
-
-            void HandleDummy(SpellEffIndex /*effIndex*/)
-            {
-                Unit* caster = GetCaster();
-                if (Unit* unitTarget = GetHitUnit())
-                {
-                    multiplier = (GetEffectValue() * unitTarget->GetDiseasesByCaster(caster->GetGUID()) / 100.f);
-                    // Death Knight T8 Melee 4P Bonus
-                    if (AuraEffect const* aurEff = caster->GetAuraEffect(SPELL_DK_ITEM_T8_MELEE_4P_BONUS, EFFECT_0))
-                        AddPct(multiplier, aurEff->GetAmount());
-                }
-            }
-
-            void HandleAfterHit()
-            {
-                Unit* caster = GetCaster();
-                if (Unit* unitTarget = GetHitUnit())
-                {
-                    int32 bp = GetHitDamage() * multiplier;
-
-                    if (AuraEffect *aurEff = caster->GetAuraEffectOfRankedSpell(DK_SPELL_BLACK_ICE_R1, EFFECT_0))
-                        AddPct(bp, aurEff->GetAmount());
-
-                    // Mastery: Dreadblade
-                    if (AuraEffect *aurEff = caster->GetAuraEffect(77515, EFFECT_0))
-                        AddPct(bp, aurEff->GetAmount());
-
-                    caster->CastCustomSpell(unitTarget, DK_SPELL_SCOURGE_STRIKE_TRIGGERED, &bp, NULL, NULL, true);
-                }
-            }
-
-            void Register() override
-            {
-                OnEffectHitTarget += SpellEffectFn(spell_dk_scourge_strike_SpellScript::HandleDummy, EFFECT_2, SPELL_EFFECT_DUMMY);
-                AfterHit += SpellHitFn(spell_dk_scourge_strike_SpellScript::HandleAfterHit);
-            }
-        };
-
-        SpellScript* GetSpellScript() const override
-        {
-            return new spell_dk_scourge_strike_SpellScript();
+            multiplier = (GetEffectValue() * unitTarget->GetDiseasesByCaster(caster->GetGUID()) / 100.f);
+            // Death Knight T8 Melee 4P Bonus
+            if (AuraEffect const* aurEff = caster->GetAuraEffect(SPELL_DK_ITEM_T8_MELEE_4P_BONUS, EFFECT_0))
+                AddPct(multiplier, aurEff->GetAmount());
         }
+    }
+
+    void HandleAfterHit()
+    {
+        Unit* caster = GetCaster();
+        if (Unit* unitTarget = GetHitUnit())
+        {
+            int32 bp = GetHitDamage() * multiplier;
+
+            if (AuraEffect *aurEff = caster->GetAuraEffectOfRankedSpell(DK_SPELL_BLACK_ICE_R1, EFFECT_0))
+                AddPct(bp, aurEff->GetAmount());
+
+            // Mastery: Dreadblade
+            if (AuraEffect *aurEff = caster->GetAuraEffect(77515, EFFECT_0))
+                AddPct(bp, aurEff->GetAmount());
+
+            caster->CastCustomSpell(unitTarget, DK_SPELL_SCOURGE_STRIKE_TRIGGERED, &bp, NULL, NULL, true);
+        }
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget += SpellEffectFn(spell_dk_scourge_strike::HandleDummy, EFFECT_2, SPELL_EFFECT_DUMMY);
+        AfterHit += SpellHitFn(spell_dk_scourge_strike::HandleAfterHit);
+    }
 };
 
 // 49576 - Death Grip
@@ -1238,207 +1090,141 @@ class spell_dk_death_grip_effect : public SpellScript
 };
 
 // Glyph of Corpse Explosion - 59336
-class spell_dk_glyph_of_corpse_explosion : public SpellScriptLoader
+class spell_dk_glyph_of_corpse_explosion : public AuraScript
 {
-    public:
-        spell_dk_glyph_of_corpse_explosion() : SpellScriptLoader("spell_dk_glyph_of_corpse_explosion") { }
+    PrepareAuraScript(spell_dk_glyph_of_corpse_explosion);
 
-        class spell_dk_glyph_of_corpse_explosion_AuraScript : public AuraScript
-        {
-            PrepareAuraScript(spell_dk_glyph_of_corpse_explosion_AuraScript);
+    void OnApply(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        if (Player* _player = GetTarget()->ToPlayer())
+            _player->LearnSpell(DK_SPELL_GLYPH_OF_CORPSE_EXPLOSION, false);
+    }
 
-            void OnApply(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
-            {
-                if (Player* _player = GetTarget()->ToPlayer())
-                    _player->LearnSpell(DK_SPELL_GLYPH_OF_CORPSE_EXPLOSION, false);
-            }
+    void OnRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        if (Player* _player = GetTarget()->ToPlayer())
+            if (_player->HasSpell(DK_SPELL_GLYPH_OF_CORPSE_EXPLOSION))
+                _player->RemoveSpell(DK_SPELL_GLYPH_OF_CORPSE_EXPLOSION, false, false);
+    }
 
-            void OnRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
-            {
-                if (Player* _player = GetTarget()->ToPlayer())
-                    if (_player->HasSpell(DK_SPELL_GLYPH_OF_CORPSE_EXPLOSION))
-                        _player->RemoveSpell(DK_SPELL_GLYPH_OF_CORPSE_EXPLOSION, false, false);
-            }
-
-            void Register() override
-            {
-                OnEffectApply += AuraEffectApplyFn(spell_dk_glyph_of_corpse_explosion_AuraScript::OnApply, EFFECT_0, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL);
-                OnEffectRemove += AuraEffectRemoveFn(spell_dk_glyph_of_corpse_explosion_AuraScript::OnRemove, EFFECT_0, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL);
-            }
-        };
-
-        AuraScript* GetAuraScript() const override
-        {
-            return new spell_dk_glyph_of_corpse_explosion_AuraScript();
-        }
+    void Register() override
+    {
+        OnEffectApply += AuraEffectApplyFn(spell_dk_glyph_of_corpse_explosion::OnApply, EFFECT_0, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL);
+        OnEffectRemove += AuraEffectRemoveFn(spell_dk_glyph_of_corpse_explosion::OnRemove, EFFECT_0, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL);
+    }
 };
 
 // Glyph of Horn of Winter - 58680
 // Called by Horn of Winter - 57330
-class spell_dk_glyph_of_horn_of_winter : public SpellScriptLoader
+class spell_dk_glyph_of_horn_of_winter : public SpellScript
 {
-    public:
-        spell_dk_glyph_of_horn_of_winter() : SpellScriptLoader("spell_dk_glyph_of_horn_of_winter") { }
+    PrepareSpellScript(spell_dk_glyph_of_horn_of_winter);
 
-        class spell_dk_glyph_of_horn_of_winter_SpellScript : public SpellScript
-        {
-            PrepareSpellScript(spell_dk_glyph_of_horn_of_winter_SpellScript);
+    void HandleAfterCast()
+    {
+        if (Player* _player = GetCaster()->ToPlayer())
+            if (!_player->IsInCombat() && _player->HasAura(DK_SPELL_GLYPH_OF_HORN_OF_WINTER))
+                _player->CastSpell(_player, DK_SPELL_GLYPH_OF_HORN_OF_WINTER_EFFECT, true);
+    }
 
-            void HandleAfterCast()
-            {
-                if (Player* _player = GetCaster()->ToPlayer())
-                    if (!_player->IsInCombat() && _player->HasAura(DK_SPELL_GLYPH_OF_HORN_OF_WINTER))
-                        _player->CastSpell(_player, DK_SPELL_GLYPH_OF_HORN_OF_WINTER_EFFECT, true);
-            }
-
-            void Register() override
-            {
-                AfterCast += SpellCastFn(spell_dk_glyph_of_horn_of_winter_SpellScript::HandleAfterCast);
-            }
-        };
-
-        SpellScript* GetSpellScript() const override
-        {
-            return new spell_dk_glyph_of_horn_of_winter_SpellScript();
-        }
+    void Register() override
+    {
+        AfterCast += SpellCastFn(spell_dk_glyph_of_horn_of_winter::HandleAfterCast);
+    }
 };
 
 // 145677 - Riposte
-class spell_dk_riposte : public SpellScriptLoader
+class spell_dk_riposte : public AuraScript
 {
-    public:
-        spell_dk_riposte() : SpellScriptLoader("spell_dk_riposte") { }
+    PrepareAuraScript(spell_dk_riposte);
 
-        class spell_dk_riposte_AuraScript : public AuraScript
+    void CalculateAmount(AuraEffect const* , float& amount, bool& canBeRecalculated)
+    {
+        canBeRecalculated = false;
+
+        Unit* const caster = GetCaster();
+        if (!caster)
+            return;
+
+        if (Player const* const player = caster->ToPlayer())
         {
-            PrepareAuraScript(spell_dk_riposte_AuraScript)
-
-            void CalculateAmount(AuraEffect const* , float& amount, bool& canBeRecalculated)
-            {
-                canBeRecalculated = false;
-
-                Unit* const caster = GetCaster();
-                if (!caster)
-                    return;
-
-                if (Player const* const player = caster->ToPlayer())
-                {
-                    uint32 rating = player->GetUInt32Value(PLAYER_FIELD_COMBAT_RATINGS + CR_PARRY);
-                    rating += player->GetUInt32Value(PLAYER_FIELD_COMBAT_RATINGS + CR_DODGE);
-                    amount = CalculatePct(rating, 75);
-                }
-            }
-
-            void Register() override
-            {
-                DoEffectCalcAmount += AuraEffectCalcAmountFn(spell_dk_riposte_AuraScript::CalculateAmount, EFFECT_0, SPELL_AURA_MOD_RATING);
-            }
-        };
-
-        AuraScript* GetAuraScript() const override
-        {
-            return new spell_dk_riposte_AuraScript();
+            uint32 rating = player->GetUInt32Value(PLAYER_FIELD_COMBAT_RATINGS + CR_PARRY);
+            rating += player->GetUInt32Value(PLAYER_FIELD_COMBAT_RATINGS + CR_DODGE);
+            amount = CalculatePct(rating, 75);
         }
+    }
+
+    void Register() override
+    {
+        DoEffectCalcAmount += AuraEffectCalcAmountFn(spell_dk_riposte::CalculateAmount, EFFECT_0, SPELL_AURA_MOD_RATING);
+    }
 };
 
 // Plague Strike - 45462
-class spell_dk_plague_strike : public SpellScriptLoader
+class spell_dk_plague_strike : public SpellScript
 {
-    public:
-        spell_dk_plague_strike() : SpellScriptLoader("spell_dk_plague_strike") { }
+    PrepareSpellScript(spell_dk_plague_strike);
 
-        class spell_dk_plague_strike_SpellScript : public SpellScript
-        {
-            PrepareSpellScript(spell_dk_plague_strike_SpellScript);
+    void HandleDummy(SpellEffIndex /*effIndex*/)
+    {
+        Unit* const caster = GetCaster();
+        if (!caster || !caster->HasAura(51160))
+            return;
 
-            void HandleDummy(SpellEffIndex /*effIndex*/)
-            {
-                Unit* const caster = GetCaster();
-                if (!caster || !caster->HasAura(51160))
-                    return;
+        caster->CastSpell(GetHitUnit(), SPELL_DK_FROST_FEVER, true);
+    }
 
-                caster->CastSpell(GetHitUnit(), SPELL_DK_FROST_FEVER, true);
-            }
+    void Register() override
+    {
+        OnEffectHitTarget += SpellEffectFn(spell_dk_plague_strike::HandleDummy, EFFECT_2, SPELL_EFFECT_TRIGGER_SPELL);
+    }
 
-            void Register() override
-            {
-                OnEffectHitTarget += SpellEffectFn(spell_dk_plague_strike_SpellScript::HandleDummy, EFFECT_2, SPELL_EFFECT_TRIGGER_SPELL);
-            }
-
-        };
-
-        SpellScript* GetSpellScript() const override
-        {
-            return new spell_dk_plague_strike_SpellScript();
-        }
 };
 
 // Unholy Frenzy - 49016
-class spell_dk_unholy_frenzy : public SpellScriptLoader
+class spell_dk_unholy_frenzy : public AuraScript
 {
-    public:
-        spell_dk_unholy_frenzy() : SpellScriptLoader("spell_dk_unholy_frenzy") { }
-        
-        class spell_dk_unholy_frenzy_AuraScript : public AuraScript
-        {
-            PrepareAuraScript(spell_dk_unholy_frenzy_AuraScript)
+    PrepareAuraScript(spell_dk_unholy_frenzy);
 
-            enum
-            {
-                GLYPH_OF_UNHOLY_FRENZY  = 58616
-            };
+    enum
+    {
+        GLYPH_OF_UNHOLY_FRENZY  = 58616
+    };
 
-            void onInitEffects(uint32& effectMask)
-            {
-                auto const caster = GetCaster();
-                if (caster && caster->HasAura(GLYPH_OF_UNHOLY_FRENZY))
-                    effectMask &= ~(1 << EFFECT_1);
-            }
+    void onInitEffects(uint32& effectMask)
+    {
+        auto const caster = GetCaster();
+        if (caster && caster->HasAura(GLYPH_OF_UNHOLY_FRENZY))
+            effectMask &= ~(1 << EFFECT_1);
+    }
 
-            void Register() override
-            {
-                OnInitEffects += AuraInitEffectsFn(spell_dk_unholy_frenzy_AuraScript::onInitEffects);
-            }
-        };
-
-        AuraScript* GetAuraScript() const override
-        {
-            return new spell_dk_unholy_frenzy_AuraScript();
-        }
+    void Register() override
+    {
+        OnInitEffects += AuraInitEffectsFn(spell_dk_unholy_frenzy::onInitEffects);
+    }
 };
 
 // Soul Reaper - 114868
-class spell_dk_soul_reaper_effect : public SpellScriptLoader
+class spell_dk_soul_reaper_effect : public AuraScript
 {
-    public:
-        spell_dk_soul_reaper_effect() : SpellScriptLoader("spell_dk_soul_reaper_effect") { }
-        
-        class spell_dk_soul_reaper_effect_AuraScript : public AuraScript
-        {
-            PrepareAuraScript(spell_dk_soul_reaper_effect_AuraScript)
+    PrepareAuraScript(spell_dk_soul_reaper_effect);
 
-            enum
-            {
-                GLYPH_OF_SWIFT_DEATH  = 146645
-            };
+    enum
+    {
+        GLYPH_OF_SWIFT_DEATH  = 146645
+    };
 
-            void onInitEffects(uint32& effectMask)
-            {
-                auto const caster = GetCaster();
-                if (caster && !caster->HasAura(GLYPH_OF_SWIFT_DEATH))
-                    effectMask &= ~(1 << EFFECT_1);
-            }
+    void onInitEffects(uint32& effectMask)
+    {
+        auto const caster = GetCaster();
+        if (caster && !caster->HasAura(GLYPH_OF_SWIFT_DEATH))
+            effectMask &= ~(1 << EFFECT_1);
+    }
 
-            void Register() override
-            {
-                OnInitEffects += AuraInitEffectsFn(spell_dk_soul_reaper_effect_AuraScript::onInitEffects);
-            }
-        };
-
-        AuraScript* GetAuraScript() const override
-        {
-            return new spell_dk_soul_reaper_effect_AuraScript();
-        }
+    void Register() override
+    {
+        OnInitEffects += AuraInitEffectsFn(spell_dk_soul_reaper_effect::onInitEffects);
+    }
 };
 
 // 43265 - Death and Decay
@@ -3395,98 +3181,167 @@ class spell_dk_blood_gorged : public AuraScript
     }
 };
 
+// 59754 - Rune Tap (Party): 1 blood rune -> 5% max health for party members
+class spell_dk_rune_tap_party : public SpellScript
+{
+    PrepareSpellScript(spell_dk_rune_tap_party);
+
+    void HandleCast()
+    {
+        PreventDefaultEffect(EFFECT_0);
+        Player* dk = GetCaster()->ToPlayer();
+        if (!dk)
+            return;
+
+        bool consumed = false;
+        for (uint8 i = 0; i < MAX_RUNES; ++i)
+        {
+            if (dk->GetCurrentRune(i) == RUNE_BLOOD && !dk->HasRuneCooldown(i))
+            {
+                dk->ConsumeRune(i);
+                dk->SetLastUsedRuneIndex(i);
+                consumed = true;
+                break;
+            }
+        }
+        if (!consumed)
+            return;
+
+        if (Group* grp = dk->GetGroup())
+        {
+            for (GroupReference* itr = grp->GetFirstMember(); itr != nullptr; itr = itr->next())
+            {
+                Player* target = itr->GetSource()->ToPlayer();
+                if (target && target != dk && target->IsAlive())
+                {
+                    int32 heal = int32(target->GetMaxHealth() * 0.05f);
+                    target->SetHealth(target->GetHealth() + heal);
+                }
+            }
+        }
+    }
+
+    void Register() override
+    {
+        OnCast += SpellCastFn(spell_dk_rune_tap_party::HandleCast);
+    }
+};
+
+// 48792 - Icebound Fortitude: 20% DR + stun immunity for 12 sec
+class spell_dk_icebound_fortitude : public SpellScript
+{
+    PrepareSpellScript(spell_dk_icebound_fortitude);
+
+    void HandleCast()
+    {
+        PreventDefaultEffect(EFFECT_0);
+        Unit* caster = GetCaster();
+        if (!caster)
+            return;
+        caster->CastCustomSpell(152656, SPELLVALUE_BASE_POINT0, 20, caster, true);
+        caster->CastCustomSpell(caster, 38563, nullptr, nullptr, nullptr, true);
+    }
+
+    void Register() override
+    {
+        OnCast += SpellCastFn(spell_dk_icebound_fortitude::HandleCast);
+    }
+};
+
 void AddSC_deathknight_spell_scripts()
 {
-    new spell_script<spell_dk_gorefiends_grasp>("spell_dk_gorefiends_grasp");
-    new spell_dk_runic_empowerment();
-    new spell_dk_might_of_ursoc();
-    new aura_script<spell_dk_desecrated_ground>("spell_dk_desecrated_ground");
-    new aura_script<spell_dk_necrotic_strike>("spell_dk_necrotic_strike");
-    new spell_dk_festering_strike();
-    new aura_script<spell_dk_remorseless_winter_targets>("spell_dk_remorseless_winter_targets");
-    new spell_script<spell_dk_remorseless_winter>("spell_dk_remorseless_winter");
-    new aura_script<spell_dk_pillar_of_frost>("spell_dk_pillar_of_frost");
-    new spell_script<spell_dk_blood_charges>("spell_dk_blood_charges");
-    new spell_script<spell_dk_blood_tap>("spell_dk_blood_tap");
-    new spell_script<spell_dk_death_strike>("spell_dk_death_strike");
-    new spell_script<spell_dk_death_strike_heal>("spell_dk_death_strike_heal");
-    new spell_dk_purgatory();
-    new spell_dk_purgatory_absorb();
-    new spell_dk_unholy_blight();
-    new spell_script<spell_dk_chilblains>("spell_dk_chilblains");
-    new spell_script<spell_dk_outbreak>("spell_dk_outbreak");
-    new spell_dk_anti_magic_shell_raid();
-    new aura_script<spell_dk_anti_magic_shell>("spell_dk_anti_magic_shell");
-    new spell_dk_anti_magic_zone();
-    new spell_dk_ghoul_explode();
-    new spell_dk_death_gate();
-    new spell_dk_death_pact();
-    new spell_dk_scourge_strike();
-    new spell_script<spell_dk_death_grip>("spell_dk_death_grip");
-    new spell_script<spell_dk_death_grip_effect>("spell_dk_death_grip_effect");
-    new spell_dk_riposte();
-    new spell_dk_plague_strike();
-    new spell_dk_unholy_frenzy();
-    new spell_dk_glyph_of_horn_of_winter();
-    new spell_dk_soul_reaper_effect();
-    new spell_dk_deaths_advance();
-    new aura_script<spell_dk_death_and_decay>("spell_dk_death_and_decay");
-    new spell_script<spell_dk_glyph_of_death_and_decay>("spell_dk_glyph_of_death_and_decay");
-    new spell_script<spell_dk_death_coil>("spell_dk_death_coil");
-    new spell_script<spell_dk_bone_shield_check>("spell_dk_bone_shield_check");
-    new aura_script<spell_dk_bone_shield>("spell_dk_bone_shield");
-    new spell_script<spell_dk_plague_leech>("spell_dk_plague_leech");
-    new aura_script<spell_dk_sudden_doom>("spell_dk_sudden_doom");
-    new aura_script<spell_dk_threat_of_tassarian>("spell_dk_threat_of_tassarian");
-    new aura_script<spell_dk_vampiric_blood>("spell_dk_vampiric_blood");
-    new aura_script<spell_dk_soul_reaper>("spell_dk_soul_reaper");
-    new spell_script<spell_dk_howling_blast>("spell_dk_howling_blast");
-    new aura_script<spell_dk_rune_converter>("spell_dk_rune_converter");
-    new spell_script<spell_dk_blood_parasite>("spell_dk_blood_parasite");
-    new creature_script<npc_bloodworm>("npc_bloodworm");
-    new aura_script<spell_dk_shadow_infusion_proc>("spell_dk_shadow_infusion_proc");
-    new aura_script<spell_dk_shadow_infusion>("spell_dk_shadow_infusion");
-    new spell_script<spell_dk_dark_transformation>("spell_dk_dark_transformation");
-    new spell_script<spell_dk_ghoul_ability>("spell_dk_ghoul_ability");
-    new spell_script<spell_dk_raise_dead>("spell_dk_raise_dead");
-    new spell_script<spell_dk_death_siphon>("spell_dk_death_siphon");
-    new aura_script<spell_dk_glyph_of_unholy_command>("spell_dk_glyph_of_unholy_command");
-    new spell_script<spell_dk_presence>("spell_dk_presence");
-    new spell_script<spell_dk_blood_boil>("spell_dk_blood_boil");
-    new spell_script<spell_dk_asphyxiate>("spell_dk_asphyxiate");
-    new spell_script<spell_dk_summon_gargoyle>("spell_dk_summon_gargoyle");
-    new creature_script<npc_ebon_gargoyle>("npc_ebon_gargoyle");
-    new spell_script<spell_dk_gargoyle_strike>("spell_dk_gargoyle_strike");
-    new aura_script<spell_dk_relentless_grip>("spell_dk_relentless_grip");
-    new aura_script<spell_dk_dark_simulacrum>("spell_dk_dark_simulacrum");
-    new spell_script<spell_dk_dancing_rune_weapon>("spell_dk_dancing_rune_weapon");
-    new aura_script<spell_dk_dancing_rune_weapon_driver>("spell_dk_dancing_rune_weapon_driver");
-    new aura_script<spell_dk_rune_weapon_scaling>("spell_dk_rune_weapon_scaling");
-    new aura_script<spell_dk_runic_corruption>("spell_dk_runic_corruption");
-    new aura_script<spell_dk_t15_dps_4p_bonus>("spell_dk_t15_dps_4p_bonus");
-    new creature_script<npc_dk_fallen_zandaliari>("npc_dk_fallen_zandaliari");
-    new aura_script<spell_dk_t15_blood_4p_bonus>("spell_dk_t15_blood_4p_bonus");
-    new spell_script<spel_dk_death_shroud_duration>("spel_dk_death_shroud_duration");
-    new aura_script<spell_dk_death_shroud>("spell_dk_death_shroud");
-    new aura_script<spell_dk_t16_dps_4p_bonus>("spell_dk_t16_dps_4p_bonus");
-    new aura_script<spell_dk_t16_blood_2p_bonus>("spell_dk_t16_blood_2p_bonus");
-    new aura_script<spell_dk_t16_blood_4p_bonus>("spell_dk_t16_blood_4p_bonus");
-    new spell_script<spell_dk_frozen_power>("spell_dk_frozen_power");
-    new spell_script<spell_dk_pestilence>("spell_dk_pestilence");
-    new spell_script<spell_dk_glyph_of_strangulate>("spell_dk_glyph_of_strangulate");
-    new aura_script<spell_dk_will_of_the_necropolis>("spell_dk_will_of_the_necropolis");
-    new spell_script<spell_dk_will_of_the_necropolis_rune_tap>("spell_dk_will_of_the_necropolis_rune_tap");
-    new aura_script<spell_dk_crimson_scourge>("spell_dk_crimson_scourge");
-    new aura_script<spell_dk_wild_mushroom_plague_periodic>("spell_dk_wild_mushroom_plague_periodic");
-    new spell_script<spell_dk_wild_mushroom_plague_trigger>("spell_dk_wild_mushroom_plague_trigger");
-    new creature_script<npc_dk_army_of_the_dead_ghoul>("npc_dk_army_of_the_dead_ghoul");
-    new aura_script<spell_dk_glyph_of_the_skeleton>("spell_dk_glyph_of_the_skeleton");
-    new aura_script<spell_dk_glyph_of_regenerative_magic>("spell_dk_glyph_of_regenerative_magic");
-    new aura_script<spell_dk_tricks_of_the_trade_fix>("spell_dk_tricks_of_the_trade_fix");
-    new aura_script<spell_dk_scent_of_blood_main_hand>("spell_dk_scent_of_blood_main_hand");
-    new spell_script<spell_dk_glyph_of_the_loud_horn>("spell_dk_glyph_of_the_loud_horn");
+    RegisterSpellScript(spell_dk_gorefiends_grasp);
+    RegisterSpellScript(spell_dk_runic_empowerment);
+    RegisterSpellScript(spell_dk_might_of_ursoc);
+    RegisterSpellScript(spell_dk_desecrated_ground);
+    RegisterSpellScript(spell_dk_necrotic_strike);
+    RegisterSpellScript(spell_dk_festering_strike);
+    RegisterSpellScript(spell_dk_remorseless_winter_targets);
+    RegisterSpellScript(spell_dk_remorseless_winter);
+    RegisterSpellScript(spell_dk_pillar_of_frost);
+    RegisterSpellScript(spell_dk_blood_charges);
+    RegisterSpellScript(spell_dk_blood_tap);
+    RegisterSpellScript(spell_dk_death_strike);
+    RegisterSpellScript(spell_dk_death_strike_heal);
+    RegisterSpellScript(spell_dk_purgatory);
+    RegisterSpellScript(spell_dk_purgatory_absorb);
+    RegisterSpellScript(spell_dk_unholy_blight);
+    RegisterSpellScript(spell_dk_chilblains);
+    RegisterSpellScript(spell_dk_outbreak);
+    RegisterSpellScript(spell_dk_anti_magic_shell_raid);
+    RegisterSpellScript(spell_dk_anti_magic_shell);
+    RegisterSpellScript(spell_dk_anti_magic_zone);
+    RegisterSpellScript(spell_dk_ghoul_explode);
+    RegisterSpellScript(spell_dk_death_gate);
+    RegisterSpellScript(spell_dk_death_pact);
+    RegisterSpellScript(spell_dk_scourge_strike);
+    RegisterSpellScript(spell_dk_death_grip);
+    RegisterSpellScript(spell_dk_death_grip_effect);
+    RegisterSpellScript(spell_dk_riposte);
+    RegisterSpellScript(spell_dk_plague_strike);
+    RegisterSpellScript(spell_dk_unholy_frenzy);
+    RegisterSpellScript(spell_dk_glyph_of_horn_of_winter);
+    RegisterSpellScript(spell_dk_soul_reaper_effect);
+    RegisterSpellAndAuraScriptPairWithArgs(spell_dk_deaths_advance_aura, spell_dk_deaths_advance_spell, "spell_dk_deaths_advance");
+    RegisterSpellScript(spell_dk_death_and_decay);
+    RegisterSpellScript(spell_dk_glyph_of_death_and_decay);
+    RegisterSpellScript(spell_dk_death_coil);
+    RegisterSpellScript(spell_dk_bone_shield_check);
+    RegisterSpellScript(spell_dk_bone_shield);
+    RegisterSpellScript(spell_dk_plague_leech);
+    RegisterSpellScript(spell_dk_sudden_doom);
+    RegisterSpellScript(spell_dk_threat_of_tassarian);
+    RegisterSpellScript(spell_dk_vampiric_blood);
+    RegisterSpellScript(spell_dk_soul_reaper);
+    RegisterSpellScript(spell_dk_howling_blast);
+    RegisterSpellScript(spell_dk_rune_converter);
+    RegisterSpellScript(spell_dk_blood_parasite);
+    RegisterCreatureAI(npc_bloodworm);
+    RegisterSpellScript(spell_dk_shadow_infusion_proc);
+    RegisterSpellScript(spell_dk_shadow_infusion);
+    RegisterSpellScript(spell_dk_dark_transformation);
+    RegisterSpellScript(spell_dk_ghoul_ability);
+    RegisterSpellScript(spell_dk_raise_dead);
+    RegisterSpellScript(spell_dk_death_siphon);
+    RegisterSpellScript(spell_dk_glyph_of_unholy_command);
+    RegisterSpellScript(spell_dk_presence);
+    RegisterSpellScript(spell_dk_blood_boil);
+    RegisterSpellScript(spell_dk_asphyxiate);
+    RegisterSpellScript(spell_dk_summon_gargoyle);
+    RegisterCreatureAI(npc_ebon_gargoyle);
+    RegisterSpellScript(spell_dk_gargoyle_strike);
+    RegisterSpellScript(spell_dk_relentless_grip);
+    RegisterSpellScript(spell_dk_dark_simulacrum);
+    RegisterSpellScript(spell_dk_dancing_rune_weapon);
+    RegisterSpellScript(spell_dk_dancing_rune_weapon_driver);
+    RegisterSpellScript(spell_dk_rune_weapon_scaling);
+    RegisterSpellScript(spell_dk_runic_corruption);
+    RegisterSpellScript(spell_dk_t15_dps_4p_bonus);
+    RegisterCreatureAI(npc_dk_fallen_zandaliari);
+    RegisterSpellScript(spell_dk_t15_blood_4p_bonus);
+    RegisterSpellScript(spel_dk_death_shroud_duration);
+    RegisterSpellScript(spell_dk_death_shroud);
+    RegisterSpellScript(spell_dk_t16_dps_4p_bonus);
+    RegisterSpellScript(spell_dk_t16_blood_2p_bonus);
+    RegisterSpellScript(spell_dk_t16_blood_4p_bonus);
+    RegisterSpellScript(spell_dk_frozen_power);
+    RegisterSpellScript(spell_dk_pestilence);
+    RegisterSpellScript(spell_dk_glyph_of_strangulate);
+    RegisterSpellScript(spell_dk_will_of_the_necropolis);
+    RegisterSpellScript(spell_dk_will_of_the_necropolis_rune_tap);
+    RegisterSpellScript(spell_dk_crimson_scourge);
+    RegisterSpellScript(spell_dk_wild_mushroom_plague_periodic);
+    RegisterSpellScript(spell_dk_wild_mushroom_plague_trigger);
+    RegisterCreatureAI(npc_dk_army_of_the_dead_ghoul);
+    RegisterSpellScript(spell_dk_glyph_of_the_skeleton);
+    RegisterSpellScript(spell_dk_glyph_of_regenerative_magic);
+    RegisterSpellScript(spell_dk_tricks_of_the_trade_fix);
+    RegisterSpellScript(spell_dk_scent_of_blood_main_hand);
+    RegisterSpellScript(spell_dk_glyph_of_the_loud_horn);
     new atrigger_script<sat_dk_anti_magic_zone>("sat_dk_anti_magic_zone");
-    new spell_script<spell_dk_death_gate_eff>("spell_dk_death_gate_eff");
-    new aura_script<aura_glyph_of_the_geist>("aura_glyph_of_the_geist");
-    new aura_script<spell_dk_blood_gorged>("spell_dk_blood_gorged");
+    RegisterSpellScript(spell_dk_death_gate_eff);
+    RegisterSpellScript(aura_glyph_of_the_geist);
+    RegisterSpellScript(spell_dk_blood_gorged);
+    RegisterSpellScript(spell_dk_rune_tap_party);
+    RegisterSpellScript(spell_dk_icebound_fortitude);
 }

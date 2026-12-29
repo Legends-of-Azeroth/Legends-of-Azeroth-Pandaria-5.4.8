@@ -1533,66 +1533,55 @@ class spell_onyxia_lightning_discharge_triggered : public SpellScriptLoader
         }
 };
 
-class spell_onyxia_lightning_discharge : public SpellScriptLoader
+class spell_onyxia_lightning_discharge : public SpellScript
 {
-    public:
-        spell_onyxia_lightning_discharge() : SpellScriptLoader("spell_onyxia_lightning_discharge") { }
+    PrepareSpellScript(spell_onyxia_lightning_discharge);
 
-        class spell_onyxia_lightning_discharge_SpellScript : public SpellScript
+    void FilterTargets(std::list<WorldObject*>& targets)
+    {
+        if (!GetCaster())
+            return;
+
+        float angleFrom, angleTo;
+        uint32 visSpell;
+        switch (GetSpellInfo()->Id)
         {
-            PrepareSpellScript(spell_onyxia_lightning_discharge_SpellScript);
-
-            void FilterTargets(std::list<WorldObject*>& targets)
-            {
-                if (!GetCaster())
-                    return;
-
-                float angleFrom, angleTo;
-                uint32 visSpell;
-                switch (GetSpellInfo()->Id)
-                {
-                    case SPELL_LIGHTNING_DISCHARGE_F_L: visSpell = SPELL_LIGHTNING_DISCHARGE_F_L_VIS; angleFrom = M_PI/6; angleTo = M_PI/2; break;
-                    case SPELL_LIGHTNING_DISCHARGE_B_L: visSpell = SPELL_LIGHTNING_DISCHARGE_B_L_VIS; angleFrom = M_PI/2; angleTo = 5*M_PI/6; break;
-                    case SPELL_LIGHTNING_DISCHARGE_F_R: visSpell = SPELL_LIGHTNING_DISCHARGE_F_R_VIS; angleFrom = 2*M_PI-M_PI/2; angleTo = 2*M_PI-M_PI/6; break;
-                    case SPELL_LIGHTNING_DISCHARGE_B_R: visSpell = SPELL_LIGHTNING_DISCHARGE_B_R_VIS; angleFrom = 2*M_PI-5*M_PI/6; angleTo = 2*M_PI-M_PI/2; break;
-                    default:
-                        targets.clear();
-                        return;
-                }
-
-                targets.remove_if(AngleCheck(GetCaster(), angleFrom, angleTo));
-
-                if (targets.size() < 4)
-                    for (uint32 i = 0; i < 4 - targets.size(); ++i)
-                        GetCaster()->CastSpell(GetCaster(), visSpell, true);
-            }
-
-            void Register() override
-            {
-                OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_onyxia_lightning_discharge_SpellScript::FilterTargets, EFFECT_0, TARGET_UNIT_TARGET_ANY);
-            }
-
-            class AngleCheck
-            {
-                public:
-                    AngleCheck(Unit* caster, float from, float to) : _caster(caster), _from(from), _to(to) { }
-
-                    bool operator()(WorldObject* unit) const
-                    {
-                        float angle = Position::NormalizeOrientation(_caster->GetRelativeAngle(unit));
-                        return !(_from < angle && angle <= _to);
-                    }
-
-                private:
-                    Unit* _caster;
-                    float _from, _to;
-            };
-        };
-
-        SpellScript* GetSpellScript() const override
-        {
-            return new spell_onyxia_lightning_discharge_SpellScript();
+            case SPELL_LIGHTNING_DISCHARGE_F_L: visSpell = SPELL_LIGHTNING_DISCHARGE_F_L_VIS; angleFrom = M_PI/6; angleTo = M_PI/2; break;
+            case SPELL_LIGHTNING_DISCHARGE_B_L: visSpell = SPELL_LIGHTNING_DISCHARGE_B_L_VIS; angleFrom = M_PI/2; angleTo = 5*M_PI/6; break;
+            case SPELL_LIGHTNING_DISCHARGE_F_R: visSpell = SPELL_LIGHTNING_DISCHARGE_F_R_VIS; angleFrom = 2*M_PI-M_PI/2; angleTo = 2*M_PI-M_PI/6; break;
+            case SPELL_LIGHTNING_DISCHARGE_B_R: visSpell = SPELL_LIGHTNING_DISCHARGE_B_R_VIS; angleFrom = 2*M_PI-5*M_PI/6; angleTo = 2*M_PI-M_PI/2; break;
+            default:
+                targets.clear();
+                return;
         }
+
+        targets.remove_if(AngleCheck(GetCaster(), angleFrom, angleTo));
+
+        if (targets.size() < 4)
+            for (uint32 i = 0; i < 4 - targets.size(); ++i)
+                GetCaster()->CastSpell(GetCaster(), visSpell, true);
+    }
+
+    void Register() override
+    {
+        OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_onyxia_lightning_discharge::FilterTargets, EFFECT_0, TARGET_UNIT_SRC_AREA_ENEMY);
+    }
+
+    class AngleCheck
+    {
+        public:
+            AngleCheck(Unit* caster, float from, float to) : _caster(caster), _from(from), _to(to) { }
+
+            bool operator()(WorldObject* unit) const
+            {
+                float angle = Position::NormalizeOrientation(_caster->GetRelativeAngle(unit));
+                return !(_from < angle && angle <= _to);
+            }
+
+        private:
+            Unit* _caster;
+            float _from, _to;
+    };
 };
 
 class spell_onyxia_lightning_discharge_visual : public SpellScriptLoader
@@ -2136,7 +2125,7 @@ void AddSC_boss_bwd_nefarian()
     new npc_dominion_stalker();
     new go_orb_of_culmination();
     new spell_onyxia_lightning_discharge_triggered();
-    new spell_onyxia_lightning_discharge();
+    RegisterSpellScript(spell_onyxia_lightning_discharge);
     new spell_onyxia_lightning_discharge_visual();
     new spell_children_of_deathwing_aura();
     new spell_children_of_deathwing();

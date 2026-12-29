@@ -60,6 +60,13 @@ else()
   message("* Build with Playerbots   : No")
 endif()
 
+if( VALE_PHASE )
+  message("* Build Vale phase toggle : Yes")
+  add_definitions(-DVALE_PHASE)
+else()
+  message("* Build Vale phase toggle : No (default)")
+endif()
+
 if( TOOLS )
   message("* Build map/vmap tools   : Yes")
   add_definitions(-DNO_CORE_FUNCS)
