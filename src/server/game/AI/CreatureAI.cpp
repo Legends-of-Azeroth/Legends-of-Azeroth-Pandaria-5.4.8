@@ -452,8 +452,14 @@ int32 CreatureAI::VisualizeBoundary(Seconds duration, Unit* owner /*= nullptr*/,
 
 bool CreatureAI::UpdateVictimWithGaze()
 {
-    if (!me->IsInCombat())
+    if (!IsEngaged())
         return false;
+
+    if (!me->IsAlive())
+    {
+        EngagementOver();
+        return false;
+    }
 
     if (me->HasReactState(REACT_PASSIVE))
     {
@@ -488,8 +494,14 @@ bool NeedEvadeIfChallengeNotStarted(uint32 entry, uint32 mapId)
 
 bool CreatureAI::UpdateVictim()
 {
-    if (!me->IsInCombat())
+    if (!IsEngaged())
         return false;
+
+    if (!me->IsAlive())
+    {
+        EngagementOver();
+        return false;
+    }
 
     if (InstanceScript* instance = me->GetInstanceScript())
     {
