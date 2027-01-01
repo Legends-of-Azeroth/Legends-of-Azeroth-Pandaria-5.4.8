@@ -189,6 +189,9 @@ bool AssistDelayEvent::Execute(uint64 /*e_time*/, uint32 /*p_time*/)
             {
                 assistant->SetNoCallAssistance(true);
                 assistant->CombatStart(victim);
+                // EngageWithTarget parity (CatyCore): add a zero-threat entry so the assistant is engaged
+                // and can evade/reset to home when the target dies.
+                assistant->GetThreatManager().AddThreat(victim, 0.0f, nullptr, true, true);
                 if (assistant->IsAIEnabled)
                     assistant->AI()->AttackStart(victim);
             }
