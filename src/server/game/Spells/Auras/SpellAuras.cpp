@@ -1559,7 +1559,8 @@ void Aura::HandleAuraSpecificMods(AuraApplication const* aurApp, Unit* caster, b
     AuraRemoveMode removeMode = aurApp->GetRemoveMode();
     // handle spell_area table
     SpellAreaForAreaMapBounds saBounds = sSpellMgr->GetSpellAreaForAuraMapBounds(GetId());
-    if (saBounds.first != saBounds.second)
+    // detached from map (grid unload at shutdown): GetZoneAndAreaId would hit ASSERT(m_currMap)
+    if (saBounds.first != saBounds.second && (apply || target->FindMap()))
     {
         uint32 zone, area;
         target->GetZoneAndAreaId(zone, area);

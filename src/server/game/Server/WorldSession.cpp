@@ -130,6 +130,8 @@ WorldSession::WorldSession(uint32 id, std::string const& accountName, std::share
     m_latency(0),
     _timeSyncClockDeltaQueue(std::make_unique<boost::circular_buffer<std::pair<int64, uint32>>>(6)),
     _timeSyncClockDelta(0),
+    _timeSyncTimer(0),
+    _timeSyncNextCounter(0),
     m_TutorialsChanged(false),
     _filterAddonMessages(false),
     recruiterId(recruiter),
@@ -391,6 +393,14 @@ bool WorldSession::Update(uint32 diff, PacketFilter& updater)
     // Services timers
     GetBoost()->Update(diff);
     sBattlePayMgr->Update(diff);
+
+    if (_timeSyncTimer > 0)
+    {
+        if (diff >= _timeSyncTimer)
+            SendTimeSync();
+        else
+            _timeSyncTimer -= diff;
+    }
 
     ///- Before we process anything:
     /// If necessary, kick the player from the character select screen
@@ -1636,4 +1646,28 @@ uint32 WorldSession::DosProtection::GetMaxPacketCounterAllowed(uint16 opcode) co
     }
 
     return maxPacketCounterAllowed;
+}
+
+void WorldSession::ResetTimeSync()
+{
+    _timeSyncNextCounter = 0;
+    _pendingTimeSyncRequests.clear();
+}
+
+void WorldSession::SendTimeSync()
+{
+    WorldPacket data(SMSG_TIME_SYNC_REQ, 4);
+    data << _timeSyncNextCounter;
+    SendPacket(&data);
+
+    RegisterTimeSync(_timeSyncNextCounter);
+
+    // Schedule next sync in 10 sec (except for the 2 first packets, which are spaced by only 5s)
+    _timeSyncTimer = _timeSyncNextCounter == 0 ? 5000 : 10000;
+    _timeSyncNextCounter++;
+}
+
+void WorldSession::RegisterTimeSync(uint32 counter)
+{
+    _pendingTimeSyncRequests[counter] = getMSTime();
 }

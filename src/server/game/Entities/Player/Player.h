@@ -3532,9 +3532,6 @@ protected:
     ItemDurationList m_itemDuration;
     time_t m_lastSoulboundTradeItemsUpdateTime = 0;
 
-    void ResetTimeSync();
-    void SendTimeSync();
-
     ResurrectionData* _resurrectionData;
 
     WorldSession* m_session;
@@ -3696,12 +3693,6 @@ protected:
 
     uint32 m_championingFaction = 0;
     Expansions m_championingExpansion = EXPANSION_CLASSIC;
-
-    std::queue<uint32> m_timeSyncQueue;
-
-    uint32 m_timeSyncTimer;
-    uint32 m_timeSyncClient;
-    uint32 m_timeSyncServer;
 
 
     InstanceTimeMap _instanceResetTimes;
