@@ -1660,41 +1660,7 @@ void WorldSession::SendTitleLost(uint32 TitleIndex)
 
 void WorldSession::HandleTimeSyncResp(WorldPackets::Misc::TimeSyncResponse& packet)
 {
-    TC_LOG_DEBUG("network", "CMSG_TIME_SYNC_RESP");
-
-    uint32 counter = packet.Counter;
-    uint32 clientTicks = packet.ClientTicks;
-
-    if (counter != _player->m_timeSyncQueue.front())
-        TC_LOG_DEBUG("network", "Wrong time sync counter from player {} (cheater?)", _player->GetName().c_str());
-
-    TC_LOG_DEBUG("network", "Time sync received: counter {}, client ticks {}, time since last sync {}", counter, clientTicks, clientTicks - _player->m_timeSyncClient);
-
-    uint32 ourTicks = clientTicks + (getMSTime() - _player->m_timeSyncServer);
-
-    // diff should be small
-    TC_LOG_DEBUG("network", "Our ticks: {}, diff {}, latency {}", ourTicks, ourTicks - clientTicks, GetLatency());
-
-    uint32 serverTimeAtSent = _player->m_timeSyncServer;
-    uint32 roundTripDuration = getMSTimeDiff(serverTimeAtSent, getMSTime());
-    uint32 lagDelay = roundTripDuration / 2;
-
-    /*
-    clockDelta = serverTime - clientTime
-    where
-    serverTime: time that was displayed on the clock of the SERVER at the moment when the client processed the SMSG_TIME_SYNC_REQUEST packet.
-    clientTime:  time that was displayed on the clock of the CLIENT at the moment when the client processed the SMSG_TIME_SYNC_REQUEST packet.
-
-    Once clockDelta has been computed, we can compute the time of an event on server clock when we know the time of that same event on the client clock,
-    using the following relation:
-    serverTime = clockDelta + clientTime
-    */
-    int64 clockDelta = (int64)serverTimeAtSent + (int64)lagDelay - (int64)clientTicks;
-    _timeSyncClockDeltaQueue->push_back(std::pair<int64, uint32>(clockDelta, roundTripDuration));
-    ComputeNewClockDelta();
-
-    _player->m_timeSyncClient = clientTicks;
-    _player->m_timeSyncQueue.pop();
+    HandleTimeSync(packet.Counter, packet.ClientTicks);
 }
 
 void WorldSession::HandleResetInstancesOpcode(WorldPackets::Instance::ResetInstances& packet)

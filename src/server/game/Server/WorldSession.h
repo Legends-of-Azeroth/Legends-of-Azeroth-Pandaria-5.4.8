@@ -473,6 +473,10 @@ class TC_GAME_API WorldSession
 
         uint32 AdjustClientMovementTime(uint32 time) const;
         void ComputeNewClockDelta();
+        void ResetTimeSync();
+        void SendTimeSync();
+        void RegisterTimeSync(uint32 counter);
+        void HandleTimeSync(uint32 counter, uint32 clientTicks);
 
         std::atomic<time_t> m_timeOutTime;
         void UpdateTimeOutTime(uint32 diff)
@@ -1306,7 +1310,9 @@ class TC_GAME_API WorldSession
         uint32 m_flags;
         std::unique_ptr<boost::circular_buffer<std::pair<int64, uint32>>> _timeSyncClockDeltaQueue; // first member: clockDelta. Second member: latency of the packet exchange that was used to compute that clockDelta.
         int64 _timeSyncClockDelta;
-        std::map<uint32, uint32> _pendingTimeSyncRequests; // key: counter. value: server time when packet with that counter was sent.
+        std::map<uint32, int64> _pendingTimeSyncRequests; // key: counter. value: server time when packet with that counter was sent.
+        uint32 _timeSyncTimer;
+        uint32 _timeSyncNextCounter;
         TimeValue m_firstCancelModSpeedNoContorlAurasPacket;
         TimeValue m_lastCancelModSpeedNoContorlAurasPacket;
         AccountData m_accountData[NUM_ACCOUNT_DATA_TYPES];
