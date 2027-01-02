@@ -26,6 +26,7 @@ EndScriptData */
 #include "ScriptedEscortAI.h"
 #include "SpellScript.h"
 #include "Object.h"
+#include "PassiveAI.h"
 
 // NPC 53566/54608/54609/54784/54786/55586/55672/56159/56686/64530 - Master Shang Xi | Quest 29408 - The Lesson of the Burning Scroll
 struct npc_master_shang_xiAI : public ScriptedAI
@@ -1744,6 +1745,28 @@ struct npc_aysa_meditationAI : public ScriptedAI
     }
 };
 
+// Mottled Rabbit spawns placed at Corsac Fox (53704) home positions: a fox kill
+// respawns the rabbit immediately so the fox always has something to chase.
+struct npc_mottled_rabbit_chase : public CritterAI
+{
+    npc_mottled_rabbit_chase(Creature* creature) : CritterAI(creature) { }
+
+    void InitializeAI() override
+    {
+        me->SetCorpseDelay(0);
+        CritterAI::InitializeAI();
+    }
+
+    void JustDied(Unit* killer) override
+    {
+        // Only fox kills respawn instantly; keep normal 60s respawn for players.
+        if (!killer || killer->GetTypeId() != TYPEID_UNIT || killer->GetEntry() != 53704)
+            me->SetRespawnTime(60);
+
+        CritterAI::JustDied(killer);
+    }
+};
+
 void AddSC_wandering_island_north()
 {
     RegisterCreatureAI(npc_master_shang_xiAI);
@@ -1778,4 +1801,5 @@ void AddSC_wandering_island_north()
     RegisterSpellScript(spell_gen_summon_living_air);
     new spell_item_huo_offering();
     RegisterCreatureAI(npc_delivery_cart);
+    RegisterCreatureAI(npc_mottled_rabbit_chase);
 }
