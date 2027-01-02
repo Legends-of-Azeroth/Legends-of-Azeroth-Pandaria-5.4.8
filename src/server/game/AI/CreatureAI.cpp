@@ -357,7 +357,7 @@ void CreatureAI::EngagementStart(Unit* who)
 {
     if (IsEngaged())
     {
-        TC_LOG_ERROR("scripts.ai", "CreatureAI::EngagementStart called even though creature is already engaged.");
+        TC_LOG_ERROR("scripts.ai", "CreatureAI::EngagementStart called even though creature is already engaged. Creature entry {} guid {} map {}", me->GetEntry(), me->GetDBTableGUIDLow(), me->GetMapId());
         return;
     }
 
@@ -461,6 +461,12 @@ bool CreatureAI::UpdateVictimWithGaze()
         return false;
     }
 
+    // #1001: AC CreatureAI.cpp:351 returns while !IsEngaged(): a creature in combat only through a combat reference (another
+    // creature attacked it, it has threatened nobody) waits for its attacker instead of evading through SelectVictim with an
+    // empty threat list - Apprentice Mirveda 15402 evaded in the tick her summons attacked her. Narrowed to an empty threat list.
+    if (!IsEngaged() && me->CanHaveThreatList() && me->GetThreatManager().IsThreatListEmpty(true))
+        return false;
+
     if (me->HasReactState(REACT_PASSIVE))
     {
         if (me->GetVictim())
@@ -503,6 +509,12 @@ bool CreatureAI::UpdateVictim()
         return false;
     }
 
+    // #1001: AC CreatureAI.cpp:351 returns while !IsEngaged(): a creature in combat only through a combat reference (another
+    // creature attacked it, it has threatened nobody) waits for its attacker instead of evading through SelectVictim with an
+    // empty threat list - Apprentice Mirveda 15402 evaded in the tick her summons attacked her. Narrowed to an empty threat list.
+    if (!IsEngaged() && me->CanHaveThreatList() && me->GetThreatManager().IsThreatListEmpty(true))
+        return false;
+
     if (InstanceScript* instance = me->GetInstanceScript())
     {
         // Exclude some npc from Temple of the Jade Serpent, Gates of the Setting Sun & Proving Grounds
@@ -519,7 +531,11 @@ bool CreatureAI::UpdateVictim()
             AttackStart(victim);
         return me->GetVictim();
     }
-    else if (me->GetThreatManager().IsThreatListEmpty())
+    // A passive creature only evades once nobody is fighting it any more (AC/TC CreatureAI::UpdateVictim: passive and out of
+    // combat -> EVADE_REASON_NO_HOSTILES). Offline threat references still count: a scripted surrender that turns the creature
+    // passive and immune to players (Hogger 448 at 1 hp) puts its attackers offline, and counting only online references
+    // made it evade, heal to full and restart the fight instead of finishing its script.
+    else if (me->GetThreatManager().IsThreatListEmpty(true))
     {
         EnterEvadeMode();
         return false;
