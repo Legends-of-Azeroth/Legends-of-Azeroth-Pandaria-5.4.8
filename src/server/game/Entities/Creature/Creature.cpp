@@ -36,6 +36,9 @@
 #include "LootMgr.h"
 #include "MapManager.h"
 #include "MoveSpline.h"
+#include "NpcSpacing.h"
+#include <algorithm>
+#include <cmath>
 #include "MoveSplineInit.h"
 #include "ObjectMgr.h"
 #include "Opcodes.h"
@@ -217,7 +220,7 @@ m_PlayerDamageReq(0), m_lootRecipient(), m_lootRecipientGroup(0), m_corpseRemove
 m_respawnDelay(300), m_corpseDelay(60), m_wanderDistance(0.0f), m_WalkMode(0.0f), m_reactState(REACT_AGGRESSIVE),
 m_defaultMovementType(IDLE_MOTION_TYPE), m_spawnId(0), m_equipmentId(0), m_originalEquipmentId(0), m_AlreadyCallAssistance(false),
 m_AlreadySearchedAssistance(false), m_cannotReachTarget(false), m_cannotReachTimer(0), m_regenHealth(true), m_AI_locked(false), _isMissingSwimmingFlagOutOfCombat(false), m_meleeDamageSchoolMask(SPELL_SCHOOL_MASK_NORMAL),
- m_creatureInfo(nullptr), m_creatureData(nullptr), m_path_id(0), m_formation(nullptr), m_triggerJustAppeared(true), m_respawnCompatibilityMode(false), m_respawnDelayMax(0), dynamicHealthPlayersCount(0)
+ m_creatureInfo(nullptr), m_creatureData(nullptr), m_path_id(0), m_formation(nullptr), m_triggerJustAppeared(true), m_respawnCompatibilityMode(false), _spawnSeparationPending(false), _spawnSeparationTimer(0), m_respawnDelayMax(0), dynamicHealthPlayersCount(0)
 {
     m_regenTimer = 0;
     m_valuesCount = UNIT_END;
@@ -520,6 +523,10 @@ bool Creature::UpdateEntry(uint32 Entry, uint32 team, const CreatureData* data)
         ApplySpellImmune(0, IMMUNITY_ID, 61391, true);
     }
 
+    // creature_template_movement.Rooted / creature_movement_override.Rooted (AC Creature.cpp:698)
+    if (IsRootedByMovementTemplate())
+        SetControlled(true, UNIT_STATE_ROOT);
+
     UpdateMovementFlags();
 
     //We must update last scriptId or it looks like we reloaded a script, breaking some things such as gossip temporarily
@@ -556,9 +563,27 @@ void Creature::Update(uint32 diff)
         AI()->JustAppeared();
         if (GetMap()->IsRaid() && ((InstanceMap*)GetMap())->GetInstanceScript())
             ((InstanceMap*)GetMap())->GetInstanceScript()->UpdateDynamicHealth(GetGUID());
+
+        if (NpcSpacing::IsSpacingEnabled() && NpcSpacing::IsSpawnSeparationEnabled())
+        {
+            _spawnSeparationPending = true;
+            _spawnSeparationTimer = 500;
+        }
     }
 
     UpdateMovementFlags();
+
+    if (_spawnSeparationPending)
+    {
+        if (_spawnSeparationTimer <= diff)
+        {
+            _spawnSeparationPending = false;
+            _spawnSeparationTimer = 0;
+            NpcSpacing::ResolveSpawnOverlap(this);
+        }
+        else
+            _spawnSeparationTimer -= diff;
+    }
 
     switch (m_deathState)
     {
@@ -1556,7 +1581,9 @@ bool Creature::IsInvisibleDueToDespawn() const
     if (Unit::IsInvisibleDueToDespawn())
         return true;
 
-    if (IsAlive() || m_corpseRemoveTime > time(NULL))
+    // Unit::setDeathState assigns JUST_DIED before it removes the auras, and removing a detection aura (Hunter's Mark) runs
+    // a visibility pass at once. m_corpseRemoveTime is set only after that, so a dying creature must not count as despawned.
+    if (IsAlive() || isDying() || m_corpseRemoveTime > time(NULL))
         return false;
 
     return true;
@@ -1703,6 +1730,9 @@ void Creature::setDeathState(DeathState s)
         SetUInt32Value(UNIT_FIELD_NPC_FLAGS, cinfo->npcflag);
         SetUInt32Value(UNIT_FIELD_NPC_FLAGS + 1, cinfo->npcflag2);
         ClearUnitState(uint32(UNIT_STATE_ALL_STATE & ~UNIT_STATE_IGNORE_PATHFINDING));
+        // the wipe above drops the DB root set in UpdateEntry (the root movement flag stays): put it back
+        if (IsRootedByMovementTemplate())
+            SetControlled(true, UNIT_STATE_ROOT);
         SetMeleeDamageSchool(SpellSchools(cinfo->dmgschool));
         LoadCreaturesAddon(true);
         ApplyInstanceAuraIfNeeded();
@@ -3130,4 +3160,238 @@ void Creature::RecalculateDynamicHealth(uint32 newHealth)
 float Creature::GetSparringHealthLimit() const
 {
     return sObjectMgr->GetSparringHealthLimitFor(GetEntry());
+}
+namespace
+{
+constexpr float NPC_SPACING_EPSILON       = 0.1f;
+constexpr float NPC_SPACING_MARGIN        = 0.25f;
+constexpr float NPC_SPACING_MAX_RADIUS    = 20.0f;
+constexpr float NPC_SPACING_MIN_RADIUS    = 1.5f;
+
+bool IsInteractiveNpc(Creature* creature)
+{
+    uint32 const interactiveFlags = UNIT_NPC_FLAG_QUESTGIVER | UNIT_NPC_FLAG_VENDOR | UNIT_NPC_FLAG_TRAINER
+        | UNIT_NPC_FLAG_FLIGHTMASTER | UNIT_NPC_FLAG_INNKEEPER | UNIT_NPC_FLAG_SPIRITHEALER
+        | UNIT_NPC_FLAG_SPIRITGUIDE | UNIT_NPC_FLAG_BANKER | UNIT_NPC_FLAG_BATTLEMASTER
+        | UNIT_NPC_FLAG_AUCTIONEER | UNIT_NPC_FLAG_TABARDDESIGNER | UNIT_NPC_FLAG_PETITIONER
+        | UNIT_NPC_FLAG_STABLEMASTER | UNIT_NPC_FLAG_REPAIR;
+
+    return creature->HasFlag(UNIT_FIELD_NPC_FLAGS, interactiveFlags);
+}
+}
+
+namespace NpcSpacing
+{
+bool IsSpacingEnabled()
+{
+    return sWorld && sWorld->getBoolConfig(CONFIG_CREATURE_SPACING_ENABLE);
+}
+
+bool IsSpawnSeparationEnabled()
+{
+    return sWorld && sWorld->getBoolConfig(CONFIG_CREATURE_SPACING_SPAWN);
+}
+
+bool IsMovementSpacingEnabled()
+{
+    return sWorld && sWorld->getBoolConfig(CONFIG_CREATURE_SPACING_MOVEMENT);
+}
+
+bool IsScripted(Creature* creature)
+{
+    if (!creature)
+        return true;
+
+    if (!creature->GetScriptName().empty())
+        return true;
+
+    if (creature->GetFormation())
+        return true;
+
+    if (creature->AI() && creature->AI()->IsEscorted())
+        return true;
+
+    return false;
+}
+
+bool IsAIControlled(Creature* creature)
+{
+    return creature && !creature->GetAIName().empty();
+}
+
+bool CanMoveForSpacing(Creature* creature)
+{
+    if (!creature || !creature->IsInWorld() || !creature->IsAlive())
+        return false;
+
+    if (creature->IsPet() || creature->IsTotem() || creature->IsTrigger() || creature->IsVehicle() || creature->IsCharmed())
+        return false;
+
+    if (creature->IsControlledByPlayer() || creature->IsSummon() || creature->IsGuardian())
+        return false;
+
+    if (creature->IsInCombat() || creature->GetVictim())
+        return false;
+
+    if (IsScripted(creature) || IsAIControlled(creature) || IsInteractiveNpc(creature))
+        return false;
+
+    MovementGeneratorType movementType = creature->GetMotionMaster()->GetCurrentMovementGeneratorType();
+    if (movementType != IDLE_MOTION_TYPE && movementType != RANDOM_MOTION_TYPE)
+        return false;
+
+    return true;
+}
+
+bool IsPositionOccupied(Creature* owner, Position const& position)
+{
+    if (!owner || !owner->IsInWorld())
+        return true;
+
+    float searchRange = owner->GetExactDist(position) + 10.0f;
+    std::list<Creature*> nearby;
+    owner->GetCreatureListWithEntryInGrid(nearby, 0, searchRange);
+
+    for (Creature* other : nearby)
+    {
+        if (!other || other == owner || !other->IsInWorld() || !other->IsAlive())
+            continue;
+
+        if (other->IsTrigger() || other->IsVehicle())
+            continue;
+
+        if (!(owner->GetPhaseMask() & other->GetPhaseMask()))
+            continue;
+
+        float minDistance = owner->GetCombatReach() + other->GetCombatReach() + NPC_SPACING_MARGIN;
+        if (position.GetExactDist(other->GetPosition()) < minDistance)
+            return true;
+    }
+
+    return false;
+}
+
+void ResolveSpawnOverlap(Creature* creature)
+{
+    if (!IsSpacingEnabled() || !IsSpawnSeparationEnabled() || !CanMoveForSpacing(creature))
+        return;
+
+    float searchRange = std::max(5.0f, creature->GetCombatReach() * 2.0f + 2.0f);
+    std::list<Creature*> nearby;
+    creature->GetCreatureListWithEntryInGrid(nearby, creature->GetEntry(), searchRange);
+
+    std::vector<Creature*> group;
+    group.push_back(creature);
+
+    for (Creature* other : nearby)
+    {
+        if (!other || other == creature || !other->IsInWorld() || !other->IsAlive())
+            continue;
+
+        if (!CanMoveForSpacing(other))
+            continue;
+
+        if (!(creature->GetPhaseMask() & other->GetPhaseMask()))
+            continue;
+
+        if (creature->GetPosition().GetExactDist2d(other->GetPosition()) > NPC_SPACING_EPSILON)
+            continue;
+
+        if (std::fabs(creature->GetPositionZ() - other->GetPositionZ()) > 0.5f)
+            continue;
+
+        group.push_back(other);
+    }
+
+    if (group.size() < 2)
+        return;
+
+    std::sort(group.begin(), group.end(), [](Creature* left, Creature* right)
+    {
+        return left->GetGUID() < right->GetGUID();
+    });
+
+    auto selfItr = std::find(group.begin(), group.end(), creature);
+    if (selfItr == group.end())
+        return;
+
+    size_t slot = size_t(std::distance(group.begin(), selfItr));
+    size_t count = group.size();
+
+    float maxReach = creature->GetCombatReach();
+    for (Creature* member : group)
+        maxReach = std::max(maxReach, member->GetCombatReach());
+
+    float separation = creature->GetCombatReach() + maxReach + 0.75f;
+    float minRadius = count > 2 ? separation / (2.0f * std::sin(float(M_PI) / float(count))) : separation;
+    float baseRadius = std::min(std::max(NPC_SPACING_MIN_RADIUS, minRadius), NPC_SPACING_MAX_RADIUS);
+    float const radii[] = { baseRadius, baseRadius * 1.25f, baseRadius * 1.5f };
+
+    for (float radius : radii)
+    {
+        for (size_t offset = 0; offset < count; ++offset)
+        {
+            size_t candidateSlot = (slot + offset) % count;
+            float angle = (2.0f * float(M_PI) * float(candidateSlot)) / float(count);
+
+            Position candidate = creature->GetPosition();
+            creature->MovePositionToFirstCollision(candidate, radius, angle - creature->GetOrientation());
+
+            if (creature->GetExactDist(candidate) < 0.5f)
+                continue;
+
+            if (IsPositionOccupied(creature, candidate))
+                continue;
+
+            creature->StopMoving();
+            creature->NearTeleportTo(candidate.GetPositionX(), candidate.GetPositionY(), candidate.GetPositionZ(), candidate.GetOrientation());
+            creature->SetHomePosition(candidate);
+
+            if (creature->GetDefaultMovementType() == RANDOM_MOTION_TYPE
+                || creature->GetMotionMaster()->GetCurrentMovementGeneratorType() == RANDOM_MOTION_TYPE)
+                creature->GetMotionMaster()->MoveRandom(creature->GetWanderDistance());
+
+            TC_LOG_DEBUG("entities.creature", "NpcSpacing: moved {} from overlapping spawn to ({:.2f}, {:.2f}, {:.2f})",
+                creature->GetGUID().ToString().c_str(), candidate.GetPositionX(), candidate.GetPositionY(), candidate.GetPositionZ());
+            return;
+        }
+    }
+}
+
+bool AdjustRandomDestination(Creature* owner, Position const& origin, float distance, float& angle, Position& position)
+{
+    if (!IsSpacingEnabled() || !IsMovementSpacingEnabled() || !CanMoveForSpacing(owner))
+        return false;
+
+    if (!IsPositionOccupied(owner, position))
+        return false;
+
+    float const offsets[] =
+    {
+        float(M_PI) / 3.0f,
+        -float(M_PI) / 3.0f,
+        2.0f * float(M_PI) / 3.0f,
+        -2.0f * float(M_PI) / 3.0f,
+        float(M_PI)
+    };
+
+    for (float offset : offsets)
+    {
+        float candidateAngle = angle + offset;
+        Position candidate = origin;
+        owner->MovePositionToFirstCollision(candidate, distance, candidateAngle);
+
+        if (owner->GetPosition().GetExactDist(candidate) < NPC_SPACING_EPSILON)
+            continue;
+
+        if (IsPositionOccupied(owner, candidate))
+            continue;
+
+        angle = candidateAngle;
+        position = candidate;
+        return true;
+    }
+
+    return false;
+}
 }
